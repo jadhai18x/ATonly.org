@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Expand,
-  Coins,
   Droplets,
+  Expand,
   Flame,
   Gift,
   Hammer,
   Hand,
   Home,
   MapPin,
+  Package,
   PawPrint,
   Sparkles,
   Sprout,
@@ -457,12 +457,6 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   });
 
   const readyHarvestCount = readyPlotsAndTrees.length;
-
-  const expectedHarvestCoins = readyPlotsAndTrees.reduce((sum, e) => {
-    if (e.kind === 'plot' && e.cropId) return sum + CROPS[e.cropId].sellPrice;
-    if (e.kind === 'tree') return sum + FRUIT_SELL_PRICE;
-    return sum;
-  }, 0);
 
   const selectedPlantCrop = CROPS[plantAllCropId];
   const totalPlantCost = emptyPlotsCount * selectedPlantCrop.seedPrice;
@@ -1564,7 +1558,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
               </span>
             </button>
 
-            {/* 3. Harvest All */}
+            {/* 3. Harvest All -> Store into Inventory */}
             <button
               type="button"
               disabled={readyHarvestCount === 0}
@@ -1576,13 +1570,11 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
               }`}
             >
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <Coins className="h-3.5 w-3.5 shrink-0" />
+                <Package className="h-3.5 w-3.5 shrink-0" />
                 <span>เก็บเกี่ยวทั้งหมด ({readyHarvestCount})</span>
               </span>
               <span className="text-[11px] font-bold whitespace-nowrap">
-                {readyHarvestCount > 0
-                  ? `+${expectedHarvestCoins.toLocaleString('th-TH')}฿`
-                  : '0฿'}
+                {readyHarvestCount > 0 ? `+${readyHarvestCount} เข้าคลัง` : '0 ชิ้น'}
               </span>
             </button>
           </div>

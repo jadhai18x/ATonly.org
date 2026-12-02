@@ -9,6 +9,7 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  Package,
   PawPrint,
   RotateCcw,
   Shield,
@@ -27,6 +28,7 @@ import { BossLootDrops, DungeonArena } from './components/DungeonArena';
 import { EquipmentGearPanel } from './components/EquipmentGearPanel';
 import { GridFarmMap } from './components/GridFarmMap';
 import { HouseUpgradeModal } from './components/HouseUpgradeModal';
+import { InventoryModal } from './components/InventoryModal';
 import { PetManagerModal } from './components/PetManagerModal';
 import { BreedOutcome, RanchBreedingView } from './components/RanchBreedingView';
 import { ShopMarketPanel, ShopTab } from './components/ShopMarketPanel';
@@ -348,7 +350,14 @@ function buildRandomNpcOrder(state: GameState, now: number): NpcCustomerOrder {
   };
 }
 
-type ActiveModal = 'SHOP' | 'RANCH' | 'DUNGEON' | 'GEAR' | 'CHARACTER' | null;
+type ActiveModal =
+  | 'SHOP'
+  | 'INVENTORY'
+  | 'RANCH'
+  | 'DUNGEON'
+  | 'GEAR'
+  | 'CHARACTER'
+  | null;
 
 export default function App() {
   const [game, setGame] = useState<GameState>(loadSavedState);
@@ -1266,6 +1275,7 @@ export default function App() {
     const ripePlots = current.mapEntities.filter(
       (e) =>
         e.kind === 'plot' &&
+        e.cropId &&
         (e.plotStatus === 'READY' ||
           (e.plotStatus === 'GROWING' &&
             e.readyAt !== null &&
@@ -1287,20 +1297,24 @@ export default function App() {
       return;
     }
 
-    let totalRewardCoins = 0;
+    farmSound.playHarvest();
+
     ripePlots.forEach((e) => {
       if (e.cropId) {
-        totalRewardCoins += CROPS[e.cropId].sellPrice;
+        pushPopup(e.id, `+1 ${CROPS[e.cropId].nameTh}`, 'harvest');
       }
     });
-    totalRewardCoins += ripeTrees.length * FRUIT_SELL_PRICE;
-
-    farmSound.playCoin();
-    window.setTimeout(() => farmSound.playHarvest(), 90);
+    ripeTrees.forEach((e) => {
+      pushPopup(e.id, '+1 ผลไม้สด', 'harvest');
+    });
 
     setGame((prev) => {
-      let harvestedPlots = 0;
-      let harvestedFruits = 0;
+      const gainedCrops: Record<CropId, number> = {
+        carrot: 0,
+        corn: 0,
+        tomato: 0,
+      };
+      let gainedFruits = 0;
 
       const nextEntities = prev.mapEntities.map((e) => {
         if (e.kind === 'plot') {
@@ -1311,9 +1325,7 @@ export default function App() {
               e.readyAt !== undefined &&
               now >= e.readyAt);
           if (!isDone || !e.cropId) return e;
-          const earn = CROPS[e.cropId].sellPrice;
-          harvestedPlots += 1;
-          pushPopup(e.id, `+${earn}฿`, 'coin');
+          gainedCrops[e.cropId] = (gainedCrops[e.cropId] ?? 0) + 1;
           return {
             ...e,
             plotStatus: 'EMPTY' as const,
@@ -1329,8 +1341,7 @@ export default function App() {
           e.treeReadyAt !== undefined &&
           now >= e.treeReadyAt
         ) {
-          harvestedFruits += 1;
-          pushPopup(e.id, `+${FRUIT_SELL_PRICE}฿`, 'coin');
+          gainedFruits += 1;
           return {
             ...e,
             treeReadyAt: now + FRUIT_TREE_INTERVAL_SEC * 1000,
@@ -1340,21 +1351,28 @@ export default function App() {
         return e;
       });
 
+      const harvestedPlots =
+        gainedCrops.carrot + gainedCrops.corn + gainedCrops.tomato;
+
       return {
         ...prev,
-        coins: prev.coins + totalRewardCoins,
-        totalEarnedCoins: prev.totalEarnedCoins + totalRewardCoins,
+        harvested: {
+          carrot: Number(prev.harvested.carrot ?? 0) + gainedCrops.carrot,
+          corn: Number(prev.harvested.corn ?? 0) + gainedCrops.corn,
+          tomato: Number(prev.harvested.tomato ?? 0) + gainedCrops.tomato,
+        },
+        fruitCount: Number(prev.fruitCount ?? 0) + gainedFruits,
         totalHarvestedCount:
-          prev.totalHarvestedCount + harvestedPlots + harvestedFruits,
+          Number(prev.totalHarvestedCount ?? 0) + harvestedPlots + gainedFruits,
         mapEntities: nextEntities,
         plots: syncPlotsFromEntities(nextEntities),
       };
     });
 
-    pushPopup('quick-actions-hud', `+${totalRewardCoins.toLocaleString('th-TH')} บาท!`, 'coin');
-    pushPopup('player-hud', `+${totalRewardCoins.toLocaleString('th-TH')} บาท!`, 'coin');
+    pushPopup('quick-actions-hud', `+${totalCount} เข้าคลัง!`, 'harvest');
+    pushPopup('player-hud', `เก็บเข้าคลัง +${totalCount}`, 'harvest');
     setStatusMessage(
-      `เก็บเกี่ยวทั้งหมด ${totalCount} จุดเรียบร้อย! รวบยอดรับ +${totalRewardCoins.toLocaleString('th-TH')} บาทเข้ากระเป๋าแล้ว`
+      `เก็บเกี่ยวทั้งหมด ${totalCount} ชิ้นเข้าคลังเก็บของแล้ว · เปิดปุ่ม "คลังเก็บของ" เพื่อดูหรือขายผลผลิต`
     );
   };
 
@@ -1454,96 +1472,149 @@ export default function App() {
   };
 
   const handleSellCrop = (cropId: CropId, qty: number) => {
-    const owned = game.harvested[cropId];
-    const sellQty = Math.min(owned, qty);
+    const current = latestGameRef.current;
+    const owned = Math.max(0, Number(current.harvested[cropId] ?? 0));
+    const sellQty = Math.min(owned, Math.max(0, Math.floor(qty)));
     if (sellQty <= 0) return;
 
     const crop = CROPS[cropId];
     const earned = sellQty * crop.sellPrice;
     farmSound.playCoin();
+    pushPopup('player-hud', `+${earned.toLocaleString('th-TH')}฿`, 'coin');
 
-    setGame((prev) => ({
-      ...prev,
-      coins: prev.coins + earned,
-      totalEarnedCoins: prev.totalEarnedCoins + earned,
-      harvested: {
-        ...prev.harvested,
-        [cropId]: prev.harvested[cropId] - sellQty,
-      },
-    }));
-    setStatusMessage(`ขาย${crop.nameTh} ×${sellQty} ได้รับ +${earned} เหรียญ!`);
+    setGame((prev) => {
+      const prevOwned = Math.max(0, Number(prev.harvested[cropId] ?? 0));
+      const actualSell = Math.min(prevOwned, sellQty);
+      if (actualSell <= 0) return prev;
+      const actualEarned = actualSell * crop.sellPrice;
+      return {
+        ...prev,
+        coins: Number(prev.coins ?? 0) + actualEarned,
+        totalEarnedCoins: Number(prev.totalEarnedCoins ?? 0) + actualEarned,
+        harvested: {
+          ...prev.harvested,
+          [cropId]: prevOwned - actualSell,
+        },
+      };
+    });
+    setStatusMessage(
+      `ขาย${crop.nameTh} ×${sellQty} ได้รับ +${earned.toLocaleString('th-TH')} เหรียญ!`
+    );
   };
 
   const handleSellFruit = (qty: number) => {
-    const sellQty = Math.min(game.fruitCount, qty);
+    const current = latestGameRef.current;
+    const owned = Math.max(0, Number(current.fruitCount ?? 0));
+    const sellQty = Math.min(owned, Math.max(0, Math.floor(qty)));
     if (sellQty <= 0) return;
 
     const earned = sellQty * FRUIT_SELL_PRICE;
     farmSound.playCoin();
+    pushPopup('player-hud', `+${earned.toLocaleString('th-TH')}฿`, 'coin');
 
-    setGame((prev) => ({
-      ...prev,
-      coins: prev.coins + earned,
-      totalEarnedCoins: prev.totalEarnedCoins + earned,
-      fruitCount: prev.fruitCount - sellQty,
-    }));
-    setStatusMessage(`ขายผลไม้สด ×${sellQty} ได้รับ +${earned} เหรียญ!`);
+    setGame((prev) => {
+      const prevOwned = Math.max(0, Number(prev.fruitCount ?? 0));
+      const actualSell = Math.min(prevOwned, sellQty);
+      if (actualSell <= 0) return prev;
+      const actualEarned = actualSell * FRUIT_SELL_PRICE;
+      return {
+        ...prev,
+        coins: Number(prev.coins ?? 0) + actualEarned,
+        totalEarnedCoins: Number(prev.totalEarnedCoins ?? 0) + actualEarned,
+        fruitCount: prevOwned - actualSell,
+      };
+    });
+    setStatusMessage(
+      `ขายผลไม้สด ×${sellQty} ได้รับ +${earned.toLocaleString('th-TH')} เหรียญ!`
+    );
   };
 
   const handleSellAnimalProduct = (prodId: AnimalProductId, qty: number) => {
-    const owned = game.animalProducts[prodId] ?? 0;
-    const sellQty = Math.min(owned, qty);
+    const current = latestGameRef.current;
+    const owned = Math.max(0, Number(current.animalProducts[prodId] ?? 0));
+    const sellQty = Math.min(owned, Math.max(0, Math.floor(qty)));
     if (sellQty <= 0) return;
 
     const prod = ANIMAL_PRODUCTS[prodId];
     const earned = sellQty * prod.sellPrice;
     farmSound.playCoin();
+    pushPopup('player-hud', `+${earned.toLocaleString('th-TH')}฿`, 'coin');
 
-    setGame((prev) => ({
-      ...prev,
-      coins: prev.coins + earned,
-      totalEarnedCoins: prev.totalEarnedCoins + earned,
-      animalProducts: {
-        ...prev.animalProducts,
-        [prodId]: prev.animalProducts[prodId] - sellQty,
-      },
-    }));
-    setStatusMessage(`ขาย${prod.nameTh} ×${sellQty} ได้รับ +${earned} เหรียญ!`);
+    setGame((prev) => {
+      const prevOwned = Math.max(0, Number(prev.animalProducts[prodId] ?? 0));
+      const actualSell = Math.min(prevOwned, sellQty);
+      if (actualSell <= 0) return prev;
+      const actualEarned = actualSell * prod.sellPrice;
+      return {
+        ...prev,
+        coins: Number(prev.coins ?? 0) + actualEarned,
+        totalEarnedCoins: Number(prev.totalEarnedCoins ?? 0) + actualEarned,
+        animalProducts: {
+          ...prev.animalProducts,
+          [prodId]: prevOwned - actualSell,
+        },
+      };
+    });
+    setStatusMessage(
+      `ขาย${prod.nameTh} ×${sellQty} ได้รับ +${earned.toLocaleString('th-TH')} เหรียญ!`
+    );
   };
 
   const handleSellAll = () => {
+    const current = latestGameRef.current;
     const cropEarned = CROP_ORDER.reduce(
-      (sum, id) => sum + game.harvested[id] * CROPS[id].sellPrice,
+      (sum, id) => sum + Math.max(0, Number(current.harvested[id] ?? 0)) * CROPS[id].sellPrice,
       0
     );
-    const fruitEarned = game.fruitCount * FRUIT_SELL_PRICE;
+    const fruitEarned = Math.max(0, Number(current.fruitCount ?? 0)) * FRUIT_SELL_PRICE;
     const animalEarned = ANIMAL_PRODUCT_ORDER.reduce(
-      (sum, id) => sum + game.animalProducts[id] * ANIMAL_PRODUCTS[id].sellPrice,
+      (sum, id) =>
+        sum +
+        Math.max(0, Number(current.animalProducts[id] ?? 0)) * ANIMAL_PRODUCTS[id].sellPrice,
       0
     );
     const totalEarned = cropEarned + fruitEarned + animalEarned;
     if (totalEarned <= 0) return;
 
     farmSound.playCoin();
-    setGame((prev) => ({
-      ...prev,
-      coins: prev.coins + totalEarned,
-      totalEarnedCoins: prev.totalEarnedCoins + totalEarned,
-      fruitCount: 0,
-      harvested: {
-        carrot: 0,
-        corn: 0,
-        tomato: 0,
-      },
-      animalProducts: {
-        egg: 0,
-        milk: 0,
-        wool: 0,
-        truffle: 0,
-        fluff: 0,
-      },
-    }));
-    setStatusMessage(`ขายผลผลิตทั้งหมดเรียบร้อย ได้รับ +${totalEarned} เหรียญ!`);
+    pushPopup('player-hud', `+${totalEarned.toLocaleString('th-TH')}฿`, 'coin');
+    setGame((prev) => {
+      const prevCrop = CROP_ORDER.reduce(
+        (sum, id) => sum + Math.max(0, Number(prev.harvested[id] ?? 0)) * CROPS[id].sellPrice,
+        0
+      );
+      const prevFruit = Math.max(0, Number(prev.fruitCount ?? 0)) * FRUIT_SELL_PRICE;
+      const prevAnimal = ANIMAL_PRODUCT_ORDER.reduce(
+        (sum, id) =>
+          sum +
+          Math.max(0, Number(prev.animalProducts[id] ?? 0)) * ANIMAL_PRODUCTS[id].sellPrice,
+        0
+      );
+      const actualEarned = prevCrop + prevFruit + prevAnimal;
+      if (actualEarned <= 0) return prev;
+
+      return {
+        ...prev,
+        coins: Number(prev.coins ?? 0) + actualEarned,
+        totalEarnedCoins: Number(prev.totalEarnedCoins ?? 0) + actualEarned,
+        fruitCount: 0,
+        harvested: {
+          carrot: 0,
+          corn: 0,
+          tomato: 0,
+        },
+        animalProducts: {
+          egg: 0,
+          milk: 0,
+          wool: 0,
+          truffle: 0,
+          fluff: 0,
+        },
+      };
+    });
+    setStatusMessage(
+      `ขายผลผลิตทั้งหมดเรียบร้อย ได้รับ +${totalEarned.toLocaleString('th-TH')} เหรียญ!`
+    );
   };
 
   // --- Pet Management, Purchase, Upgrade & Production Handlers ---
@@ -2413,8 +2484,17 @@ export default function App() {
       ? 'โซนคอกสัตว์'
       : 'โซนตลาด & ดันเจียน';
 
+  const totalInventoryProduceCount =
+    CROP_ORDER.reduce((sum, id) => sum + Math.max(0, Number(game.harvested[id] ?? 0)), 0) +
+    Math.max(0, Number(game.fruitCount ?? 0)) +
+    ANIMAL_PRODUCT_ORDER.reduce(
+      (sum, id) => sum + Math.max(0, Number(game.animalProducts[id] ?? 0)),
+      0
+    );
+
   const modalTitleMap: Record<Exclude<ActiveModal, null>, string> = {
     SHOP: 'ร้านค้าและตลาดกลาง',
+    INVENTORY: 'คลังเก็บของ (Inventory)',
     RANCH: 'คอกสัตว์ & โรงผสมพันธุ์',
     DUNGEON: 'ดันเจียน & ล่าอุปกรณ์',
     GEAR: 'อุปกรณ์สวมใส่ (Gear)',
@@ -2557,6 +2637,26 @@ export default function App() {
             >
               <Store className="h-3.5 w-3.5" />
               <span>ร้านค้า</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setActiveModal(activeModal === 'INVENTORY' ? null : 'INVENTORY')
+              }
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                activeModal === 'INVENTORY'
+                  ? 'bg-emerald-600 text-white'
+                  : 'border border-emerald-300 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
+              }`}
+            >
+              <Package className="h-3.5 w-3.5" />
+              <span>
+                คลังเก็บของ
+                {totalInventoryProduceCount > 0
+                  ? ` (${totalInventoryProduceCount})`
+                  : ''}
+              </span>
             </button>
 
             <button
@@ -2776,6 +2876,24 @@ export default function App() {
                   onSellAnimalProduct={handleSellAnimalProduct}
                   onSellAll={handleSellAll}
                   onClaimRescueSeed={handleClaimRescueSeed}
+                />
+              )}
+
+              {activeModal === 'INVENTORY' && (
+                <InventoryModal
+                  coins={game.coins}
+                  potions={game.potions}
+                  dragonPotions={game.dragonPotions}
+                  sacredPotions={game.sacredPotions}
+                  seeds={game.seeds}
+                  harvested={game.harvested}
+                  fruitCount={game.fruitCount}
+                  animalProducts={game.animalProducts}
+                  materials={game.materials}
+                  onSellCrop={handleSellCrop}
+                  onSellFruit={handleSellFruit}
+                  onSellAnimalProduct={handleSellAnimalProduct}
+                  onSellAll={handleSellAll}
                 />
               )}
 

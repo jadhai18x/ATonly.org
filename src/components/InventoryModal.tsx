@@ -1,0 +1,405 @@
+import React from 'react';
+import { Coins, Hammer, Package, PawPrint, Sprout, Trees } from 'lucide-react';
+import {
+  ANIMAL_PRODUCTS,
+  ANIMAL_PRODUCT_ORDER,
+  AnimalProductId,
+  CROPS,
+  CROP_ORDER,
+  CropId,
+  FRUIT_SELL_PRICE,
+  MATERIALS,
+  MATERIAL_ORDER,
+  MaterialId,
+} from '../types/game';
+import { CropIcon, SeedPacketIcon } from './CropArtwork';
+import { AnimalProductIcon, FruitIcon, MaterialIcon } from './WorldArtwork';
+
+interface InventoryModalProps {
+  coins: number;
+  potions: number;
+  dragonPotions: number;
+  sacredPotions: number;
+  seeds: Record<CropId, number>;
+  harvested: Record<CropId, number>;
+  fruitCount: number;
+  animalProducts: Record<AnimalProductId, number>;
+  materials: Record<MaterialId, number>;
+  onSellCrop: (cropId: CropId, qty: number) => void;
+  onSellFruit: (qty: number) => void;
+  onSellAnimalProduct: (prodId: AnimalProductId, qty: number) => void;
+  onSellAll: () => void;
+}
+
+export const InventoryModal: React.FC<InventoryModalProps> = ({
+  seeds,
+  harvested,
+  fruitCount,
+  animalProducts,
+  materials,
+  onSellCrop,
+  onSellFruit,
+  onSellAnimalProduct,
+  onSellAll,
+}) => {
+  const totalVegetableCount = CROP_ORDER.reduce(
+    (sum, id) => sum + Math.max(0, Number(harvested[id] ?? 0)),
+    0
+  );
+  const totalVegetableValue = CROP_ORDER.reduce(
+    (sum, id) => sum + Math.max(0, Number(harvested[id] ?? 0)) * CROPS[id].sellPrice,
+    0
+  );
+
+  const safeFruitCount = Math.max(0, Number(fruitCount ?? 0));
+  const totalFruitValue = safeFruitCount * FRUIT_SELL_PRICE;
+
+  const totalAnimalProductCount = ANIMAL_PRODUCT_ORDER.reduce(
+    (sum, id) => sum + Math.max(0, Number(animalProducts[id] ?? 0)),
+    0
+  );
+  const totalAnimalProductValue = ANIMAL_PRODUCT_ORDER.reduce(
+    (sum, id) =>
+      sum + Math.max(0, Number(animalProducts[id] ?? 0)) * ANIMAL_PRODUCTS[id].sellPrice,
+    0
+  );
+
+  const totalProduceCount =
+    totalVegetableCount + safeFruitCount + totalAnimalProductCount;
+  const totalProduceValue =
+    totalVegetableValue + totalFruitValue + totalAnimalProductValue;
+
+  return (
+    <div className="space-y-5">
+      {/* Top Inventory Summary + Sell All Harvested Produce CTA */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7] p-4 shadow-xs">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700">
+            <Package className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="font-display text-sm sm:text-base font-bold text-[#3B2818]">
+              คลังผลผลิตที่เก็บเกี่ยวได้ ({totalProduceCount.toLocaleString('th-TH')} ชิ้น)
+            </p>
+            <p className="text-xs text-[#7A5E42] tabular-nums">
+              ผักสด {totalVegetableCount} · ผลไม้ {safeFruitCount} · ผลผลิตสัตว์{' '}
+              {totalAnimalProductCount} · มูลค่าขายรวม{' '}
+              <strong className="text-amber-800">
+                +{totalProduceValue.toLocaleString('th-TH')} บาท
+              </strong>
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={totalProduceValue <= 0}
+          onClick={onSellAll}
+          className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold transition-colors tabular-nums whitespace-nowrap ${
+            totalProduceValue > 0
+              ? 'bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 shadow-xs cursor-pointer'
+              : 'border border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
+          }`}
+        >
+          <Coins className="h-4 w-4 shrink-0" />
+          <span>
+            ขายผลผลิตทั้งหมด (+{totalProduceValue.toLocaleString('th-TH')} บาท)
+          </span>
+        </button>
+      </div>
+
+      {/* Category 1: Harvested Vegetables (Separated clearly per crop type) */}
+      <section className="rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7] overflow-hidden">
+        <div className="flex items-center justify-between border-b border-[#EADBC8] bg-[#FAF4EA] px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Sprout className="h-4 w-4 text-emerald-700" />
+            <h3 className="font-display text-sm font-bold text-[#3B2818]">
+              ผลผลิตที่เก็บเกี่ยวได้ — ผักสดแต่ละชนิด
+            </h3>
+          </div>
+          <span className="text-xs font-semibold text-[#7A5E42] tabular-nums">
+            รวม {totalVegetableCount.toLocaleString('th-TH')} ชิ้น ({totalVegetableValue.toLocaleString('th-TH')} บาท)
+          </span>
+        </div>
+
+        <div className="divide-y divide-[#EFE3D2]">
+          {CROP_ORDER.map((cropId) => {
+            const crop = CROPS[cropId];
+            const count = Math.max(0, Number(harvested[cropId] ?? 0));
+            const subtotal = count * crop.sellPrice;
+
+            return (
+              <div
+                key={cropId}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border"
+                    style={{
+                      backgroundColor: crop.softBgHex,
+                      borderColor: crop.borderHex,
+                    }}
+                  >
+                    <CropIcon cropId={cropId} size={34} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="font-display text-sm font-bold text-[#3B2818]">
+                        {crop.nameTh}
+                      </p>
+                      <span
+                        className={`rounded-lg px-2 py-0.5 text-xs font-bold tabular-nums ${
+                          count > 0
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : 'bg-stone-100 text-stone-500'
+                        }`}
+                      >
+                        มี {count.toLocaleString('th-TH')} ชิ้น
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-[#7A5E42] tabular-nums">
+                      ราคาขายชิ้นละ {crop.sellPrice} บาท · มูลค่าในคลัง{' '}
+                      <strong className="text-[#3B2818]">
+                        {subtotal.toLocaleString('th-TH')} บาท
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={count <= 0}
+                    onClick={() => onSellCrop(cropId, 1)}
+                    className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                      count > 0
+                        ? 'border-[#D8C3A5] bg-[#FAF4EA] text-[#4A3525] hover:bg-[#EFE3D2] cursor-pointer'
+                        : 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                    }`}
+                  >
+                    ขาย 1 ชิ้น (+{crop.sellPrice}฿)
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={count <= 0}
+                    onClick={() => onSellCrop(cropId, count)}
+                    className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap tabular-nums ${
+                      count > 0
+                        ? 'bg-amber-500 text-amber-950 hover:bg-amber-400 cursor-pointer shadow-2xs'
+                        : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                    }`}
+                  >
+                    ขายทั้งหมด ({subtotal.toLocaleString('th-TH')}฿)
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Category 2: Harvested Tree Fruits & Animal Products */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Fruits */}
+        <section className="rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7] overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[#EADBC8] bg-[#FAF4EA] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <Trees className="h-4 w-4 text-orange-600" />
+              <h3 className="font-display text-sm font-bold text-[#3B2818]">
+                ผลผลิตจากต้นไม้ผล
+              </h3>
+            </div>
+            <span className="text-xs font-semibold text-[#7A5E42] tabular-nums">
+              {safeFruitCount.toLocaleString('th-TH')} ลูก
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-orange-200 bg-orange-50">
+                <FruitIcon size={32} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <p className="font-display text-sm font-bold text-[#3B2818]">ผลไม้สด</p>
+                  <span
+                    className={`rounded-lg px-2 py-0.5 text-xs font-bold tabular-nums ${
+                      safeFruitCount > 0
+                        ? 'bg-orange-100 text-orange-900'
+                        : 'bg-stone-100 text-stone-500'
+                    }`}
+                  >
+                    มี {safeFruitCount.toLocaleString('th-TH')} ลูก
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-[#7A5E42] tabular-nums">
+                  ลูกละ {FRUIT_SELL_PRICE} บาท · รวม{' '}
+                  <strong className="text-[#3B2818]">
+                    {totalFruitValue.toLocaleString('th-TH')} บาท
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={safeFruitCount <= 0}
+                onClick={() => onSellFruit(1)}
+                className={`min-h-[36px] rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap tabular-nums ${
+                  safeFruitCount > 0
+                    ? 'border-[#D8C3A5] bg-[#FAF4EA] text-[#4A3525] hover:bg-[#EFE3D2] cursor-pointer'
+                    : 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                }`}
+              >
+                ขาย 1
+              </button>
+              <button
+                type="button"
+                disabled={safeFruitCount <= 0}
+                onClick={() => onSellFruit(safeFruitCount)}
+                className={`min-h-[36px] rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap tabular-nums ${
+                  safeFruitCount > 0
+                    ? 'bg-amber-500 text-amber-950 hover:bg-amber-400 cursor-pointer'
+                    : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                }`}
+              >
+                ขายทั้งหมด ({totalFruitValue.toLocaleString('th-TH')}฿)
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Animal Products */}
+        <section className="rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7] overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[#EADBC8] bg-[#FAF4EA] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <PawPrint className="h-4 w-4 text-rose-600" />
+              <h3 className="font-display text-sm font-bold text-[#3B2818]">
+                ผลผลิตจากสัตว์เลี้ยง
+              </h3>
+            </div>
+            <span className="text-xs font-semibold text-[#7A5E42] tabular-nums">
+              รวม {totalAnimalProductCount.toLocaleString('th-TH')} ชิ้น
+            </span>
+          </div>
+
+          <div className="divide-y divide-[#EFE3D2]">
+            {ANIMAL_PRODUCT_ORDER.map((prodId) => {
+              const prod = ANIMAL_PRODUCTS[prodId];
+              const count = Math.max(0, Number(animalProducts[prodId] ?? 0));
+              const subtotal = count * prod.sellPrice;
+
+              return (
+                <div
+                  key={prodId}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50">
+                      <AnimalProductIcon id={prodId} size={24} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-bold text-[#3B2818] truncate">
+                          {prod.nameTh}
+                        </p>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                            count > 0
+                              ? 'bg-amber-100 text-amber-950'
+                              : 'bg-stone-100 text-stone-400'
+                          }`}
+                        >
+                          ×{count}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#7A5E42] tabular-nums">
+                        {prod.sellPrice}฿/ชิ้น
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={count <= 0}
+                      onClick={() => onSellAnimalProduct(prodId, 1)}
+                      className={`min-h-[32px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                        count > 0
+                          ? 'border-[#D8C3A5] bg-[#FAF4EA] text-[#4A3525] hover:bg-[#EFE3D2] cursor-pointer'
+                          : 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                      }`}
+                    >
+                      ขาย 1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={count <= 0}
+                      onClick={() => onSellAnimalProduct(prodId, count)}
+                      className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[11px] font-bold tabular-nums ${
+                        count > 0
+                          ? 'bg-amber-500 text-amber-950 hover:bg-amber-400 cursor-pointer'
+                          : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                      }`}
+                    >
+                      ขายทั้งหมด ({subtotal.toLocaleString('th-TH')}฿)
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      {/* Category 3: Seeds & Construction Materials in Stock */}
+      <section className="rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7] overflow-hidden">
+        <div className="flex items-center gap-2 border-b border-[#EADBC8] bg-[#FAF4EA] px-4 py-3">
+          <Hammer className="h-4 w-4 text-[#7A5E42]" />
+          <h3 className="font-display text-sm font-bold text-[#3B2818]">
+            เมล็ดพันธุ์ & วัสดุก่อสร้างในคลัง
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-4">
+          {CROP_ORDER.map((cropId) => (
+            <div
+              key={`seed-${cropId}`}
+              className="flex items-center gap-2.5 rounded-xl border border-[#EADBC8] bg-[#FAF4EA]/70 px-3 py-2"
+            >
+              <SeedPacketIcon cropId={cropId} size={24} />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#3B2818] truncate">
+                  {CROPS[cropId].seedNameTh}
+                </p>
+                <p className="text-xs font-bold text-amber-800 tabular-nums">
+                  {Number(seeds[cropId] ?? 0).toLocaleString('th-TH')} ซอง
+                </p>
+              </div>
+            </div>
+          ))}
+
+          {MATERIAL_ORDER.map((matId) => (
+            <div
+              key={`mat-${matId}`}
+              className="flex items-center gap-2.5 rounded-xl border border-[#EADBC8] bg-[#FAF4EA]/70 px-3 py-2"
+            >
+              <MaterialIcon id={matId} size={24} />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#3B2818] truncate">
+                  {MATERIALS[matId].nameTh}
+                </p>
+                <p className="text-xs font-bold text-[#5C4028] tabular-nums">
+                  {Number(materials[matId] ?? 0).toLocaleString('th-TH')} ชิ้น
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+};

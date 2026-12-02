@@ -614,7 +614,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                     onClick={onSellAll}
                     className="w-full min-h-[44px] rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 active:bg-emerald-800 cursor-pointer tabular-nums"
                   >
-                    ขายทั้งหมด (+{totalHarvestValue} บาท)
+                    ขายผลผลิตทั้งหมด (+{totalHarvestValue.toLocaleString('th-TH')} บาท)
                   </button>
                 </div>
               </>
