@@ -279,6 +279,8 @@ export interface GameState {
 }
 
 export const MAP_GRID_SIZE = 16;
+export const WORLD_COLS = 36;
+export const WORLD_ROWS = 16;
 export const FRUIT_TREE_INTERVAL_SEC = 15;
 export const FRUIT_SELL_PRICE = 35;
 
@@ -578,6 +580,19 @@ export function getUnlockedBounds(unlockedSize: number): {
 export function isTileUnlocked(row: number, col: number, unlockedSize: number): boolean {
   const b = getUnlockedBounds(unlockedSize);
   return row >= b.minRow && row <= b.maxRow && col >= b.minCol && col <= b.maxCol;
+}
+
+export function isTileWalkable(row: number, col: number, unlockedSize: number): boolean {
+  if (row < 0 || row >= WORLD_ROWS || col < 0 || col >= WORLD_COLS) return false;
+  // Left Zone (0..15): unlocked farm grid
+  if (col < MAP_GRID_SIZE && isTileUnlocked(row, col, unlockedSize)) return true;
+  // Connecting scenic road from farm plaza through ranch to dungeon plaza
+  if (row >= 6 && row <= 8 && col >= 4 && col <= 33) return true;
+  // Middle Zone (16..25): Animal Ranch meadow
+  if (col >= 16 && col <= 25 && row >= 3 && row <= 12) return true;
+  // Right Zone (26..34): NPC Market & Dungeon entrance plaza
+  if (col >= 26 && col <= 34 && row >= 3 && row <= 12) return true;
+  return false;
 }
 
 export const SPECIES_ORDER: AnimalSpeciesId[] = ['pig', 'sheep', 'chick', 'cow', 'bunny'];

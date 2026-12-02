@@ -402,3 +402,67 @@ export const NpcCustomerSprite: React.FC<{
   </svg>
 );
 
+export const RanchPavilionSprite: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <svg viewBox="0 0 180 180" className={`w-full h-full overflow-visible ${className}`} aria-hidden="true">
+    <ellipse cx="90" cy="154" rx="72" ry="15" fill="#234114" opacity="0.28" />
+    {/* Wooden Barn Body */}
+    <rect x="26" y="74" width="128" height="76" rx="10" fill="#B45309" stroke="#5C2D0C" strokeWidth="3.2" />
+    <rect x="34" y="82" width="112" height="62" rx="6" fill="#D97706" opacity="0.4" />
+    {/* Gambrel Barn Roof */}
+    <path
+      d="M14 82L42 42L90 22L138 42L166 82H14Z"
+      fill="#DC2626"
+      stroke="#7F1D1D"
+      strokeWidth="3.2"
+      strokeLinejoin="round"
+    />
+    <path d="M24 78L48 46L90 28L132 46L156 78" stroke="#FEE2E2" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    {/* Barn Double Doors */}
+    <rect x="64" y="102" width="52" height="48" rx="6" fill="#78350F" stroke="#451A03" strokeWidth="2.8" />
+    <path d="M90 102V150M64 102L90 126L116 102M64 150L90 126L116 150" stroke="#FDE68A" strokeWidth="2.4" opacity="0.7" />
+    {/* Breeding Heart Sign */}
+    <circle cx="90" cy="60" r="14" fill="#FFFDF7" stroke="#7F1D1D" strokeWidth="2.4" />
+    <path
+      d="M90 67C90 67 80 61 80 55C80 52 82.5 50 85.2 50C87.2 50 88.9 51.1 90 52.7C91.1 51.1 92.8 50 94.8 50C97.5 50 100 52 100 55C100 61 90 67 90 67Z"
+      fill="#F43F5E"
+    />
+    {/* Hay bales beside barn */}
+    <rect x="14" y="130" width="24" height="18" rx="4" fill="#FACC15" stroke="#854D0E" strokeWidth="2.2" />
+    <rect x="142" y="130" width="24" height="18" rx="4" fill="#FACC15" stroke="#854D0E" strokeWidth="2.2" />
+  </svg>
+);
+
+export const DungeonPortalSprite: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <svg viewBox="0 0 180 180" className={`w-full h-full overflow-visible ${className}`} aria-hidden="true">
+    <ellipse cx="90" cy="156" rx="74" ry="15" fill="#1E1B4B" opacity="0.38" />
+    {/* Stone Pedestal */}
+    <rect x="20" y="136" width="140" height="22" rx="7" fill="#475569" stroke="#1E293B" strokeWidth="3" />
+    {/* Ancient Archway */}
+    <path
+      d="M32 140V76C32 36 148 36 148 76V140H122V80C122 56 58 56 58 80V140H32Z"
+      fill="#64748B"
+      stroke="#1E293B"
+      strokeWidth="3.2"
+      strokeLinejoin="round"
+    />
+    {/* Swirling Abyss Portal Core */}
+    <path
+      d="M58 140V80C58 56 122 56 122 80V140H58Z"
+      fill="#312E81"
+    />
+    <ellipse cx="90" cy="100" rx="22" ry="30" fill="#6D28D9" opacity="0.7" />
+    <ellipse cx="90" cy="102" rx="13" ry="20" fill="#A855F7" opacity="0.85" />
+    <ellipse cx="90" cy="104" rx="6" ry="10" fill="#FDE047" opacity="0.9" />
+    {/* Glowing Runes & Keystone */}
+    <polygon points="90,26 102,42 90,56 78,42" fill="#F59E0B" stroke="#78350F" strokeWidth="2.4" />
+    <circle cx="45" cy="94" r="4" fill="#F97316" />
+    <circle cx="135" cy="94" r="4" fill="#F97316" />
+    <circle cx="45" cy="116" r="3.5" fill="#38BDF8" />
+    <circle cx="135" cy="116" r="3.5" fill="#38BDF8" />
+    {/* Torch flames */}
+    <path d="M26 78C26 70 34 70 34 78C34 83 30 86 26 78Z" fill="#FB923C" stroke="#9A3412" strokeWidth="1.5" />
+    <path d="M146 78C146 70 154 70 154 78C154 83 150 86 146 78Z" fill="#FB923C" stroke="#9A3412" strokeWidth="1.5" />
+  </svg>
+);
+
+

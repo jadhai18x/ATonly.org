@@ -13,6 +13,8 @@ import {
   PET_MAX_LEVEL,
   PET_PRODUCTION_SECONDS_BY_LEVEL,
   PlotData,
+  WORLD_COLS,
+  WORLD_ROWS,
   normalizeRarity,
 } from '../types/game';
 import { ADMIN_EMAIL, requireSupabase } from './supabase';
@@ -206,8 +208,8 @@ function buildPlayerProgressPayload(
       unlockedSize: clampInt(state.unlockedSize, 8, 16, 8),
       houseLevel: clampInt(state.houseLevel, 1, 3, 1),
       playerPos: {
-        row: clampInt(state.playerPos?.row, 0, 15, 7),
-        col: clampInt(state.playerPos?.col, 0, 15, 5),
+        row: clampInt(state.playerPos?.row, 0, WORLD_ROWS - 1, 7),
+        col: clampInt(state.playerPos?.col, 0, WORLD_COLS - 1, 5),
       },
       materials: sanitizeMaterials(state.materials),
       seeds: sanitizeCropCounts(state.seeds, INITIAL_GAME_STATE.seeds),
@@ -306,8 +308,8 @@ export async function syncUserAndLoadFarm(
     unlockedSize: clampInt(inv.unlockedSize, 8, 16, 8),
     houseLevel: clampInt(inv.houseLevel, 1, 3, 1),
     playerPos: {
-      row: clampInt(inv.playerPos?.row, 0, 15, 7),
-      col: clampInt(inv.playerPos?.col, 0, 15, 5),
+      row: clampInt(inv.playerPos?.row, 0, WORLD_ROWS - 1, 7),
+      col: clampInt(inv.playerPos?.col, 0, WORLD_COLS - 1, 5),
     },
     materials: sanitizeMaterials(inv.materials),
     seeds: sanitizeCropCounts(inv.seeds, INITIAL_GAME_STATE.seeds),
