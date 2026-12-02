@@ -13,6 +13,7 @@ import {
   PET_MAX_LEVEL,
   PET_PRODUCTION_SECONDS_BY_LEVEL,
   PlotData,
+  normalizeRarity,
 } from '../types/game';
 import { ADMIN_EMAIL, requireSupabase } from './supabase';
 
@@ -21,6 +22,8 @@ export type AccountRole = 'admin' | 'user';
 export interface PlayerInventoryPayload {
   email?: string;
   potions?: number;
+  dragonPotions?: number;
+  sacredPotions?: number;
   fruitCount?: number;
   animalProducts?: Record<AnimalProductId, number>;
   unlockedSize?: number;
@@ -106,6 +109,7 @@ function sanitizeOffspringList(raw?: OffspringAnimal[]): OffspringAnimal[] {
     const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[level] ?? 20;
     return {
       ...pet,
+      rarity: normalizeRarity(pet.rarity),
       level,
       productReadyAt:
         typeof pet.productReadyAt === 'number'
@@ -195,6 +199,8 @@ function buildPlayerProgressPayload(
     inventory: {
       ...(email ? { email: email.slice(0, 254) } : {}),
       potions: clampInt(state.potions, 0, 1000000, 2),
+      dragonPotions: clampInt(state.dragonPotions, 0, 1000000, 0),
+      sacredPotions: clampInt(state.sacredPotions, 0, 1000000, 0),
       fruitCount: clampInt(state.fruitCount, 0, 1000000, 0),
       animalProducts: sanitizeAnimalProducts(state.animalProducts),
       unlockedSize: clampInt(state.unlockedSize, 8, 16, 8),
@@ -224,7 +230,7 @@ function buildPlayerProgressPayload(
 
 export async function syncUserAndLoadFarm(
   user: User,
-  fallbackLocalState: GameState
+  _fallbackLocalState?: GameState
 ): Promise<{
   role: AccountRole;
   farmState: GameState;
@@ -246,20 +252,40 @@ export async function syncUserAndLoadFarm(
   }
 
   if (!existingProgress) {
-    const initialRow = buildPlayerProgressPayload(uid, fallbackLocalState, email);
-    const { error: insertErr } = await client
+    const defaultNewState: GameState = {
+      ...INITIAL_GAME_STATE,
+      coins: 100,
+      seeds: { ...INITIAL_GAME_STATE.seeds },
+      harvested: { ...INITIAL_GAME_STATE.harvested },
+      animalProducts: { ...INITIAL_GAME_STATE.animalProducts },
+      materials: { ...INITIAL_GAME_STATE.materials },
+      playerPos: { ...INITIAL_GAME_STATE.playerPos },
+      mapEntities: INITIAL_MAP_ENTITIES.map((e) => ({ ...e })),
+      plots: INITIAL_PLOTS.map((p) => ({ ...p })),
+      character: { ...INITIAL_CHARACTER },
+      offspring: [],
+      selectedPartyIds: [],
+      bossClears: {},
+    };
+
+    const initialRow = buildPlayerProgressPayload(uid, defaultNewState, email);
+    const { data: createdRow, error: insertErr } = await client
       .from('player_progress')
-      .upsert(initialRow, { onConflict: 'user_id' });
+      .upsert(initialRow, { onConflict: 'user_id' })
+      .select('user_id, gold, inventory, plots')
+      .single();
+
     if (insertErr) {
       throw new Error(`สร้างข้อมูลผู้เล่นเริ่มต้นไม่สำเร็จ: ${insertErr.message}`);
     }
-    const cleanEntities = sanitizeMapEntities(fallbackLocalState.mapEntities);
+
+    const saved = (createdRow ?? initialRow) as PlayerProgressRow;
+    const cleanEntities = sanitizeMapEntities(defaultNewState.mapEntities, saved.plots);
     return {
       role: resolvedRole,
       farmState: {
-        ...INITIAL_GAME_STATE,
-        ...fallbackLocalState,
-        coins: initialRow.gold,
+        ...defaultNewState,
+        coins: clampInt(saved.gold, 0, 100000000, 100),
         mapEntities: cleanEntities,
         plots: derivePlotsFromEntities(cleanEntities),
       },
@@ -273,6 +299,8 @@ export async function syncUserAndLoadFarm(
   const loadedState: GameState = {
     coins: clampInt(cloud.gold, 0, 100000000, 100),
     potions: clampInt(inv.potions, 0, 1000000, INITIAL_GAME_STATE.potions),
+    dragonPotions: clampInt(inv.dragonPotions, 0, 1000000, 0),
+    sacredPotions: clampInt(inv.sacredPotions, 0, 1000000, 0),
     fruitCount: clampInt(inv.fruitCount, 0, 1000000, 0),
     animalProducts: sanitizeAnimalProducts(inv.animalProducts),
     unlockedSize: clampInt(inv.unlockedSize, 8, 16, 8),
@@ -315,13 +343,9 @@ export async function saveFarmStateToCloud(
   const client = requireSupabase();
   const payload = buildPlayerProgressPayload(uid, state, email);
 
-  const { error } = await client.from('player_progress').upsert(
-    {
-      ...payload,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'user_id' }
-  );
+  const { error } = await client
+    .from('player_progress')
+    .upsert(payload, { onConflict: 'user_id' });
 
   if (error) {
     throw new Error(`บันทึกข้อมูลลง Supabase ไม่สำเร็จ: ${error.message}`);
@@ -333,8 +357,7 @@ export async function fetchAllPlayersForAdmin(): Promise<AdminPlayerSummary[]> {
 
   const { data: rows, error } = await client
     .from('player_progress')
-    .select('user_id, gold, inventory, plots')
-    .order('updated_at', { ascending: false });
+    .select('user_id, gold, inventory, plots');
 
   if (error) {
     throw new Error(`โหลดข้อมูลผู้เล่นทั้งหมดไม่สำเร็จ: ${error.message}`);

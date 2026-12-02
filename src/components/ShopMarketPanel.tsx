@@ -1,5 +1,5 @@
 import React from 'react';
-import { Coins, FlaskConical, Hammer, ShoppingBag, Store } from 'lucide-react';
+import { Coins, Crown, Flame, FlaskConical, Hammer, ShoppingBag, Store } from 'lucide-react';
 import {
   ANIMAL_PRODUCTS,
   ANIMAL_PRODUCT_ORDER,
@@ -9,10 +9,12 @@ import {
   CROPS,
   CROP_ORDER,
   CropId,
+  DRAGON_POTION_PRICE,
   FRUIT_SELL_PRICE,
   MATERIALS,
   MATERIAL_ORDER,
   MaterialId,
+  SACRED_POTION_PRICE,
 } from '../types/game';
 import { CropIcon } from './CropArtwork';
 import { AnimalProductIcon, FruitIcon, MaterialIcon } from './WorldArtwork';
@@ -23,6 +25,8 @@ interface ShopMarketPanelProps {
   activeTab: ShopTab;
   coins: number;
   potions: number;
+  dragonPotions: number;
+  sacredPotions: number;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   fruitCount: number;
@@ -32,6 +36,8 @@ interface ShopMarketPanelProps {
   onTabChange: (tab: ShopTab) => void;
   onBuySeed: (cropId: CropId, qty: number) => void;
   onBuyPotion: (qty: number, totalCost: number) => void;
+  onBuyDragonPotion: (qty: number) => void;
+  onBuySacredPotion: (qty: number) => void;
   onBuyMaterial: (matId: MaterialId, qty: number) => void;
   onSellCrop: (cropId: CropId, qty: number) => void;
   onSellFruit: (qty: number) => void;
@@ -44,6 +50,8 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
   activeTab,
   coins,
   potions,
+  dragonPotions,
+  sacredPotions,
   seeds,
   harvested,
   fruitCount,
@@ -53,6 +61,8 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
   onTabChange,
   onBuySeed,
   onBuyPotion,
+  onBuyDragonPotion,
+  onBuySacredPotion,
   onBuyMaterial,
   onSellCrop,
   onSellFruit,
@@ -281,6 +291,82 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                   }`}
                 >
                   ×3 ({BREEDING_POTION_PACK3_PRICE})
+                </button>
+              </div>
+            </div>
+
+            {/* Dragon Potion Item (500฿) */}
+            <div className="py-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 text-amber-700">
+                  <Flame className="h-6 w-6" />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="font-display text-sm font-semibold text-[#3B2818]">
+                      น้ำยามังกร
+                    </h3>
+                    <span className="tabular-nums text-xs font-medium text-amber-800 whitespace-nowrap">
+                      มี {dragonPotions} ขวด
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#6F553C]">
+                    ผสม Rare Lv.5+ 2 ตัว ลุ้นสัตว์ระดับ <strong className="text-amber-700">Legendary</strong> (25%)
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={coins < DRAGON_POTION_PRICE}
+                  onClick={() => onBuyDragonPotion(1)}
+                  className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                    coins >= DRAGON_POTION_PRICE
+                      ? 'bg-amber-500 text-amber-950 hover:bg-amber-400 cursor-pointer'
+                      : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                  }`}
+                >
+                  ซื้อ 1 ขวด · {DRAGON_POTION_PRICE.toLocaleString('th-TH')} บาท
+                </button>
+              </div>
+            </div>
+
+            {/* Sacred Potion Item (2000฿) */}
+            <div className="py-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-rose-300 bg-gradient-to-br from-rose-50 to-amber-50 text-rose-700">
+                  <Crown className="h-6 w-6" />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="font-display text-sm font-semibold text-[#3B2818]">
+                      น้ำยาศักดิ์สิทธิ์
+                    </h3>
+                    <span className="tabular-nums text-xs font-medium text-rose-800 whitespace-nowrap">
+                      มี {sacredPotions} ขวด
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#6F553C]">
+                    ผสม Legendary Lv.10+ 2 ตัว ลุ้นสัตว์ระดับ <strong className="text-rose-700">God</strong> (10%)
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={coins < SACRED_POTION_PRICE}
+                  onClick={() => onBuySacredPotion(1)}
+                  className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                    coins >= SACRED_POTION_PRICE
+                      ? 'bg-gradient-to-r from-rose-600 to-amber-500 text-white hover:from-rose-700 hover:to-amber-600 cursor-pointer'
+                      : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                  }`}
+                >
+                  ซื้อ 1 ขวด · {SACRED_POTION_PRICE.toLocaleString('th-TH')} บาท
                 </button>
               </div>
             </div>

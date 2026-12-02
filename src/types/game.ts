@@ -31,21 +31,59 @@ export interface CharacterConfig {
   hat: HatId;
 }
 
-export type AnimalSpeciesId = 'pig' | 'sheep' | 'chick' | 'cow' | 'bunny';
+export type AnimalSpeciesId =
+  | 'pig'
+  | 'sheep'
+  | 'chick'
+  | 'cow'
+  | 'bunny'
+  | 'fire_dragon'
+  | 'phoenix'
+  | 'qilin'
+  | 'sun_god'
+  | 'primal_beast';
 
 export type AnimalProductId = 'egg' | 'milk' | 'wool' | 'truffle' | 'fluff';
 
-export type AnimalRarity = 'ธรรมดา' | 'หายาก' | 'ตำนาน';
+export type AnimalRarity = 'Common' | 'Rare' | 'Legendary' | 'God';
+
+export type PassiveSkillId =
+  | 'crit_double'
+  | 'regen_turn'
+  | 'ember_thorns'
+  | 'god_crit_fury'
+  | 'god_immortal_regen';
+
+export interface PassiveSkillDef {
+  id: PassiveSkillId;
+  nameTh: string;
+  descriptionTh: string;
+  tier: 'Legendary' | 'God';
+}
+
+export interface RarityMeta {
+  id: AnimalRarity;
+  labelTh: string;
+  shortLabel: string;
+  atkRangeLabel: string;
+  hpRangeLabel: string;
+  badgeClass: string;
+  cardClass: string;
+  textClass: string;
+}
 
 export interface AnimalSpeciesDef {
   id: AnimalSpeciesId;
   nameTh: string;
   traitTh: string;
+  tier: AnimalRarity;
   baseHp: number;
   baseAtk: number;
   baseDef: number;
   buyPrice: number;
+  buyable: boolean;
   productId: AnimalProductId;
+  defaultPassive?: PassiveSkillId;
   accentHex: string;
   softBgHex: string;
 }
@@ -82,6 +120,7 @@ export interface OffspringAnimal {
   fatherSpecies: AnimalSpeciesId;
   motherSpecies: AnimalSpeciesId;
   rarity: AnimalRarity;
+  passiveSkill?: PassiveSkillId;
   level?: number;
   productReadyAt?: number | null;
   origin?: 'bred' | 'bought';
@@ -93,15 +132,29 @@ export interface OffspringAnimal {
   createdAt: number;
 }
 
+export type BossDifficulty = 'Easy' | 'Hard' | 'Hell' | 'Impossible';
+
 export interface BossDef {
   id: string;
   stage: number;
+  difficulty: BossDifficulty;
+  dungeonNameTh: string;
   nameTh: string;
   subtitleTh: string;
   maxHp: number;
   atk: number;
+  hasArmor?: boolean;
+  armorReductionPct?: number;
+  ultimateEveryTurns: number;
+  ultimateMultiplier: number;
   rewardCoins: number;
   rewardPotions: number;
+  rewardDragonPotions?: number;
+  dragonPotionChance?: number;
+  rewardSacredPotions?: number;
+  sacredPotionChance?: number;
+  rewardMaterials?: Partial<Record<MaterialId, number>>;
+  rareLandItemLabelTh?: string;
   recommendedAtk: number;
 }
 
@@ -201,6 +254,8 @@ export interface NpcCustomerOrder {
 export interface GameState {
   coins: number;
   potions: number;
+  dragonPotions: number;
+  sacredPotions: number;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   fruitCount: number;
@@ -232,6 +287,102 @@ export const EXPAND_COST_PEG = 3;
 
 export const BREEDING_POTION_PRICE = 40;
 export const BREEDING_POTION_PACK3_PRICE = 110;
+export const DRAGON_POTION_PRICE = 500;
+export const SACRED_POTION_PRICE = 2000;
+
+export const LEGENDARY_BREED_MIN_LEVEL = 5;
+export const LEGENDARY_BREED_CHANCE = 25;
+export const GOD_BREED_MIN_LEVEL = 10;
+export const GOD_BREED_CHANCE = 10;
+
+export function normalizeRarity(raw?: string | null): AnimalRarity {
+  if (!raw) return 'Common';
+  const r = raw.trim();
+  if (r === 'God' || r === 'เทพเจ้า') return 'God';
+  if (r === 'Legendary' || r === 'ตำนาน') return 'Legendary';
+  if (r === 'Rare' || r === 'หายาก') return 'Rare';
+  return 'Common';
+}
+
+export const RARITY_META: Record<AnimalRarity, RarityMeta> = {
+  Common: {
+    id: 'Common',
+    labelTh: 'Common (ทั่วไป)',
+    shortLabel: 'Common',
+    atkRangeLabel: 'ATK 10-50',
+    hpRangeLabel: 'HP 50-150',
+    badgeClass: 'border border-stone-300 bg-white text-stone-700',
+    cardClass: 'border-[#E6DAC8] bg-white',
+    textClass: 'text-stone-700',
+  },
+  Rare: {
+    id: 'Rare',
+    labelTh: 'Rare (กลายพันธุ์)',
+    shortLabel: 'Rare',
+    atkRangeLabel: 'ATK 60-150',
+    hpRangeLabel: 'HP 200-500',
+    badgeClass: 'border border-sky-300 bg-sky-100 text-sky-900',
+    cardClass: 'border-sky-300 bg-sky-50/70',
+    textClass: 'text-sky-700',
+  },
+  Legendary: {
+    id: 'Legendary',
+    labelTh: 'Legendary (ตำนาน)',
+    shortLabel: 'Legendary',
+    atkRangeLabel: 'ATK 300-800',
+    hpRangeLabel: 'HP 1,000-3,000',
+    badgeClass:
+      'border border-amber-400 bg-gradient-to-r from-amber-100 via-yellow-100 to-amber-200 text-amber-950 shadow-xs',
+    cardClass:
+      'border-amber-400 bg-gradient-to-br from-amber-50 via-[#FFFBEB] to-yellow-50 shadow-sm',
+    textClass: 'text-amber-700',
+  },
+  God: {
+    id: 'God',
+    labelTh: 'God (เทพเจ้า)',
+    shortLabel: 'God',
+    atkRangeLabel: 'ATK 1,500-5,000',
+    hpRangeLabel: 'HP 8,000-20,000',
+    badgeClass:
+      'border border-rose-500 bg-gradient-to-r from-rose-600 via-amber-500 to-fuchsia-600 text-white shadow-sm',
+    cardClass:
+      'border-2 border-rose-400 bg-gradient-to-br from-rose-50 via-amber-50 to-fuchsia-50 shadow-md',
+    textClass: 'text-rose-700',
+  },
+};
+
+export const PASSIVE_SKILLS: Record<PassiveSkillId, PassiveSkillDef> = {
+  crit_double: {
+    id: 'crit_double',
+    nameTh: 'คมเขี้ยวคริติคอล',
+    descriptionTh: 'โอกาส 35% โจมตีติดคริติคอลแรง 2 เท่า (×2.0)',
+    tier: 'Legendary',
+  },
+  regen_turn: {
+    id: 'regen_turn',
+    nameTh: 'กายาอมตะ',
+    descriptionTh: 'ฟื้นฟูเลือดตัวเอง +8% ของ Max HP ทุกเทิร์น',
+    tier: 'Legendary',
+  },
+  ember_thorns: {
+    id: 'ember_thorns',
+    nameTh: 'เกราะเปลวเพลิง',
+    descriptionTh: 'ลดดาเมจที่โดน 20% และสะท้อนไฟ 15% ATK กลับใส่บอส',
+    tier: 'Legendary',
+  },
+  god_crit_fury: {
+    id: 'god_crit_fury',
+    nameTh: 'พิพากษาสุริยัน',
+    descriptionTh: 'โอกาส 50% คริติคอล 2.5 เท่า และเพิ่มพลังโจมตีให้ทีม +15%',
+    tier: 'God',
+  },
+  god_immortal_regen: {
+    id: 'god_immortal_regen',
+    nameTh: 'พรแห่งนิรันดร์',
+    descriptionTh: 'ฟื้นฟูเลือดตัวเอง +15% และฟื้นฟูเพื่อนร่วมทีม +5% ทุกเทิร์น',
+    tier: 'God',
+  },
+};
 
 export const CROP_ORDER: CropId[] = ['carrot', 'corn', 'tomato'];
 
@@ -430,6 +581,8 @@ export function isTileUnlocked(row: number, col: number, unlockedSize: number): 
 }
 
 export const SPECIES_ORDER: AnimalSpeciesId[] = ['pig', 'sheep', 'chick', 'cow', 'bunny'];
+export const LEGENDARY_SPECIES_ORDER: AnimalSpeciesId[] = ['fire_dragon', 'phoenix', 'qilin'];
+export const GOD_SPECIES_ORDER: AnimalSpeciesId[] = ['sun_god', 'primal_beast'];
 
 export const ANIMAL_PRODUCT_ORDER: AnimalProductId[] = [
   'egg',
@@ -472,52 +625,122 @@ export const ANIMAL_PRODUCTS: Record<AnimalProductId, AnimalProductDef> = {
   },
 };
 
-export const PET_MAX_LEVEL = 5;
+export const PET_MAX_LEVEL = 12;
 
 export const PET_PRODUCTION_SECONDS_BY_LEVEL: Record<number, number> = {
   1: 20,
-  2: 16,
-  3: 12,
-  4: 9,
-  5: 6,
+  2: 17,
+  3: 15,
+  4: 13,
+  5: 11,
+  6: 10,
+  7: 9,
+  8: 8,
+  9: 7,
+  10: 6,
+  11: 5,
+  12: 4,
 };
 
 export const PET_UPGRADE_COSTS: Record<number, PetUpgradeCost> = {
   2: {
     targetLevel: 2,
-    coinCost: 40,
+    coinCost: 30,
     cropsCost: { carrot: 2 },
     fruitCost: 0,
     hpGain: 18,
-    atkGain: 5,
+    atkGain: 6,
     defGain: 2,
   },
   3: {
     targetLevel: 3,
-    coinCost: 80,
-    cropsCost: { carrot: 2, corn: 2 },
+    coinCost: 55,
+    cropsCost: { carrot: 2, corn: 1 },
     fruitCost: 0,
     hpGain: 22,
-    atkGain: 6,
+    atkGain: 7,
     defGain: 2,
   },
   4: {
     targetLevel: 4,
-    coinCost: 140,
-    cropsCost: { tomato: 2 },
+    coinCost: 85,
+    cropsCost: { corn: 2 },
     fruitCost: 1,
     hpGain: 26,
-    atkGain: 7,
+    atkGain: 8,
     defGain: 3,
   },
   5: {
     targetLevel: 5,
-    coinCost: 220,
-    cropsCost: { tomato: 3 },
-    fruitCost: 2,
+    coinCost: 120,
+    cropsCost: { tomato: 2 },
+    fruitCost: 1,
     hpGain: 34,
-    atkGain: 9,
+    atkGain: 10,
     defGain: 4,
+  },
+  6: {
+    targetLevel: 6,
+    coinCost: 180,
+    cropsCost: { carrot: 3, tomato: 2 },
+    fruitCost: 2,
+    hpGain: 120,
+    atkGain: 35,
+    defGain: 6,
+  },
+  7: {
+    targetLevel: 7,
+    coinCost: 250,
+    cropsCost: { corn: 3, tomato: 2 },
+    fruitCost: 2,
+    hpGain: 150,
+    atkGain: 45,
+    defGain: 7,
+  },
+  8: {
+    targetLevel: 8,
+    coinCost: 340,
+    cropsCost: { tomato: 3 },
+    fruitCost: 3,
+    hpGain: 180,
+    atkGain: 55,
+    defGain: 8,
+  },
+  9: {
+    targetLevel: 9,
+    coinCost: 460,
+    cropsCost: { tomato: 4 },
+    fruitCost: 3,
+    hpGain: 220,
+    atkGain: 70,
+    defGain: 10,
+  },
+  10: {
+    targetLevel: 10,
+    coinCost: 600,
+    cropsCost: { corn: 4, tomato: 4 },
+    fruitCost: 4,
+    hpGain: 280,
+    atkGain: 90,
+    defGain: 12,
+  },
+  11: {
+    targetLevel: 11,
+    coinCost: 850,
+    cropsCost: { tomato: 5 },
+    fruitCost: 5,
+    hpGain: 360,
+    atkGain: 120,
+    defGain: 15,
+  },
+  12: {
+    targetLevel: 12,
+    coinCost: 1200,
+    cropsCost: { tomato: 6 },
+    fruitCost: 6,
+    hpGain: 480,
+    atkGain: 160,
+    defGain: 18,
   },
 };
 
@@ -525,11 +748,13 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   pig: {
     id: 'pig',
     nameTh: 'หมูชมพู',
-    traitTh: 'พลังชีวิตสูง · ผลิตเห็ดทรัฟเฟิล',
-    baseHp: 95,
-    baseAtk: 16,
+    traitTh: 'Common · HP สูง · ผลิตเห็ดทรัฟเฟิล',
+    tier: 'Common',
+    baseHp: 115,
+    baseAtk: 22,
     baseDef: 8,
     buyPrice: 100,
+    buyable: true,
     productId: 'truffle',
     accentHex: '#EC4899',
     softBgHex: '#FDF2F8',
@@ -537,11 +762,13 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   sheep: {
     id: 'sheep',
     nameTh: 'แกะขนปุย',
-    traitTh: 'ป้องกันเหนียวแน่น · ผลิตขนแกะนุ่ม',
-    baseHp: 85,
-    baseAtk: 15,
+    traitTh: 'Common · ป้องกันเหนียวแน่น · ผลิตขนแกะนุ่ม',
+    tier: 'Common',
+    baseHp: 125,
+    baseAtk: 18,
     baseDef: 11,
     buyPrice: 110,
+    buyable: true,
     productId: 'wool',
     accentHex: '#0EA5E9',
     softBgHex: '#F0F9FF',
@@ -549,11 +776,13 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   chick: {
     id: 'chick',
     nameTh: 'ไก่น้อยทอง',
-    traitTh: 'โจมตีแรง · ผลิตไข่ไก่สด',
-    baseHp: 72,
-    baseAtk: 22,
+    traitTh: 'Common · โจมตีไว · ผลิตไข่ไก่สด',
+    tier: 'Common',
+    baseHp: 85,
+    baseAtk: 34,
     baseDef: 5,
     buyPrice: 80,
+    buyable: true,
     productId: 'egg',
     accentHex: '#D97706',
     softBgHex: '#FFFBEB',
@@ -561,11 +790,13 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   cow: {
     id: 'cow',
     nameTh: 'วัวนมจอมพลัง',
-    traitTh: 'ทั้งอึดและตีหนัก · ผลิตนมวัวสด',
-    baseHp: 105,
-    baseAtk: 18,
+    traitTh: 'Common · ถึกทน · ผลิตนมวัวสด',
+    tier: 'Common',
+    baseHp: 140,
+    baseAtk: 26,
     baseDef: 9,
     buyPrice: 140,
+    buyable: true,
     productId: 'milk',
     accentHex: '#475569',
     softBgHex: '#F8FAFC',
@@ -573,12 +804,89 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   bunny: {
     id: 'bunny',
     nameTh: 'กระต่ายสายฟ้า',
-    traitTh: 'คริติคอลสูง · ผลิตขนปุยนำโชค',
-    baseHp: 76,
-    baseAtk: 21,
+    traitTh: 'Common · คริติคอลสูง · ผลิตขนปุยนำโชค',
+    tier: 'Common',
+    baseHp: 95,
+    baseAtk: 30,
     baseDef: 6,
     buyPrice: 120,
+    buyable: true,
     productId: 'fluff',
+    accentHex: '#9333EA',
+    softBgHex: '#FAF5FF',
+  },
+  fire_dragon: {
+    id: 'fire_dragon',
+    nameTh: 'มังกรเพลิง',
+    traitTh: 'Legendary · ออร่าทอง · คริติคอลไฟ 2 เท่า',
+    tier: 'Legendary',
+    baseHp: 2100,
+    baseAtk: 560,
+    baseDef: 36,
+    buyPrice: 0,
+    buyable: false,
+    productId: 'truffle',
+    defaultPassive: 'crit_double',
+    accentHex: '#F59E0B',
+    softBgHex: '#FFFBEB',
+  },
+  phoenix: {
+    id: 'phoenix',
+    nameTh: 'ฟีนิกซ์',
+    traitTh: 'Legendary · ออร่าทอง · ฟื้นฟูเลือดทุกเทิร์น',
+    tier: 'Legendary',
+    baseHp: 1850,
+    baseAtk: 480,
+    baseDef: 32,
+    buyPrice: 0,
+    buyable: false,
+    productId: 'egg',
+    defaultPassive: 'regen_turn',
+    accentHex: '#EA580C',
+    softBgHex: '#FFF7ED',
+  },
+  qilin: {
+    id: 'qilin',
+    nameTh: 'กิเลน',
+    traitTh: 'Legendary · ออร่าทอง · เกราะเปลวเพลิงสะท้อนดาเมจ',
+    tier: 'Legendary',
+    baseHp: 2450,
+    baseAtk: 440,
+    baseDef: 45,
+    buyPrice: 0,
+    buyable: false,
+    productId: 'fluff',
+    defaultPassive: 'ember_thorns',
+    accentHex: '#CA8A04',
+    softBgHex: '#FEFCE8',
+  },
+  sun_god: {
+    id: 'sun_god',
+    nameTh: 'เทพเจ้าสุริยัน',
+    traitTh: 'God · ออร่าแดงทอง · คริติคอลสุริยัน 2.5 เท่า & บัฟทีม',
+    tier: 'God',
+    baseHp: 12500,
+    baseAtk: 3400,
+    baseDef: 110,
+    buyPrice: 0,
+    buyable: false,
+    productId: 'fluff',
+    defaultPassive: 'god_crit_fury',
+    accentHex: '#DC2626',
+    softBgHex: '#FEF2F2',
+  },
+  primal_beast: {
+    id: 'primal_beast',
+    nameTh: 'อสูรบรรพกาล',
+    traitTh: 'God · ออร่าแดงทอง · ฟื้นฟูอมตะ +15% ทั้งตัวและทีม',
+    tier: 'God',
+    baseHp: 16500,
+    baseAtk: 2800,
+    baseDef: 135,
+    buyPrice: 0,
+    buyable: false,
+    productId: 'truffle',
+    defaultPassive: 'god_immortal_regen',
     accentHex: '#9333EA',
     softBgHex: '#FAF5FF',
   },
@@ -586,37 +894,79 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
 
 export const DUNGEON_BOSSES: BossDef[] = [
   {
-    id: 'slime_king',
+    id: 'deadly_forest',
     stage: 1,
-    nameTh: 'ราชาสไลม์เขียว',
-    subtitleTh: 'บอสชั้นที่ 1 · ป่ามอสส์',
-    maxHp: 140,
-    atk: 16,
-    rewardCoins: 65,
+    difficulty: 'Easy',
+    dungeonNameTh: 'ป่ามรณะ',
+    nameTh: 'ราชาอสูรป่ามรณะ',
+    subtitleTh: 'ชั้นที่ 1 · ป่ามรณะ (Easy)',
+    maxHp: 500,
+    atk: 30,
+    hasArmor: false,
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 2.5,
+    rewardCoins: 200,
     rewardPotions: 1,
-    recommendedAtk: 16,
+    recommendedAtk: 60,
   },
   {
-    id: 'boar_knight',
+    id: 'dragon_nest',
     stage: 2,
-    nameTh: 'หมูป่าเกราะหนาม',
-    subtitleTh: 'บอสชั้นที่ 2 · ถ้ำหินผา',
-    maxHp: 240,
-    atk: 24,
-    rewardCoins: 130,
+    difficulty: 'Hard',
+    dungeonNameTh: 'รังมังกร',
+    nameTh: 'ราชันย์มังกรเพลิง',
+    subtitleTh: 'ชั้นที่ 2 · รังมังกร (Hard)',
+    maxHp: 5000,
+    atk: 250,
+    hasArmor: false,
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 2.5,
+    rewardCoins: 1500,
     rewardPotions: 2,
-    recommendedAtk: 30,
+    rewardDragonPotions: 1,
+    recommendedAtk: 500,
   },
   {
-    id: 'harvest_dragon',
+    id: 'abyss_hell',
     stage: 3,
-    nameTh: 'มังกรพืชผักโบราณ',
-    subtitleTh: 'บอสชั้นที่ 3 · วิหารพฤกษา',
-    maxHp: 380,
-    atk: 34,
-    rewardCoins: 240,
+    difficulty: 'Hell',
+    dungeonNameTh: 'หุบเหวอเวจี',
+    nameTh: 'บอสจอมมารอเวจี',
+    subtitleTh: 'ชั้นที่ 3 · หุบเหวอเวจี (Hell - โหดมาก)',
+    maxHp: 25000,
+    atk: 1200,
+    hasArmor: true,
+    armorReductionPct: 90,
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 2.5,
+    rewardCoins: 10000,
     rewardPotions: 3,
-    recommendedAtk: 48,
+    rewardSacredPotions: 1,
+    recommendedAtk: 2500,
+  },
+  {
+    id: 'god_temple',
+    stage: 4,
+    difficulty: 'Impossible',
+    dungeonNameTh: 'วิหารเทพเจ้า',
+    nameTh: 'บอสมหาเทพสุริยจักร',
+    subtitleTh: 'ชั้นที่ 4 · วิหารเทพเจ้า (Impossible - แทบสู้ไม่ได้)',
+    maxHp: 100000,
+    atk: 4500,
+    hasArmor: true,
+    armorReductionPct: 90,
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 2.5,
+    rewardCoins: 50000,
+    rewardPotions: 5,
+    rewardMaterials: {
+      plank: 6,
+      peg: 6,
+      stone: 3,
+      hammer: 1,
+    },
+    rareLandItemLabelTh: 'ไอเทมขยายพื้นที่หายาก (ไม้กระดาน +6, หมุด +6, หิน +3, ค้อนทอง +1)',
+    recommendedAtk: 8500,
   },
 ];
 
@@ -661,6 +1011,8 @@ export const INITIAL_PLOTS: PlotData[] = Array.from({ length: 6 }, (_, index) =>
 export const INITIAL_GAME_STATE: GameState = {
   coins: 160,
   potions: 2,
+  dragonPotions: 0,
+  sacredPotions: 0,
   seeds: {
     carrot: 2,
     corn: 0,

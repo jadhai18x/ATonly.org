@@ -20,10 +20,13 @@ import {
   CROP_ORDER,
   CropId,
   OffspringAnimal,
+  PASSIVE_SKILLS,
   PET_MAX_LEVEL,
   PET_PRODUCTION_SECONDS_BY_LEVEL,
   PET_UPGRADE_COSTS,
+  RARITY_META,
   SPECIES_ORDER,
+  normalizeRarity,
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
 import { CropIcon } from './CropArtwork';
@@ -80,6 +83,13 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
 
   const activeSpecies = activePet ? ANIMAL_SPECIES[activePet.species] : null;
   const activeProduct = activeSpecies ? ANIMAL_PRODUCTS[activeSpecies.productId] : null;
+  const activeRarity = activePet ? normalizeRarity(activePet.rarity) : 'Common';
+  const activeRarityMeta = RARITY_META[activeRarity];
+  const activePassive = activePet?.passiveSkill
+    ? PASSIVE_SKILLS[activePet.passiveSkill]
+    : activeSpecies?.defaultPassive
+    ? PASSIVE_SKILLS[activeSpecies.defaultPassive]
+    : null;
 
   const isProductReady = Boolean(
     activePet &&
@@ -308,7 +318,7 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
             </div>
 
             {/* Right Selected Pet Detail & Upgrade Panel */}
-            <div className="rounded-2xl border border-[#EADBC8] bg-[#FAF4EA] p-4 space-y-4">
+            <div className={`rounded-2xl border p-4 space-y-4 ${activeRarityMeta.cardClass}`}>
               {/* Pet Header & Stats */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -316,32 +326,35 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                     <AnimalSprite
                       species={activePet.species}
                       size={58}
-                      rarity={activePet.rarity}
+                      rarity={activeRarity}
                       isBaby
                       className="animate-bob-soft"
                     />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <h3 className="font-display text-base font-bold text-[#3B2818]">
                         {activePet.name}
                       </h3>
                       <span className="rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-amber-950 tabular-nums">
                         Lv.{petLevel}
                       </span>
+                      <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${activeRarityMeta.badgeClass}`}>
+                        {activeRarityMeta.shortLabel}
+                      </span>
                     </div>
                     <p className="text-xs text-[#7A5E42]">
-                      {activeSpecies.nameTh} · {activePet.rarity}
+                      {activeSpecies.nameTh} · {activeRarityMeta.labelTh}
                     </p>
                     <div className="mt-1 flex items-center gap-2.5 text-xs font-semibold text-[#4A3525] tabular-nums">
                       <span className="inline-flex items-center gap-1">
                         <Heart className="h-3.5 w-3.5 text-rose-500" />
-                        HP {activePet.maxHp}
+                        HP {activePet.maxHp.toLocaleString('th-TH')}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1">
                         <Swords className="h-3.5 w-3.5 text-amber-600" />
-                        ATK {activePet.atk}
+                        ATK {activePet.atk.toLocaleString('th-TH')}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1">
@@ -371,6 +384,17 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                   )}
                 </button>
               </div>
+
+              {/* Passive Skill Card (for Legendary & God) */}
+              {activePassive && (
+                <div className="rounded-xl border border-amber-300 bg-white/90 px-3.5 py-2.5 text-xs">
+                  <p className="font-display font-bold text-amber-900 flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                    <span>สกิลติดตัว ({activePassive.tier}): {activePassive.nameTh}</span>
+                  </p>
+                  <p className="mt-0.5 text-[#5C4028]">{activePassive.descriptionTh}</p>
+                </div>
+              )}
 
               {/* Animal Product Production Card */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DFCBB0] bg-white p-3">

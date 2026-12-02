@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { User } from '@supabase/supabase-js';
 import {
   Coins,
+  Crown,
+  Flame,
   FlaskConical,
   HelpCircle,
   LogIn,
@@ -15,7 +17,7 @@ import {
 import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { AuthModal } from './components/AuthModal';
 import { CharacterStudio } from './components/CharacterStudio';
-import { DungeonArena } from './components/DungeonArena';
+import { BossLootDrops, DungeonArena } from './components/DungeonArena';
 import { GridFarmMap } from './components/GridFarmMap';
 import { HouseUpgradeModal } from './components/HouseUpgradeModal';
 import { PetManagerModal } from './components/PetManagerModal';
@@ -43,11 +45,15 @@ import {
   CROP_ORDER,
   CharacterConfig,
   CropId,
+  DRAGON_POTION_PRICE,
   EXPAND_COST_PEG,
   EXPAND_COST_PLANK,
   FRUIT_SELL_PRICE,
   FRUIT_TREE_INTERVAL_SEC,
   FloatingPopup,
+  GOD_BREED_CHANCE,
+  GOD_BREED_MIN_LEVEL,
+  GOD_SPECIES_ORDER,
   GameState,
   HOUSE_MAX_PENS,
   HOUSE_UPGRADES,
@@ -55,6 +61,9 @@ import {
   INITIAL_GAME_STATE,
   INITIAL_MAP_ENTITIES,
   INITIAL_PLOTS,
+  LEGENDARY_BREED_CHANCE,
+  LEGENDARY_BREED_MIN_LEVEL,
+  LEGENDARY_SPECIES_ORDER,
   MAP_GRID_SIZE,
   MATERIAL_ORDER,
   MATERIALS,
@@ -67,11 +76,16 @@ import {
   NPC_WAIT_DURATION_SEC,
   NpcCustomerOrder,
   OffspringAnimal,
+  PASSIVE_SKILLS,
   PET_MAX_LEVEL,
   PET_PRODUCTION_SECONDS_BY_LEVEL,
   PET_UPGRADE_COSTS,
+  PassiveSkillId,
   PlotData,
+  RARITY_META,
+  SACRED_POTION_PRICE,
   isTileUnlocked,
+  normalizeRarity,
 } from './types/game';
 import { farmSound } from './utils/sound';
 
@@ -147,6 +161,8 @@ function loadSavedState(): GameState {
     return {
       coins: parsed.coins,
       potions: typeof parsed.potions === 'number' ? parsed.potions : 2,
+      dragonPotions: typeof parsed.dragonPotions === 'number' ? parsed.dragonPotions : 0,
+      sacredPotions: typeof parsed.sacredPotions === 'number' ? parsed.sacredPotions : 0,
       seeds: {
         carrot: Number(parsed.seeds.carrot ?? 0),
         corn: Number(parsed.seeds.corn ?? 0),
@@ -189,8 +205,12 @@ function loadSavedState(): GameState {
         ? parsed.offspring.map((pet) => {
             const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, Number(pet.level ?? 1)));
             const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[lvl] ?? 20;
+            const species = ANIMAL_SPECIES[pet.species] ? pet.species : 'pig';
             return {
               ...pet,
+              species,
+              rarity: normalizeRarity(pet.rarity),
+              passiveSkill: pet.passiveSkill ?? ANIMAL_SPECIES[species].defaultPassive,
               level: lvl,
               origin: pet.origin === 'bought' ? ('bought' as const) : ('bred' as const),
               productReadyAt:
@@ -1222,6 +1242,40 @@ export default function App() {
     setStatusMessage(`ซื้อน้ำยาผสมพันธุ์ ×${qty} ขวดแล้ว · นำไปผสมสัตว์ที่หน้า "เลี้ยงสัตว์" ได้เลย`);
   };
 
+  const handleBuyDragonPotion = (qty: number) => {
+    const totalCost = DRAGON_POTION_PRICE * qty;
+    if (game.coins < totalCost) {
+      farmSound.playSoftWarn();
+      setStatusMessage(`เหรียญไม่พอซื้อน้ำยามังกร (ต้องการ ${totalCost.toLocaleString('th-TH')} บาท)`);
+      return;
+    }
+
+    farmSound.playBuy();
+    setGame((prev) => ({
+      ...prev,
+      coins: prev.coins - totalCost,
+      dragonPotions: prev.dragonPotions + qty,
+    }));
+    setStatusMessage(`ซื้อน้ำยามังกร ×${qty} ขวดแล้ว · ใช้ผสมสัตว์ระดับ Legendary (Rare Lv.5+)`);
+  };
+
+  const handleBuySacredPotion = (qty: number) => {
+    const totalCost = SACRED_POTION_PRICE * qty;
+    if (game.coins < totalCost) {
+      farmSound.playSoftWarn();
+      setStatusMessage(`เหรียญไม่พอซื้อน้ำยาศักดิ์สิทธิ์ (ต้องการ ${totalCost.toLocaleString('th-TH')} บาท)`);
+      return;
+    }
+
+    farmSound.playBuy();
+    setGame((prev) => ({
+      ...prev,
+      coins: prev.coins - totalCost,
+      sacredPotions: prev.sacredPotions + qty,
+    }));
+    setStatusMessage(`ซื้อน้ำยาศักดิ์สิทธิ์ ×${qty} ขวดแล้ว · ใช้ผสมสัตว์ระดับ God (Legendary Lv.10+)`);
+  };
+
   const handleBuyMaterial = (matId: MaterialId, qty: number) => {
     const mat = MATERIALS[matId];
     const totalCost = mat.price * qty;
@@ -1369,7 +1423,7 @@ export default function App() {
           species,
           fatherSpecies: species,
           motherSpecies: species,
-          rarity: 'ธรรมดา',
+          rarity: 'Common',
           level: 1,
           origin: 'bought',
           productReadyAt: now + PET_PRODUCTION_SECONDS_BY_LEVEL[1] * 1000,
@@ -1779,24 +1833,22 @@ export default function App() {
     const mDef = ANIMAL_SPECIES[mother.species];
     const sDef = ANIMAL_SPECIES[inheritedSpecies];
 
-    const rarityRoll = Math.random() * 100;
-    let rarity: AnimalRarity = 'ธรรมดา';
-    let rarityMult = 1.0;
-    if (rarityRoll < 12) {
-      rarity = 'ตำนาน';
-      rarityMult = 1.65;
-    } else if (rarityRoll < 42) {
-      rarity = 'หายาก';
-      rarityMult = 1.3;
-    }
+    const isRare = Math.random() * 100 < 38;
+    const rarity: AnimalRarity = isRare ? 'Rare' : 'Common';
 
     const avgHp = (fDef.baseHp + mDef.baseHp) / 2;
     const avgAtk = (fDef.baseAtk + mDef.baseAtk) / 2;
     const avgDef = (fDef.baseDef + mDef.baseDef) / 2;
 
-    const maxHp = Math.round(avgHp * rarityMult + (Math.random() * 12 - 4));
-    const atk = Math.round(avgAtk * rarityMult + (Math.random() * 5 - 1));
-    const def = Math.round(avgDef * rarityMult + (Math.random() * 3 - 1));
+    const maxHp = isRare
+      ? Math.max(200, Math.min(500, Math.round(220 + Math.random() * 240 + avgHp * 0.25)))
+      : Math.max(50, Math.min(150, Math.round(avgHp + (Math.random() * 26 - 10))));
+    const atk = isRare
+      ? Math.max(60, Math.min(150, Math.round(65 + Math.random() * 60 + avgAtk * 0.6)))
+      : Math.max(10, Math.min(50, Math.round(avgAtk + (Math.random() * 14 - 4))));
+    const def = isRare
+      ? Math.round(avgDef * 1.8 + 6 + Math.random() * 6)
+      : Math.round(avgDef + (Math.random() * 4 - 1));
 
     const prefix = BABY_PREFIXES[Math.floor(Math.random() * BABY_PREFIXES.length)];
     const childIndex = game.offspring.length + 1;
@@ -1838,7 +1890,191 @@ export default function App() {
     setLastBreedOutcome({
       success: true,
       offspring: newChild,
-      message: `ได้ลูกสัตว์ใหม่ระดับ "${rarity}" พร้อมส่งลงสนามต่อสู้ในดันเจียนแล้ว!`,
+      message: `ได้ลูกสัตว์ใหม่ระดับ "${RARITY_META[rarity].labelTh}" พร้อมส่งลงดันเจียนแล้ว!`,
+    });
+  };
+
+  const handleBreedLegendary = (parent1Id: string, parent2Id: string) => {
+    const parent1 = game.offspring.find((p) => p.id === parent1Id);
+    const parent2 = game.offspring.find((p) => p.id === parent2Id);
+    if (
+      !parent1 ||
+      !parent2 ||
+      parent1.id === parent2.id ||
+      normalizeRarity(parent1.rarity) !== 'Rare' ||
+      normalizeRarity(parent2.rarity) !== 'Rare' ||
+      (parent1.level ?? 1) < LEGENDARY_BREED_MIN_LEVEL ||
+      (parent2.level ?? 1) < LEGENDARY_BREED_MIN_LEVEL ||
+      game.dragonPotions < 1
+    ) {
+      farmSound.playSoftWarn();
+      return;
+    }
+
+    const roll = Math.random() * 100;
+    if (roll >= LEGENDARY_BREED_CHANCE) {
+      farmSound.playBreedFail();
+      setGame((prev) => ({
+        ...prev,
+        dragonPotions: Math.max(0, prev.dragonPotions - 1),
+        breedFailCount: prev.breedFailCount + 1,
+      }));
+      setLastBreedOutcome({
+        success: false,
+        message: `ผสมสัตว์ตำนานพลาด (โอกาส ${LEGENDARY_BREED_CHANCE}%)! น้ำยามังกรหายไป 1 ขวด แต่ ${parent1.name} และ ${parent2.name} ยังอยู่ครบไม่หาย`,
+      });
+      return;
+    }
+
+    const legSpecies =
+      LEGENDARY_SPECIES_ORDER[Math.floor(Math.random() * LEGENDARY_SPECIES_ORDER.length)];
+    const sDef = ANIMAL_SPECIES[legSpecies];
+    const legPassives: PassiveSkillId[] = ['crit_double', 'regen_turn', 'ember_thorns'];
+    const passiveSkill =
+      sDef.defaultPassive ?? legPassives[Math.floor(Math.random() * legPassives.length)];
+
+    const maxHp = Math.max(
+      1000,
+      Math.min(3000, Math.round(sDef.baseHp + (Math.random() * 800 - 350)))
+    );
+    const atk = Math.max(
+      300,
+      Math.min(800, Math.round(sDef.baseAtk + (Math.random() * 240 - 100)))
+    );
+    const def = Math.round(sDef.baseDef + Math.random() * 14);
+
+    const now = Date.now();
+    const childIndex = game.offspring.length + 1;
+    const newChild: OffspringAnimal = {
+      id: `pet-${now}-${childIndex}`,
+      name: `${sDef.nameTh} #${childIndex}`,
+      species: legSpecies,
+      fatherSpecies: parent1.species,
+      motherSpecies: parent2.species,
+      rarity: 'Legendary',
+      passiveSkill,
+      level: 1,
+      origin: 'bred',
+      productReadyAt: now + PET_PRODUCTION_SECONDS_BY_LEVEL[1] * 1000,
+      hp: maxHp,
+      maxHp,
+      atk,
+      def,
+      wins: 0,
+      createdAt: now,
+    };
+
+    farmSound.playBreedSuccess();
+    setGame((prev) => {
+      const nextParty =
+        prev.selectedPartyIds.length < 3
+          ? [...prev.selectedPartyIds, newChild.id]
+          : prev.selectedPartyIds;
+      return {
+        ...prev,
+        dragonPotions: Math.max(0, prev.dragonPotions - 1),
+        offspring: [newChild, ...prev.offspring],
+        selectedPartyIds: nextParty,
+        breedSuccessCount: prev.breedSuccessCount + 1,
+      };
+    });
+
+    setLastBreedOutcome({
+      success: true,
+      offspring: newChild,
+      message: `อัญเชิญสัตว์ในตำนาน "${sDef.nameTh}" สำเร็จ! มาพร้อมออร่าสีทองและสกิล "${PASSIVE_SKILLS[passiveSkill].nameTh}"`,
+    });
+  };
+
+  const handleBreedGod = (parent1Id: string, parent2Id: string) => {
+    const parent1 = game.offspring.find((p) => p.id === parent1Id);
+    const parent2 = game.offspring.find((p) => p.id === parent2Id);
+    if (
+      !parent1 ||
+      !parent2 ||
+      parent1.id === parent2.id ||
+      normalizeRarity(parent1.rarity) !== 'Legendary' ||
+      normalizeRarity(parent2.rarity) !== 'Legendary' ||
+      (parent1.level ?? 1) < GOD_BREED_MIN_LEVEL ||
+      (parent2.level ?? 1) < GOD_BREED_MIN_LEVEL ||
+      game.sacredPotions < 1
+    ) {
+      farmSound.playSoftWarn();
+      return;
+    }
+
+    const roll = Math.random() * 100;
+    if (roll >= GOD_BREED_CHANCE) {
+      farmSound.playBreedFail();
+      setGame((prev) => ({
+        ...prev,
+        sacredPotions: Math.max(0, prev.sacredPotions - 1),
+        breedFailCount: prev.breedFailCount + 1,
+      }));
+      setLastBreedOutcome({
+        success: false,
+        message: `อัญเชิญสัตว์เทพเจ้าพลาด (โอกาส ${GOD_BREED_CHANCE}%)! น้ำยาศักดิ์สิทธิ์หายไป 1 ขวด แต่ ${parent1.name} และ ${parent2.name} ยังอยู่ครบไม่หาย`,
+      });
+      return;
+    }
+
+    const godSpecies =
+      GOD_SPECIES_ORDER[Math.floor(Math.random() * GOD_SPECIES_ORDER.length)];
+    const sDef = ANIMAL_SPECIES[godSpecies];
+    const godPassives: PassiveSkillId[] = ['god_crit_fury', 'god_immortal_regen'];
+    const passiveSkill =
+      sDef.defaultPassive ?? godPassives[Math.floor(Math.random() * godPassives.length)];
+
+    const maxHp = Math.max(
+      8000,
+      Math.min(20000, Math.round(sDef.baseHp + (Math.random() * 5000 - 2000)))
+    );
+    const atk = Math.max(
+      1500,
+      Math.min(5000, Math.round(sDef.baseAtk + (Math.random() * 1600 - 700)))
+    );
+    const def = Math.round(sDef.baseDef + Math.random() * 35);
+
+    const now = Date.now();
+    const childIndex = game.offspring.length + 1;
+    const newChild: OffspringAnimal = {
+      id: `pet-${now}-${childIndex}`,
+      name: `${sDef.nameTh} #${childIndex}`,
+      species: godSpecies,
+      fatherSpecies: parent1.species,
+      motherSpecies: parent2.species,
+      rarity: 'God',
+      passiveSkill,
+      level: 1,
+      origin: 'bred',
+      productReadyAt: now + PET_PRODUCTION_SECONDS_BY_LEVEL[1] * 1000,
+      hp: maxHp,
+      maxHp,
+      atk,
+      def,
+      wins: 0,
+      createdAt: now,
+    };
+
+    farmSound.playBreedSuccess();
+    setGame((prev) => {
+      const nextParty =
+        prev.selectedPartyIds.length < 3
+          ? [...prev.selectedPartyIds, newChild.id]
+          : prev.selectedPartyIds;
+      return {
+        ...prev,
+        sacredPotions: Math.max(0, prev.sacredPotions - 1),
+        offspring: [newChild, ...prev.offspring],
+        selectedPartyIds: nextParty,
+        breedSuccessCount: prev.breedSuccessCount + 1,
+      };
+    });
+
+    setLastBreedOutcome({
+      success: true,
+      offspring: newChild,
+      message: `จุติสัตว์ระดับเทพเจ้า "${sDef.nameTh}" สำเร็จ!! ออร่าแดงทองขนาดใหญ่พร้อมสกิล "${PASSIVE_SKILLS[passiveSkill].nameTh}"`,
     });
   };
 
@@ -1865,22 +2101,39 @@ export default function App() {
     });
   };
 
-  const handleBattleVictory = (boss: BossDef, participantIds: string[]) => {
-    setGame((prev) => ({
-      ...prev,
-      coins: prev.coins + boss.rewardCoins,
-      potions: prev.potions + boss.rewardPotions,
-      totalEarnedCoins: prev.totalEarnedCoins + boss.rewardCoins,
-      offspring: prev.offspring.map((child) =>
-        participantIds.includes(child.id)
-          ? { ...child, wins: child.wins + 1 }
-          : child
-      ),
-      bossClears: {
-        ...prev.bossClears,
-        [boss.id]: (prev.bossClears[boss.id] ?? 0) + 1,
-      },
-    }));
+  const handleBattleVictory = (
+    boss: BossDef,
+    participantIds: string[],
+    drops: BossLootDrops
+  ) => {
+    setGame((prev) => {
+      const nextMaterials = { ...prev.materials };
+      MATERIAL_ORDER.forEach((matId) => {
+        const gain = drops.materials[matId] ?? 0;
+        if (gain > 0) {
+          nextMaterials[matId] = (nextMaterials[matId] ?? 0) + gain;
+        }
+      });
+
+      return {
+        ...prev,
+        coins: prev.coins + boss.rewardCoins,
+        potions: prev.potions + boss.rewardPotions,
+        dragonPotions: prev.dragonPotions + drops.dragonPotions,
+        sacredPotions: prev.sacredPotions + drops.sacredPotions,
+        materials: nextMaterials,
+        totalEarnedCoins: prev.totalEarnedCoins + boss.rewardCoins,
+        offspring: prev.offspring.map((child) =>
+          participantIds.includes(child.id)
+            ? { ...child, wins: child.wins + 1 }
+            : child
+        ),
+        bossClears: {
+          ...prev.bossClears,
+          [boss.id]: (prev.bossClears[boss.id] ?? 0) + 1,
+        },
+      };
+    });
   };
 
   const handleResetGame = () => {
@@ -1954,8 +2207,8 @@ export default function App() {
 
           {/* Zone 3: Account Role + Resources + Utility Controls */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-[#5C4028]">
-              <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-[#5C4028]">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums" title="เหรียญทอง">
                 <Coins className="h-4 w-4 text-amber-500" />
                 <strong className="font-display text-[#3B2818]">
                   {game.coins.toLocaleString('th-TH')}
@@ -1966,9 +2219,19 @@ export default function App() {
                 ·
               </span>
 
-              <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums" title="น้ำยาผสมพันธุ์ปกติ">
                 <FlaskConical className="h-4 w-4 text-purple-600" />
                 <strong className="font-display text-[#3B2818]">{game.potions}</strong>
+              </span>
+
+              <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums" title="น้ำยามังกร (Legendary)">
+                <Flame className="h-4 w-4 text-amber-600" />
+                <strong className="font-display text-[#3B2818]">{game.dragonPotions}</strong>
+              </span>
+
+              <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums" title="น้ำยาศักดิ์สิทธิ์ (God)">
+                <Crown className="h-4 w-4 text-rose-600" />
+                <strong className="font-display text-[#3B2818]">{game.sacredPotions}</strong>
               </span>
             </div>
 
@@ -2044,8 +2307,17 @@ export default function App() {
       <main className="mx-auto max-w-[1280px] px-4 sm:px-6 py-5 sm:py-7">
         {/* Account Sync Banner if guest or error */}
         {cloudError && (
-          <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-900">
-            เกิดข้อผิดพลาดในการซิงค์ข้อมูล: {cloudError}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-900">
+            <span>เกิดข้อผิดพลาดในการซิงค์ข้อมูล: {cloudError}</span>
+            {authUser && (
+              <button
+                type="button"
+                onClick={() => void hydrateCloudForUser(authUser)}
+                className="rounded-lg bg-rose-600 px-3 py-1 font-semibold text-white hover:bg-rose-700 cursor-pointer whitespace-nowrap"
+              >
+                ลองซิงค์ใหม่
+              </button>
+            )}
           </div>
         )}
 
@@ -2134,6 +2406,8 @@ export default function App() {
                 activeTab={shopTab}
                 coins={game.coins}
                 potions={game.potions}
+                dragonPotions={game.dragonPotions}
+                sacredPotions={game.sacredPotions}
                 seeds={game.seeds}
                 harvested={game.harvested}
                 fruitCount={game.fruitCount}
@@ -2143,6 +2417,8 @@ export default function App() {
                 onTabChange={setShopTab}
                 onBuySeed={handleBuySeed}
                 onBuyPotion={handleBuyPotion}
+                onBuyDragonPotion={handleBuyDragonPotion}
+                onBuySacredPotion={handleBuySacredPotion}
                 onBuyMaterial={handleBuyMaterial}
                 onSellCrop={handleSellCrop}
                 onSellFruit={handleSellFruit}
@@ -2158,6 +2434,8 @@ export default function App() {
           <RanchBreedingView
             coins={game.coins}
             potions={game.potions}
+            dragonPotions={game.dragonPotions}
+            sacredPotions={game.sacredPotions}
             fatherBreeder={game.fatherBreeder}
             motherBreeder={game.motherBreeder}
             offspring={game.offspring}
@@ -2169,7 +2447,11 @@ export default function App() {
             onResetBreedersSelection={handleResetBreedersSelection}
             onCareBreeder={handleCareBreeder}
             onBreedWithPotion={handleBreedWithPotion}
+            onBreedLegendary={handleBreedLegendary}
+            onBreedGod={handleBreedGod}
             onBuyPotionQuick={() => handleBuyPotion(1, BREEDING_POTION_PRICE)}
+            onBuyDragonPotionQuick={() => handleBuyDragonPotion(1)}
+            onBuySacredPotionQuick={() => handleBuySacredPotion(1)}
             onTogglePartyMember={handleTogglePartyMember}
             onOpenPetManager={handleOpenPetManager}
             onGoToDungeon={() => setScreen('DUNGEON')}

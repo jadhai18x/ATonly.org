@@ -80,6 +80,26 @@
   }
 }
 
+@keyframes auraPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes auraSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
 .animate-sway {
   animation: gentleSway 3.4s ease-in-out infinite;
   transform-origin: bottom center;
@@ -102,10 +122,22 @@
   animation: bobSoft 2.2s ease-in-out infinite;
 }
 
+.animate-aura-pulse {
+  animation: auraPulse 2.4s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.animate-aura-spin {
+  animation: auraSpin 14s linear infinite;
+  transform-origin: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-sway,
   .animate-ripe,
-  .animate-bob-soft {
+  .animate-bob-soft,
+  .animate-aura-pulse,
+  .animate-aura-spin {
     animation: none;
   }
 }
