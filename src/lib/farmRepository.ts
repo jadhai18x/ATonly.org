@@ -29,6 +29,14 @@ export interface PlayerInventoryPayload {
   potions?: number;
   dragonPotions?: number;
   sacredPotions?: number;
+  godEssence?: number;
+  chronoCrystals?: number;
+  cosmicHearts?: number;
+  ascensionPity?: {
+    godS?: number;
+    godSS?: number;
+    godSSS?: number;
+  };
   fruitCount?: number;
   animalProducts?: Record<AnimalProductId, number>;
   unlockedSize?: number;
@@ -253,6 +261,14 @@ function buildPlayerProgressPayload(
       potions: clampInt(state.potions, 0, 1000000, 2),
       dragonPotions: clampInt(state.dragonPotions, 0, 1000000, 0),
       sacredPotions: clampInt(state.sacredPotions, 0, 1000000, 0),
+      godEssence: clampInt(state.godEssence, 0, 1000000, 0),
+      chronoCrystals: clampInt(state.chronoCrystals, 0, 1000000, 0),
+      cosmicHearts: clampInt(state.cosmicHearts, 0, 1000000, 0),
+      ascensionPity: {
+        godS: clampInt(state.ascensionPity?.godS, 0, 15, 0),
+        godSS: clampInt(state.ascensionPity?.godSS, 0, 15, 0),
+        godSSS: clampInt(state.ascensionPity?.godSSS, 0, 15, 0),
+      },
       fruitCount: clampInt(state.fruitCount, 0, 1000000, 0),
       animalProducts: sanitizeAnimalProducts(state.animalProducts),
       unlockedSize: farmSize,
@@ -362,6 +378,14 @@ export async function syncUserAndLoadFarm(
     potions: clampInt(inv.potions, 0, 1000000, INITIAL_GAME_STATE.potions),
     dragonPotions: clampInt(inv.dragonPotions, 0, 1000000, 0),
     sacredPotions: clampInt(inv.sacredPotions, 0, 1000000, 0),
+    godEssence: clampInt(inv.godEssence, 0, 1000000, 0),
+    chronoCrystals: clampInt(inv.chronoCrystals, 0, 1000000, 0),
+    cosmicHearts: clampInt(inv.cosmicHearts, 0, 1000000, 0),
+    ascensionPity: {
+      godS: clampInt(inv.ascensionPity?.godS, 0, 15, 0),
+      godSS: clampInt(inv.ascensionPity?.godSS, 0, 15, 0),
+      godSSS: clampInt(inv.ascensionPity?.godSSS, 0, 15, 0),
+    },
     fruitCount: clampInt(inv.fruitCount, 0, 1000000, 0),
     animalProducts: sanitizeAnimalProducts(inv.animalProducts),
     unlockedSize: farmSize,

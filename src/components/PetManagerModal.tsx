@@ -27,6 +27,7 @@ import {
   RARITY_META,
   SPECIES_ORDER,
   checkPetUpgradeRequirements,
+  getPetUpgradeStatGains,
   normalizeRarity,
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
@@ -99,6 +100,7 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
     : activeSpecies?.defaultPassive
     ? PASSIVE_SKILLS[activeSpecies.defaultPassive]
     : null;
+  const statGains = nextUpgrade ? getPetUpgradeStatGains(activeRarity, nextUpgrade) : null;
 
   const isProductReady = Boolean(
     activePet &&
@@ -394,11 +396,35 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                 </button>
               </div>
 
-              {/* Passive Skill Card (for Legendary & God) */}
+              {/* Passive Skill Card (for Legendary, God & Cosmic God tiers) */}
               {activePassive && (
-                <div className="rounded-xl border border-amber-300 bg-white/90 px-3.5 py-2.5 text-xs">
-                  <p className="font-display font-bold text-amber-900 flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                    activeRarity === 'godSSS'
+                      ? 'border-fuchsia-400 bg-gradient-to-r from-rose-50 via-amber-50 to-cyan-50'
+                      : activeRarity === 'godSS'
+                      ? 'border-purple-400 bg-purple-50/90'
+                      : activeRarity === 'godS'
+                      ? 'border-yellow-400 bg-amber-50/95'
+                      : activeRarity === 'God'
+                      ? 'border-rose-300 bg-rose-50/85'
+                      : 'border-amber-300 bg-white/90'
+                  }`}
+                >
+                  <p
+                    className={`font-display font-bold flex items-center gap-1.5 ${
+                      activeRarity === 'godSSS'
+                        ? 'text-fuchsia-900'
+                        : activeRarity === 'godSS'
+                        ? 'text-purple-900'
+                        : activeRarity === 'godS'
+                        ? 'text-amber-900'
+                        : activeRarity === 'God'
+                        ? 'text-rose-900'
+                        : 'text-amber-900'
+                    }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
                     <span>สกิลติดตัว ({activePassive.tier}): {activePassive.nameTh}</span>
                   </p>
                   <p className="mt-0.5 text-[#5C4028]">{activePassive.descriptionTh}</p>
@@ -450,7 +476,7 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                       อัปเกรดเป็น Lv.{nextUpgrade.targetLevel}
                     </span>
                     <span className="text-[11px] font-semibold text-emerald-700 tabular-nums">
-                      HP +{nextUpgrade.hpGain} · ATK +{nextUpgrade.atkGain} · DEF +{nextUpgrade.defGain} · ผลิตเร็วขึ้น ({prodSec}วิ → {nextProdSec}วิ)
+                      HP +{(statGains?.hpGain ?? nextUpgrade.hpGain).toLocaleString('th-TH')} · ATK +{(statGains?.atkGain ?? nextUpgrade.atkGain).toLocaleString('th-TH')} · DEF +{(statGains?.defGain ?? nextUpgrade.defGain).toLocaleString('th-TH')} · ผลิตเร็วขึ้น ({prodSec}วิ → {nextProdSec}วิ)
                     </span>
                   </div>
 

@@ -37,10 +37,12 @@ import {
   NpcCustomerOrder,
   OffspringAnimal,
   getExpansionCost,
+  getFarmCropSellMultiplier,
   getWorldLayout,
   isFixedWorldLandmark,
   isTileUnlocked,
   isTileWalkable,
+  normalizeRarity,
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
 import { CharacterAvatar } from './CharacterArtwork';
@@ -461,6 +463,8 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   const selectedPlantCrop = CROPS[plantAllCropId];
   const totalPlantCost = emptyPlotsCount * selectedPlantCrop.seedPrice;
 
+  const cropPriceMultiplier = useMemo(() => getFarmCropSellMultiplier(pets), [pets]);
+
   const expansionCost = useMemo(
     () => getExpansionCost(expansionLevel, farmSize),
     [expansionLevel, farmSize]
@@ -785,8 +789,12 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
           const baseLeft = (layout.ranchStartCol + 0.8) * TILE_PX;
           const baseTop = 9 * TILE_PX;
           const species = item.pet ? item.pet.species : item.breeder!.species;
-          const rarity = item.pet ? item.pet.rarity : undefined;
+          const rarity = item.pet ? normalizeRarity(item.pet.rarity) : undefined;
           const label = item.pet ? item.pet.name : item.breeder!.name;
+          const spriteSize =
+            rarity === 'godSSS' ? 62 : rarity === 'godSS' ? 54 : rarity === 'godS' ? 48 : 40;
+          const hasCosmicAura =
+            rarity === 'godS' || rarity === 'godSS' || rarity === 'godSSS';
 
           return (
             <div
@@ -797,8 +805,34 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                 transform: `translate3d(${point.dx}px, ${point.dy}px, 0)`,
                 transition: 'transform 1.9s ease-in-out',
               }}
-              className="pointer-events-none absolute z-20 w-11 h-11"
+              className="pointer-events-none absolute z-20 w-14 h-14 flex items-center justify-center"
             >
+              {hasCosmicAura && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2"
+                  style={{ transform: 'translateX(-50%) rotateX(64deg)' }}
+                >
+                  <div
+                    className={`rounded-full animate-aura-spin ${
+                      rarity === 'godSSS'
+                        ? 'h-14 w-14 p-[3px] shadow-[0_0_18px_rgba(236,72,153,0.95)]'
+                        : rarity === 'godSS'
+                        ? 'h-12 w-12 border-[3px] border-purple-400 bg-purple-500/20 shadow-[0_0_14px_rgba(168,85,247,0.9)]'
+                        : 'h-11 w-11 border-[3px] border-yellow-300 bg-amber-300/20 shadow-[0_0_12px_rgba(250,204,21,0.9)]'
+                    }`}
+                    style={
+                      rarity === 'godSSS'
+                        ? {
+                            background:
+                              'conic-gradient(from 0deg, #f43f5e, #f59e0b, #10b981, #06b6d4, #8b5cf6, #ec4899, #f43f5e)',
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={(e) => {
@@ -810,7 +844,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   }
                 }}
                 title={label}
-                className="pointer-events-auto relative flex h-11 w-11 items-center justify-center cursor-pointer focus:outline-none"
+                className="pointer-events-auto relative flex h-12 w-12 items-center justify-center cursor-pointer focus:outline-none"
               >
                 <div
                   style={{
@@ -820,7 +854,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                 >
                   <AnimalSprite
                     species={species}
-                    size={40}
+                    size={spriteSize}
                     rarity={rarity}
                     isBaby={Boolean(item.pet)}
                     className="animate-sway"
@@ -842,6 +876,17 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             const spDef = ANIMAL_SPECIES[pet.species];
             const prodDef = ANIMAL_PRODUCTS[spDef.productId];
             const petLvl = pet.level ?? 1;
+            const normRarity = normalizeRarity(pet.rarity);
+            const spriteSize =
+              normRarity === 'godSSS'
+                ? 58
+                : normRarity === 'godSS'
+                ? 50
+                : normRarity === 'godS'
+                ? 44
+                : 38;
+            const hasCosmicAura =
+              normRarity === 'godS' || normRarity === 'godSS' || normRarity === 'godSSS';
             const isProdReady =
               pet.productReadyAt != null && nowMs >= pet.productReadyAt;
             const petPopups = popups.filter((p) => p.targetId === pet.id);
@@ -855,8 +900,34 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   transform: `translate3d(${point.dx}px, ${point.dy}px, 0)`,
                   transition: 'transform 1.5s ease-in-out',
                 }}
-                className="pointer-events-none absolute z-30 w-10 h-10"
+                className="pointer-events-none absolute z-30 w-12 h-12 flex items-center justify-center"
               >
+                {hasCosmicAura && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-0.5 left-1/2"
+                    style={{ transform: 'translateX(-50%) rotateX(64deg)' }}
+                  >
+                    <div
+                      className={`rounded-full animate-aura-spin ${
+                        normRarity === 'godSSS'
+                          ? 'h-14 w-14 p-[3px] shadow-[0_0_18px_rgba(236,72,153,0.95)]'
+                          : normRarity === 'godSS'
+                          ? 'h-12 w-12 border-[3px] border-purple-400 bg-purple-500/20 shadow-[0_0_14px_rgba(168,85,247,0.9)]'
+                          : 'h-10 w-10 border-[3px] border-yellow-300 bg-amber-300/20 shadow-[0_0_12px_rgba(250,204,21,0.9)]'
+                      }`}
+                      style={
+                        normRarity === 'godSSS'
+                          ? {
+                              background:
+                                'conic-gradient(from 0deg, #f43f5e, #f59e0b, #10b981, #06b6d4, #8b5cf6, #ec4899, #f43f5e)',
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
+
                 {petPopups.map((p) => (
                   <div
                     key={p.id}
@@ -887,8 +958,8 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                     e.stopPropagation();
                     onOpenPetManager(pet.id);
                   }}
-                  title={`${pet.name} (Lv.${petLvl}) · คลิกเพื่ออัปเกรดหรือจัดการ`}
-                  className="pointer-events-auto relative flex h-10 w-10 items-center justify-center cursor-pointer focus:outline-none group"
+                  title={`${pet.name} (${normRarity} · Lv.${petLvl}) · คลิกเพื่ออัปเกรดหรือจัดการ`}
+                  className="pointer-events-auto relative flex h-12 w-12 items-center justify-center cursor-pointer focus:outline-none group"
                 >
                   <div
                     style={{
@@ -898,13 +969,23 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   >
                     <AnimalSprite
                       species={pet.species}
-                      size={38}
-                      rarity={pet.rarity}
+                      size={spriteSize}
+                      rarity={normRarity}
                       isBaby
                       className="animate-sway"
                     />
                   </div>
-                  <span className="pointer-events-none absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded bg-[#3B2818]/85 px-1 text-[8px] font-bold text-amber-200 whitespace-nowrap tabular-nums">
+                  <span
+                    className={`pointer-events-none absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded px-1 text-[8px] font-bold whitespace-nowrap tabular-nums ${
+                      normRarity === 'godSSS'
+                        ? 'bg-gradient-to-r from-rose-600 via-amber-500 to-violet-600 text-white shadow-xs'
+                        : normRarity === 'godSS'
+                        ? 'bg-purple-800 text-purple-100'
+                        : normRarity === 'godS'
+                        ? 'bg-amber-500 text-amber-950'
+                        : 'bg-[#3B2818]/85 text-amber-200'
+                    }`}
+                  >
                     Lv.{petLvl}
                   </span>
                 </button>
@@ -1482,6 +1563,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
               </div>
             ))}
         </div>
+
+        {cropPriceMultiplier > 1 && (
+          <div className="pointer-events-auto rounded-xl border border-purple-300 bg-gradient-to-r from-amber-50/95 via-purple-50/95 to-rose-50/95 px-2.5 py-1 text-[11px] font-bold text-purple-950 shadow-md flex items-center gap-1.5 tabular-nums">
+            <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
+            <span>พรสัตว์เทพในฟาร์ม: ราคาผัก ×{cropPriceMultiplier}</span>
+          </div>
+        )}
 
         <div className="pointer-events-auto w-[248px] rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/94 p-2.5 shadow-xl">
           {/* Header + Seed Chooser for Plant All */}

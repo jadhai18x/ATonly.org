@@ -41,24 +41,37 @@ export type AnimalSpeciesId =
   | 'phoenix'
   | 'qilin'
   | 'sun_god'
-  | 'primal_beast';
+  | 'primal_beast'
+  | 'lightning_sovereign'
+  | 'cosmic_emperor'
+  | 'astral_deity';
 
 export type AnimalProductId = 'egg' | 'milk' | 'wool' | 'truffle' | 'fluff';
 
-export type AnimalRarity = 'Common' | 'Rare' | 'Legendary' | 'God';
+export type AnimalRarity =
+  | 'Common'
+  | 'Rare'
+  | 'Legendary'
+  | 'God'
+  | 'godS'
+  | 'godSS'
+  | 'godSSS';
 
 export type PassiveSkillId =
   | 'crit_double'
   | 'regen_turn'
   | 'ember_thorns'
   | 'god_crit_fury'
-  | 'god_immortal_regen';
+  | 'god_immortal_regen'
+  | 'gods_thunder_pierce'
+  | 'godss_cosmic_drain'
+  | 'godsss_omni_double';
 
 export interface PassiveSkillDef {
   id: PassiveSkillId;
   nameTh: string;
   descriptionTh: string;
-  tier: 'Legendary' | 'God';
+  tier: 'Legendary' | 'God' | 'godS' | 'godSS' | 'godSSS';
 }
 
 export interface RarityMeta {
@@ -166,8 +179,60 @@ export type EquipmentBossMechanic =
   | 'aoe_def_break'
   | 'enrage_lifesteal';
 
+export type DungeonTier = 'low' | 'mid' | 'high';
+
+export const DUNGEON_TIER_ORDER: DungeonTier[] = ['low', 'mid', 'high'];
+
+export interface DungeonTierMeta {
+  id: DungeonTier;
+  labelTh: string;
+  shortLabelTh: string;
+  badgeText: string;
+  statMult: number;
+  coinMult: number;
+  summaryTh: string;
+  requirementHintTh: string;
+}
+
+export const DUNGEON_TIERS: Record<DungeonTier, DungeonTierMeta> = {
+  low: {
+    id: 'low',
+    labelTh: 'ระดับล่าง (Low)',
+    shortLabelTh: 'ระดับล่าง',
+    badgeText: '1× มาตรฐาน',
+    statMult: 1,
+    coinMult: 1,
+    summaryTh: 'ค่าพลังและรางวัลมาตรฐาน (1×) · เหมาะสำหรับทีมสัตว์เลี้ยงเริ่มต้นถึงกลาง',
+    requirementHintTh: 'ทีม Common / Rare / Legendary เริ่มต้น',
+  },
+  mid: {
+    id: 'mid',
+    labelTh: 'ระดับกลาง (Mid)',
+    shortLabelTh: 'ระดับกลาง',
+    badgeText: '5× โหดขึ้น',
+    statMult: 5,
+    coinMult: 5,
+    summaryTh: 'บอส HP & ATK ×5 · เงินรางวัล ×5 · ดรอปไอเทมระดับ Legendary & อุปกรณ์ระดับกลาง!',
+    requirementHintTh: 'แนะนำสัตว์ Legendary+ พร้อมอุปกรณ์สวมใส่',
+  },
+  high: {
+    id: 'high',
+    labelTh: 'ระดับสูง (High)',
+    shortLabelTh: 'ระดับสูง',
+    badgeText: '25× ท้าทายสุดขีด',
+    statMult: 25,
+    coinMult: 25,
+    summaryTh: 'บอส HP & ATK ×25 · เงินรางวัล ×25 · ดรอปไอเทมระดับ God & อุปกรณ์ขั้นสูงสุด!',
+    requirementHintTh: 'สำหรับทีมสัตว์เทพเจ้า (God) Lv.10+ & อุปกรณ์ระดับสูง',
+  },
+};
+
 export interface BossDef {
   id: string;
+  baseBossId?: string;
+  tier?: DungeonTier;
+  statMultiplier?: number;
+  tierLabelTh?: string;
   stage: number;
   difficulty: BossDifficulty;
   dungeonNameTh: string;
@@ -185,6 +250,12 @@ export interface BossDef {
   dragonPotionChance?: number;
   rewardSacredPotions?: number;
   sacredPotionChance?: number;
+  rewardGodEssence?: number;
+  godEssenceChance?: number;
+  rewardChronoCrystals?: number;
+  chronoCrystalChance?: number;
+  rewardCosmicHearts?: number;
+  cosmicHeartChance?: number;
   rewardMaterials?: Partial<Record<MaterialId, number>>;
   rareLandItemLabelTh?: string;
   recommendedAtk: number;
@@ -290,11 +361,32 @@ export interface NpcCustomerOrder {
   expiresAt: number;
 }
 
+export type AscensionMaterialId = 'godEssence' | 'chronoCrystal' | 'cosmicHeart';
+
+export interface AscensionMaterialDef {
+  id: AscensionMaterialId;
+  nameTh: string;
+  nameEn: string;
+  descriptionTh: string;
+  price: number;
+  targetTier: 'godS' | 'godSS' | 'godSSS';
+}
+
+export interface AscensionPityState {
+  godS: number;
+  godSS: number;
+  godSSS: number;
+}
+
 export interface GameState {
   coins: number;
   potions: number;
   dragonPotions: number;
   sacredPotions: number;
+  godEssence: number;
+  chronoCrystals: number;
+  cosmicHearts: number;
+  ascensionPity: AscensionPityState;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   fruitCount: number;
@@ -390,17 +482,64 @@ export const BREEDING_POTION_PACK3_PRICE = 110;
 export const DRAGON_POTION_PRICE = 500;
 export const SACRED_POTION_PRICE = 2000;
 
+export const GOD_ESSENCE_PRICE = 15000;
+export const CHRONO_CRYSTAL_PRICE = 80000;
+export const COSMIC_HEART_PRICE = 350000;
+
+export const ASCENSION_MATERIAL_ORDER: AscensionMaterialId[] = [
+  'godEssence',
+  'chronoCrystal',
+  'cosmicHeart',
+];
+
+export const ASCENSION_MATERIALS: Record<AscensionMaterialId, AscensionMaterialDef> = {
+  godEssence: {
+    id: 'godEssence',
+    nameTh: 'แก่นแท้เทพเจ้า',
+    nameEn: 'God Essence',
+    descriptionTh: 'ใช้หลอมรวม God Lv.10+ 2 ตัว ลุ้นจุติ godS (15% · การันตีครั้งที่ 16)',
+    price: GOD_ESSENCE_PRICE,
+    targetTier: 'godS',
+  },
+  chronoCrystal: {
+    id: 'chronoCrystal',
+    nameTh: 'ผลึกแห่งกาลเวลา',
+    nameEn: 'Chrono Crystal',
+    descriptionTh: 'ใช้หลอมรวม godS Lv.10+ 2 ตัว ลุ้นวิวัฒนาการ godSS (10% · การันตีครั้งที่ 16)',
+    price: CHRONO_CRYSTAL_PRICE,
+    targetTier: 'godSS',
+  },
+  cosmicHeart: {
+    id: 'cosmicHeart',
+    nameTh: 'หัวใจจักรวาล',
+    nameEn: 'Cosmic Heart',
+    descriptionTh: 'ใช้หลอมรวม godSS Lv.10+ 2 ตัว ลุ้นจุติสูงสุด godSSS (5% · การันตีครั้งที่ 16)',
+    price: COSMIC_HEART_PRICE,
+    targetTier: 'godSSS',
+  },
+};
+
 export const LEGENDARY_BREED_MIN_LEVEL = 5;
 export const LEGENDARY_BREED_CHANCE = 25;
 export const GOD_BREED_MIN_LEVEL = 10;
 export const GOD_BREED_CHANCE = 10;
 
+export const ASCENSION_MIN_LEVEL = 10;
+export const ASCENSION_PITY_MAX = 15;
+export const GOD_S_BREED_CHANCE = 15;
+export const GOD_SS_BREED_CHANCE = 10;
+export const GOD_SSS_BREED_CHANCE = 5;
+
 export function normalizeRarity(raw?: string | null): AnimalRarity {
   if (!raw) return 'Common';
   const r = raw.trim();
-  if (r === 'God' || r === 'เทพเจ้า') return 'God';
-  if (r === 'Legendary' || r === 'ตำนาน') return 'Legendary';
-  if (r === 'Rare' || r === 'หายาก') return 'Rare';
+  const lower = r.toLowerCase();
+  if (lower === 'godsss') return 'godSSS';
+  if (lower === 'godss') return 'godSS';
+  if (lower === 'gods') return 'godS';
+  if (lower === 'god' || r === 'เทพเจ้า') return 'God';
+  if (lower === 'legendary' || r === 'ตำนาน') return 'Legendary';
+  if (lower === 'rare' || r === 'หายาก') return 'Rare';
   return 'Common';
 }
 
@@ -449,6 +588,42 @@ export const RARITY_META: Record<AnimalRarity, RarityMeta> = {
       'border-2 border-rose-400 bg-gradient-to-br from-rose-50 via-amber-50 to-fuchsia-50 shadow-md',
     textClass: 'text-rose-700',
   },
+  godS: {
+    id: 'godS',
+    labelTh: 'godS (เทพสายฟ้าทองคำ)',
+    shortLabel: 'godS',
+    atkRangeLabel: 'ATK 10,000-25,000',
+    hpRangeLabel: 'HP 50,000-120,000',
+    badgeClass:
+      'border border-yellow-300 bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 text-amber-950 shadow-sm font-extrabold',
+    cardClass:
+      'border-2 border-amber-400 bg-gradient-to-br from-yellow-50 via-amber-50 to-orange-50 shadow-md ring-1 ring-yellow-300/70',
+    textClass: 'text-amber-700',
+  },
+  godSS: {
+    id: 'godSS',
+    labelTh: 'godSS (เทพม่วงจักรวาล)',
+    shortLabel: 'godSS',
+    atkRangeLabel: 'ATK 60,000-150,000',
+    hpRangeLabel: 'HP 300,000-800,000',
+    badgeClass:
+      'border border-violet-300 bg-gradient-to-r from-violet-700 via-purple-600 to-indigo-700 text-white shadow-sm font-extrabold',
+    cardClass:
+      'border-2 border-purple-400 bg-gradient-to-br from-purple-50 via-violet-50 to-indigo-50 shadow-md ring-1 ring-purple-300/70',
+    textClass: 'text-purple-800',
+  },
+  godSSS: {
+    id: 'godSSS',
+    labelTh: 'godSSS (มหาเทพคอสมิกรุ้ง)',
+    shortLabel: 'godSSS',
+    atkRangeLabel: 'ATK 500,000-1,200,000',
+    hpRangeLabel: 'HP 3,000,000-8,000,000',
+    badgeClass:
+      'border border-white/80 bg-gradient-to-r from-rose-500 via-amber-400 via-emerald-400 to-violet-600 text-white shadow-md font-extrabold',
+    cardClass:
+      'border-2 border-fuchsia-400 bg-gradient-to-br from-rose-50 via-amber-50 to-cyan-50 shadow-lg ring-2 ring-fuchsia-300/60',
+    textClass: 'text-fuchsia-800',
+  },
 };
 
 export const PASSIVE_SKILLS: Record<PassiveSkillId, PassiveSkillDef> = {
@@ -481,6 +656,24 @@ export const PASSIVE_SKILLS: Record<PassiveSkillId, PassiveSkillDef> = {
     nameTh: 'พรแห่งนิรันดร์',
     descriptionTh: 'ฟื้นฟูเลือดตัวเอง +15% และฟื้นฟูเพื่อนร่วมทีม +5% ทุกเทิร์น',
     tier: 'God',
+  },
+  gods_thunder_pierce: {
+    id: 'gods_thunder_pierce',
+    nameTh: 'สายฟ้าทลายเกราะ',
+    descriptionTh: 'โจมตีทะลุเกราะบอส 50% (ตีบอสมีเกราะแรง +50%) และมีโอกาสติดคริติคอล 3 เท่า (×3.0)',
+    tier: 'godS',
+  },
+  godss_cosmic_drain: {
+    id: 'godss_cosmic_drain',
+    nameTh: 'คลื่นจักรวาลดูดพลัง',
+    descriptionTh: 'โจมตีหมู่โดนบอสพร้อมลดพลังโจมตีบอส -20% และฟื้นฟูเลือดทั้งทีม +10% ทุกเทิร์น',
+    tier: 'godSS',
+  },
+  godsss_omni_double: {
+    id: 'godsss_omni_double',
+    nameTh: 'พิพากษาคอสมิกอนันต์',
+    descriptionTh: 'โจมตีเบิ้ล 2 ครั้งรวดทุกเทิร์น เจาะเกราะบอส 100% และเพิ่มเงินรางวัลดันเจียน +100%',
+    tier: 'godSSS',
   },
 };
 
@@ -809,6 +1002,61 @@ export function isTileWalkable(row: number, col: number, farmSize: number): bool
 export const SPECIES_ORDER: AnimalSpeciesId[] = ['pig', 'sheep', 'chick', 'cow', 'bunny'];
 export const LEGENDARY_SPECIES_ORDER: AnimalSpeciesId[] = ['fire_dragon', 'phoenix', 'qilin'];
 export const GOD_SPECIES_ORDER: AnimalSpeciesId[] = ['sun_god', 'primal_beast'];
+export const GOD_S_SPECIES_ORDER: AnimalSpeciesId[] = ['lightning_sovereign'];
+export const GOD_SS_SPECIES_ORDER: AnimalSpeciesId[] = ['cosmic_emperor'];
+export const GOD_SSS_SPECIES_ORDER: AnimalSpeciesId[] = ['astral_deity'];
+
+export const FUSION_SOURCE_ORDER: AnimalRarity[] = [
+  'Common',
+  'Rare',
+  'Legendary',
+  'God',
+  'godS',
+  'godSS',
+];
+
+export const FUSION_NEXT_TIER: Partial<Record<AnimalRarity, AnimalRarity>> = {
+  Common: 'Rare',
+  Rare: 'Legendary',
+  Legendary: 'God',
+  God: 'godS',
+  godS: 'godSS',
+  godSS: 'godSSS',
+};
+
+export function getNextFusionTier(
+  rarity: AnimalRarity | string | undefined
+): AnimalRarity | null {
+  const normalized = normalizeRarity(rarity);
+  return FUSION_NEXT_TIER[normalized] ?? null;
+}
+
+export function getSpeciesPoolForTier(tier: AnimalRarity): AnimalSpeciesId[] {
+  if (tier === 'godSSS') return GOD_SSS_SPECIES_ORDER;
+  if (tier === 'godSS') return GOD_SS_SPECIES_ORDER;
+  if (tier === 'godS') return GOD_S_SPECIES_ORDER;
+  if (tier === 'God') return GOD_SPECIES_ORDER;
+  if (tier === 'Legendary') return LEGENDARY_SPECIES_ORDER;
+  return SPECIES_ORDER;
+}
+
+export function getFarmCropSellMultiplier(offspring: OffspringAnimal[]): number {
+  let bonus = 0;
+  for (const pet of offspring) {
+    const r = normalizeRarity(pet.rarity);
+    if (r === 'godS') bonus += 0.5;
+    else if (r === 'godSS') bonus += 2.0;
+    else if (r === 'godSSS') bonus += 5.0;
+  }
+  return Math.round((1 + bonus) * 10) / 10;
+}
+
+export function getCropSellPriceWithBonus(
+  baseSellPrice: number,
+  cropMultiplier: number
+): number {
+  return Math.max(baseSellPrice, Math.round(baseSellPrice * cropMultiplier));
+}
 
 export const ANIMAL_PRODUCT_ORDER: AnimalProductId[] = [
   'egg',
@@ -969,6 +1217,42 @@ export const PET_UPGRADE_COSTS: Record<number, PetUpgradeCost> = {
     defGain: 18,
   },
 };
+
+export function getPetUpgradeStatGains(
+  rarity: AnimalRarity | string | undefined,
+  cost: PetUpgradeCost
+): { hpGain: number; atkGain: number; defGain: number } {
+  const r = normalizeRarity(rarity);
+  const mult =
+    r === 'godSSS'
+      ? 6000
+      : r === 'godSS'
+      ? 900
+      : r === 'godS'
+      ? 150
+      : r === 'God'
+      ? 25
+      : r === 'Legendary'
+      ? 5
+      : 1;
+  const defMult =
+    r === 'godSSS'
+      ? 30
+      : r === 'godSS'
+      ? 16
+      : r === 'godS'
+      ? 8
+      : r === 'God'
+      ? 4
+      : r === 'Legendary'
+      ? 2
+      : 1;
+  return {
+    hpGain: cost.hpGain * mult,
+    atkGain: cost.atkGain * mult,
+    defGain: cost.defGain * defMult,
+  };
+}
 
 export interface PetUpgradeRequirementIssue {
   key: string;
@@ -1222,6 +1506,51 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
     defaultPassive: 'god_immortal_regen',
     accentHex: '#9333EA',
     softBgHex: '#FAF5FF',
+  },
+  lightning_sovereign: {
+    id: 'lightning_sovereign',
+    nameTh: 'ราชันย์สายฟ้าทองคำ',
+    traitTh: 'godS · ทองอร่ามประกายสายฟ้า · ทะลุเกราะ 50% & คริต 3 เท่า · เพิ่มราคาผัก +50%',
+    tier: 'godS',
+    baseHp: 85000,
+    baseAtk: 17500,
+    baseDef: 320,
+    buyPrice: 0,
+    buyable: false,
+    productId: 'fluff',
+    defaultPassive: 'gods_thunder_pierce',
+    accentHex: '#F59E0B',
+    softBgHex: '#FFFBEB',
+  },
+  cosmic_emperor: {
+    id: 'cosmic_emperor',
+    nameTh: 'จักรพรรดิจักรวาล',
+    traitTh: 'godSS · สีม่วงจักรวาล · ลด ATK บอส 20% & ฮีลทีม 10% · เพิ่มราคาผัก +200%',
+    tier: 'godSS',
+    baseHp: 550000,
+    baseAtk: 105000,
+    baseDef: 950,
+    buyPrice: 0,
+    buyable: false,
+    productId: 'truffle',
+    defaultPassive: 'godss_cosmic_drain',
+    accentHex: '#7C3AED',
+    softBgHex: '#F5F3FF',
+  },
+  astral_deity: {
+    id: 'astral_deity',
+    nameTh: 'มหาเทพคอสมิกรุ้ง',
+    traitTh: 'godSSS · สีรุ้งคอสมิกขนาดใหญ่ · ตีเบิ้ล ×2 ทะลุเกราะ 100% & เงินดันเจียน +100% · เพิ่มราคาผัก +500%',
+    tier: 'godSSS',
+    baseHp: 5500000,
+    baseAtk: 850000,
+    baseDef: 3200,
+    buyPrice: 0,
+    buyable: false,
+    productId: 'egg',
+    defaultPassive: 'godsss_omni_double',
+    accentHex: '#EC4899',
+    softBgHex: '#FDF2F8',
   },
 };
 
@@ -1483,6 +1812,172 @@ export const EQUIPMENT_DUNGEON_BOSSES: BossDef[] = [
   },
 ];
 
+export function getDungeonClearKey(bossId: string, tier: DungeonTier): string {
+  return `${bossId}:${tier}`;
+}
+
+export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
+  const tierMeta = DUNGEON_TIERS[tier];
+  if (tier === 'low') {
+    return {
+      ...baseBoss,
+      baseBossId: baseBoss.id,
+      tier: 'low',
+      statMultiplier: 1,
+      tierLabelTh: tierMeta.labelTh,
+    };
+  }
+
+  const mult = tierMeta.statMult;
+  const scaledHp = Math.round(baseBoss.maxHp * mult);
+  const scaledAtk = Math.round(baseBoss.atk * mult);
+  const scaledCoins = Math.round(baseBoss.rewardCoins * tierMeta.coinMult);
+  const scaledRecAtk = Math.round(baseBoss.recommendedAtk * mult);
+
+  if (baseBoss.isEquipmentDungeon) {
+    const baseGearTier = baseBoss.dropGearTier ?? 1;
+    const upgradedGearTier: GearTier =
+      tier === 'mid'
+        ? ((Math.min(4, Math.max(2, baseGearTier + (baseBoss.stage <= 2 ? 1 : 0)))) as GearTier)
+        : ((Math.min(4, Math.max(3, baseGearTier + 2))) as GearTier);
+
+    const dropWeaponId = `eq_weapon_${upgradedGearTier}`;
+    const dropArmorId = `eq_armor_${upgradedGearTier}`;
+
+    if (tier === 'mid') {
+      return {
+        ...baseBoss,
+        baseBossId: baseBoss.id,
+        tier: 'mid',
+        statMultiplier: mult,
+        tierLabelTh: tierMeta.labelTh,
+        subtitleTh: `${baseBoss.subtitleTh} · ${tierMeta.labelTh}`,
+        maxHp: scaledHp,
+        atk: scaledAtk,
+        rewardCoins: scaledCoins,
+        rewardPotions: Math.max(2, baseBoss.rewardPotions * 2),
+        rewardDragonPotions: baseBoss.stage >= 3 ? 1 : 0,
+        dragonPotionChance: baseBoss.stage < 3 ? 0.65 : 0.45,
+        rewardGodEssence: baseBoss.stage >= 3 ? 1 : 0,
+        godEssenceChance: baseBoss.stage < 3 ? 0.45 : 0.35,
+        chronoCrystalChance: baseBoss.stage >= 3 ? 0.35 : 0.12,
+        cosmicHeartChance: baseBoss.stage === 4 ? 0.15 : 0,
+        recommendedAtk: scaledRecAtk,
+        dropGearTier: upgradedGearTier,
+        dropWeaponId,
+        dropArmorId,
+      };
+    }
+
+    // High tier (25x) equipment dungeon
+    return {
+      ...baseBoss,
+      baseBossId: baseBoss.id,
+      tier: 'high',
+      statMultiplier: mult,
+      tierLabelTh: tierMeta.labelTh,
+      subtitleTh: `${baseBoss.subtitleTh} · ${tierMeta.labelTh}`,
+      maxHp: scaledHp,
+      atk: scaledAtk,
+      rewardCoins: scaledCoins,
+      rewardPotions: Math.max(3, baseBoss.rewardPotions * 3),
+      rewardDragonPotions: baseBoss.stage >= 3 ? 2 : 1,
+      rewardSacredPotions: baseBoss.stage >= 2 ? (baseBoss.stage === 4 ? 2 : 1) : 0,
+      sacredPotionChance: baseBoss.stage === 1 ? 0.55 : 0.35,
+      rewardGodEssence: baseBoss.stage >= 3 ? 2 : 1,
+      godEssenceChance: 0.5,
+      rewardChronoCrystals: baseBoss.stage >= 2 ? 1 : 0,
+      chronoCrystalChance: baseBoss.stage === 1 ? 0.45 : 0.55,
+      rewardCosmicHearts: baseBoss.stage === 4 ? 1 : 0,
+      cosmicHeartChance: baseBoss.stage >= 3 ? 0.45 : 0.25,
+      recommendedAtk: scaledRecAtk,
+      dropGearTier: upgradedGearTier,
+      dropWeaponId,
+      dropArmorId,
+    };
+  }
+
+  // Main Dungeon (Boss & God Pets)
+  const scaleMaterials = (
+    raw: Partial<Record<MaterialId, number>> | undefined,
+    factor: number
+  ): Partial<Record<MaterialId, number>> => {
+    if (raw) {
+      const out: Partial<Record<MaterialId, number>> = {};
+      (Object.keys(raw) as MaterialId[]).forEach((key) => {
+        const val = raw[key] ?? 0;
+        if (val > 0) out[key] = val * factor;
+      });
+      return out;
+    }
+    if (factor === 2) {
+      return { plank: 2, peg: 2, nail: 2, stone: 1 };
+    }
+    return { plank: 6, peg: 6, nail: 4, stone: 3, hammer: 1 };
+  };
+
+  if (tier === 'mid') {
+    const mats = scaleMaterials(baseBoss.rewardMaterials, 2);
+    const matLabel = baseBoss.rewardMaterials
+      ? `ไอเทมขยายพื้นที่หายาก ×2 (ไม้ +${mats.plank ?? 0}, หมุด +${mats.peg ?? 0}, หิน +${mats.stone ?? 0}, ค้อนทอง +${mats.hammer ?? 0})`
+      : `โบนัสขยายพื้นที่ระดับกลาง (ไม้ +${mats.plank ?? 0}, หมุด +${mats.peg ?? 0}, ตะปู +${mats.nail ?? 0}, หิน +${mats.stone ?? 0})`;
+
+    return {
+      ...baseBoss,
+      baseBossId: baseBoss.id,
+      tier: 'mid',
+      statMultiplier: mult,
+      tierLabelTh: tierMeta.labelTh,
+      subtitleTh: `${baseBoss.subtitleTh} · ${tierMeta.labelTh}`,
+      maxHp: scaledHp,
+      atk: scaledAtk,
+      rewardCoins: scaledCoins,
+      rewardPotions: Math.max(2, baseBoss.rewardPotions * 2),
+      rewardDragonPotions: Math.max(1, (baseBoss.rewardDragonPotions ?? 0) + (baseBoss.stage >= 2 ? 1 : 0)),
+      dragonPotionChance: 0.5,
+      rewardSacredPotions: baseBoss.rewardSacredPotions ?? 0,
+      sacredPotionChance: baseBoss.stage >= 3 ? 0.35 : 0,
+      rewardGodEssence: baseBoss.stage >= 3 ? 1 : 0,
+      godEssenceChance: baseBoss.stage < 3 ? 0.5 : 0.4,
+      chronoCrystalChance: baseBoss.stage >= 3 ? 0.35 : 0.12,
+      cosmicHeartChance: baseBoss.stage === 4 ? 0.15 : 0,
+      rewardMaterials: mats,
+      rareLandItemLabelTh: matLabel,
+      recommendedAtk: scaledRecAtk,
+    };
+  }
+
+  // High tier (25x) main dungeon
+  const mats = scaleMaterials(baseBoss.rewardMaterials, 3);
+  const matLabel = `ไอเทมขยายพื้นที่ระดับสูง (ไม้ +${mats.plank ?? 0}, หมุด +${mats.peg ?? 0}, หิน +${mats.stone ?? 0}, ค้อนทอง +${mats.hammer ?? 0})`;
+
+  return {
+    ...baseBoss,
+    baseBossId: baseBoss.id,
+    tier: 'high',
+    statMultiplier: mult,
+    tierLabelTh: tierMeta.labelTh,
+    subtitleTh: `${baseBoss.subtitleTh} · ${tierMeta.labelTh}`,
+    maxHp: scaledHp,
+    atk: scaledAtk,
+    rewardCoins: scaledCoins,
+    rewardPotions: Math.max(4, baseBoss.rewardPotions * 3),
+    rewardDragonPotions: Math.max(2, (baseBoss.rewardDragonPotions ?? 1) * 2),
+    dragonPotionChance: 0.5,
+    rewardSacredPotions: Math.max(1, (baseBoss.rewardSacredPotions ?? 0) + (baseBoss.stage >= 3 ? 1 : 0)),
+    sacredPotionChance: 0.5,
+    rewardGodEssence: baseBoss.stage >= 3 ? 2 : 1,
+    godEssenceChance: 0.55,
+    rewardChronoCrystals: baseBoss.stage >= 2 ? 1 : 0,
+    chronoCrystalChance: baseBoss.stage === 1 ? 0.5 : 0.55,
+    rewardCosmicHearts: baseBoss.stage === 4 ? 1 : 0,
+    cosmicHeartChance: baseBoss.stage >= 3 ? 0.5 : 0.25,
+    rewardMaterials: mats,
+    rareLandItemLabelTh: matLabel,
+    recommendedAtk: scaledRecAtk,
+  };
+}
+
 export const INITIAL_CHARACTER: CharacterConfig = {
   name: 'น้องมิ้นท์',
   gender: 'female',
@@ -1526,6 +2021,14 @@ export const INITIAL_GAME_STATE: GameState = {
   potions: 2,
   dragonPotions: 0,
   sacredPotions: 0,
+  godEssence: 0,
+  chronoCrystals: 0,
+  cosmicHearts: 0,
+  ascensionPity: {
+    godS: 0,
+    godSS: 0,
+    godSSS: 0,
+  },
   seeds: {
     carrot: 2,
     corn: 0,

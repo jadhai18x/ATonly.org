@@ -46,6 +46,32 @@ export const AnimalSprite: React.FC<AnimalSpriteProps> = ({
           <stop offset="68%" stopColor="#EC4899" />
           <stop offset="100%" stopColor="#8B5CF6" />
         </linearGradient>
+        <radialGradient id={`godSAura-${uid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.96" />
+          <stop offset="50%" stopColor="#FACC15" stopOpacity="0.65" />
+          <stop offset="82%" stopColor="#F59E0B" stopOpacity="0.3" />
+          <stop offset="100%" stopColor="#F59E0B" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`godSSAura-${uid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#E9D5FF" stopOpacity="0.9" />
+          <stop offset="45%" stopColor="#9333EA" stopOpacity="0.68" />
+          <stop offset="78%" stopColor="#4338CA" stopOpacity="0.38" />
+          <stop offset="100%" stopColor="#1E1B4B" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`godSSSAura-${uid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.96" />
+          <stop offset="35%" stopColor="#F472B6" stopOpacity="0.68" />
+          <stop offset="65%" stopColor="#38BDF8" stopOpacity="0.45" />
+          <stop offset="85%" stopColor="#A855F7" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#6366F1" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`cosmicRainbow-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#F43F5E" />
+          <stop offset="22%" stopColor="#FACC15" />
+          <stop offset="48%" stopColor="#34D399" />
+          <stop offset="74%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#C084FC" />
+        </linearGradient>
       </defs>
 
       {/* Rare sky-blue aura */}
@@ -117,6 +143,102 @@ export const AnimalSprite: React.FC<AnimalSpriteProps> = ({
             <path d="M81 16L74 21L75 24L78 22Z" fill="#FDE047" />
             <path d="M15 82L22 77L21 74L18 76Z" fill="#FDE047" />
             <path d="M81 82L74 77L75 74L78 76Z" fill="#FDE047" />
+          </g>
+        </g>
+      )}
+
+      {/* godS: Golden Lightning Aura */}
+      {resolvedRarity === 'godS' && (
+        <g>
+          <circle cx="48" cy="49" r="47" fill={`url(#godSAura-${uid})`} className="animate-aura-pulse" />
+          <g className="animate-aura-spin" style={{ transformOrigin: '48px 49px' }}>
+            <circle
+              cx="48"
+              cy="49"
+              r="43"
+              stroke="#FACC15"
+              strokeWidth="2.8"
+              strokeDasharray="10 4"
+            />
+            <circle
+              cx="48"
+              cy="49"
+              r="37"
+              stroke="#FEF08A"
+              strokeWidth="1.6"
+              strokeDasharray="4 4"
+            />
+            <polygon points="48,1 52,13 47,13 50,21 43,11 48,11" fill="#FEF08A" stroke="#CA8A04" strokeWidth="0.9" />
+            <polygon points="48,95 44,83 49,83 46,75 53,85 48,85" fill="#FEF08A" stroke="#CA8A04" strokeWidth="0.9" />
+            <polygon points="2,49 14,45 14,50 22,47 12,54 12,49" fill="#FACC15" stroke="#CA8A04" strokeWidth="0.9" />
+            <polygon points="94,49 82,53 82,48 74,51 84,44 84,49" fill="#FACC15" stroke="#CA8A04" strokeWidth="0.9" />
+          </g>
+        </g>
+      )}
+
+      {/* godSS: Cosmic Void Purple Nebula Aura */}
+      {resolvedRarity === 'godSS' && (
+        <g>
+          <circle cx="48" cy="49" r="47" fill={`url(#godSSAura-${uid})`} className="animate-aura-pulse" />
+          <g className="animate-aura-spin" style={{ transformOrigin: '48px 49px' }}>
+            <circle
+              cx="48"
+              cy="49"
+              r="44"
+              stroke="#A855F7"
+              strokeWidth="3"
+              strokeDasharray="12 4"
+            />
+            <circle
+              cx="48"
+              cy="49"
+              r="37"
+              stroke="#C4B5FD"
+              strokeWidth="1.8"
+              strokeDasharray="3 5"
+            />
+            <circle cx="48" cy="5" r="3" fill="#E9D5FF" />
+            <circle cx="48" cy="93" r="3" fill="#E9D5FF" />
+            <circle cx="4" cy="49" r="3" fill="#A855F7" />
+            <circle cx="92" cy="49" r="3" fill="#A855F7" />
+            <polygon points="16,17 20,21 16,25 12,21" fill="#FDE047" />
+            <polygon points="80,17 84,21 80,25 76,21" fill="#FDE047" />
+            <polygon points="16,81 20,77 16,73 12,77" fill="#38BDF8" />
+            <polygon points="80,81 84,77 80,73 76,77" fill="#38BDF8" />
+          </g>
+        </g>
+      )}
+
+      {/* godSSS: Massive Rainbow Cosmic Celestial Aura */}
+      {resolvedRarity === 'godSSS' && (
+        <g>
+          <circle cx="48" cy="49" r="48" fill={`url(#godSSSAura-${uid})`} className="animate-aura-pulse" />
+          <g className="animate-aura-spin" style={{ transformOrigin: '48px 49px' }}>
+            <circle
+              cx="48"
+              cy="49"
+              r="45"
+              stroke={`url(#cosmicRainbow-${uid})`}
+              strokeWidth="3.6"
+              strokeDasharray="11 3"
+            />
+            <circle
+              cx="48"
+              cy="49"
+              r="38"
+              stroke="#FFFFFF"
+              strokeWidth="1.8"
+              strokeDasharray="5 4"
+              opacity="0.9"
+            />
+            <polygon points="48,1 51,10 60,10 53,15 55,24 48,19 41,24 43,15 36,10 45,10" fill="#FEF08A" stroke="#F43F5E" strokeWidth="1" />
+            <polygon points="48,95 50,88 57,88 51,84 53,77 48,81 43,77 45,84 39,88 46,88" fill="#38BDF8" />
+            <circle cx="6" cy="49" r="3.5" fill="#F472B6" stroke="#FFFFFF" strokeWidth="1.2" />
+            <circle cx="90" cy="49" r="3.5" fill="#34D399" stroke="#FFFFFF" strokeWidth="1.2" />
+            <polygon points="15,15 19,21 15,27 11,21" fill="#FACC15" />
+            <polygon points="81,15 85,21 81,27 77,21" fill="#38BDF8" />
+            <polygon points="15,83 19,77 15,71 11,77" fill="#C084FC" />
+            <polygon points="81,83 85,77 81,71 77,77" fill="#34D399" />
           </g>
         </g>
       )}
@@ -328,6 +450,71 @@ export const AnimalSprite: React.FC<AnimalSpriteProps> = ({
         </g>
       )}
 
+      {/* godS: Lightning Sovereign (ราชันย์สายฟ้าทองคำ) */}
+      {species === 'lightning_sovereign' && (
+        <g transform={isBaby ? 'translate(5, 6) scale(0.9)' : undefined}>
+          {/* Electric Golden Wings */}
+          <path d="M26 52L8 24L22 32L14 14L34 36Z" fill="#FACC15" stroke="#854D0E" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M70 52L88 24L74 32L82 14L62 36Z" fill="#FACC15" stroke="#854D0E" strokeWidth="2.2" strokeLinejoin="round" />
+          {/* Thunder Armor Body */}
+          <ellipse cx="48" cy="54" rx="23" ry="22" fill="#F59E0B" stroke="#78350F" strokeWidth="2.8" />
+          <ellipse cx="48" cy="60" rx="14" ry="12" fill="#FEF08A" />
+          {/* Lightning Chest Crest */}
+          <polygon points="49,47 43,57 48,57 45,67 54,55 49,55" fill="#FFFFFF" stroke="#B45309" strokeWidth="1.4" strokeLinejoin="round" />
+          {/* Glowing Electric Eyes */}
+          <circle cx="38" cy="45" r="3.6" fill="#FFFFFF" stroke="#78350F" strokeWidth="1.8" />
+          <circle cx="58" cy="45" r="3.6" fill="#FFFFFF" stroke="#78350F" strokeWidth="1.8" />
+          <circle cx="38" cy="45" r="1.5" fill="#0284C7" />
+          <circle cx="58" cy="45" r="1.5" fill="#0284C7" />
+          {/* Lightning Horns */}
+          <polygon points="33,31 24,12 37,22 33,10 42,27" fill="#FEF08A" stroke="#854D0E" strokeWidth="1.8" strokeLinejoin="round" />
+          <polygon points="63,31 72,12 59,22 63,10 54,27" fill="#FEF08A" stroke="#854D0E" strokeWidth="1.8" strokeLinejoin="round" />
+        </g>
+      )}
+
+      {/* godSS: Cosmic Emperor (จักรพรรดิจักรวาล) */}
+      {species === 'cosmic_emperor' && (
+        <g transform={isBaby ? 'translate(5, 6) scale(0.9)' : undefined}>
+          {/* Orbiting Nebula Rings */}
+          <ellipse cx="48" cy="54" rx="34" ry="11" transform="rotate(-18 48 54)" stroke="#C084FC" strokeWidth="2.8" opacity="0.85" />
+          <ellipse cx="48" cy="54" rx="34" ry="11" transform="rotate(18 48 54)" stroke="#38BDF8" strokeWidth="2.2" opacity="0.75" />
+          {/* Cosmic Void Cloak & Body */}
+          <path d="M24 68C22 44 33 30 48 30C63 30 74 44 72 68L60 76H36Z" fill="#4C1D95" stroke="#1E1B4B" strokeWidth="2.8" strokeLinejoin="round" />
+          <circle cx="48" cy="50" r="18" fill="#6D28D9" stroke="#DDD6FE" strokeWidth="2.2" />
+          {/* Third Eye Cosmic Core */}
+          <polygon points="48,34 53,41 48,47 43,41" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="1.4" />
+          {/* Glowing Nebula Eyes */}
+          <circle cx="40" cy="49" r="3.4" fill="#FDE047" />
+          <circle cx="56" cy="49" r="3.4" fill="#FDE047" />
+          <circle cx="39" cy="48" r="1.2" fill="#FFFFFF" />
+          <circle cx="55" cy="48" r="1.2" fill="#FFFFFF" />
+          {/* Star Crest */}
+          <path d="M41 59Q48 64 55 59" stroke="#E9D5FF" strokeWidth="2.2" strokeLinecap="round" />
+        </g>
+      )}
+
+      {/* godSSS: Astral Deity (มหาเทพคอสมิกรุ้ง) */}
+      {species === 'astral_deity' && (
+        <g transform={isBaby ? 'translate(5, 6) scale(0.9)' : undefined}>
+          {/* Six-Winged Celestial Rainbow Halo */}
+          <path d="M26 42L6 20L18 38L8 46L28 52Z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M70 42L90 20L78 38L88 46L68 52Z" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M28 58L10 64L20 74L34 64Z" fill="#FACC15" stroke="#FFFFFF" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M68 58L86 64L76 74L62 64Z" fill="#34D399" stroke="#FFFFFF" strokeWidth="1.8" strokeLinejoin="round" />
+          {/* Radiant Astral Body */}
+          <circle cx="48" cy="52" r="22" fill={`url(#cosmicRainbow-${uid})`} stroke="#FFFFFF" strokeWidth="2.8" />
+          <circle cx="48" cy="52" r="14" fill="#FFFDF7" opacity="0.92" />
+          {/* Astral Star Gem */}
+          <polygon points="48,37 51,44 58,44 52,48 54,55 48,51 42,55 44,48 38,44 45,44" fill="#F43F5E" stroke="#FACC15" strokeWidth="1.4" />
+          {/* Celestial Eyes */}
+          <circle cx="41" cy="54" r="3" fill="#312E81" />
+          <circle cx="55" cy="54" r="3" fill="#312E81" />
+          <circle cx="40" cy="53" r="1.1" fill="#FFFFFF" />
+          <circle cx="54" cy="53" r="1.1" fill="#FFFFFF" />
+          <path d="M43 61Q48 65 53 61" stroke="#6D28D9" strokeWidth="2.2" strokeLinecap="round" />
+        </g>
+      )}
+
       {/* Legendary golden crown */}
       {resolvedRarity === 'Legendary' && (
         <path
@@ -350,6 +537,48 @@ export const AnimalSprite: React.FC<AnimalSpriteProps> = ({
             strokeLinejoin="round"
           />
           <circle cx="48" cy="14" r="2.6" fill="#EF4444" />
+        </g>
+      )}
+
+      {/* godS Thunder Crown */}
+      {resolvedRarity === 'godS' && (
+        <g>
+          <path
+            d="M30 19L36 5L44 13L48 2L52 13L60 5L66 19H30Z"
+            fill="#FEF08A"
+            stroke="#B45309"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="48" cy="13" r="3" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="1" />
+        </g>
+      )}
+
+      {/* godSS Cosmic Crown */}
+      {resolvedRarity === 'godSS' && (
+        <g>
+          <path
+            d="M29 19L35 5L43 13L48 2L53 13L61 5L67 19H29Z"
+            fill="#A855F7"
+            stroke="#E9D5FF"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="48" cy="13" r="3.2" fill="#FDE047" stroke="#FFFFFF" strokeWidth="1" />
+        </g>
+      )}
+
+      {/* godSSS Rainbow Celestial Crown */}
+      {resolvedRarity === 'godSSS' && (
+        <g>
+          <path
+            d="M27 20L33 4L42 13L48 1L54 13L63 4L69 20H27Z"
+            fill={`url(#cosmicRainbow-${uid})`}
+            stroke="#FFFFFF"
+            strokeWidth="2.3"
+            strokeLinejoin="round"
+          />
+          <circle cx="48" cy="13" r="3.4" fill="#FFFFFF" stroke="#F43F5E" strokeWidth="1.2" />
         </g>
       )}
     </svg>

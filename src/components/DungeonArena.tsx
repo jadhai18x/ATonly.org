@@ -21,6 +21,9 @@ import {
   CharacterConfig,
   DAILY_DUNGEON_MAX_ENTRIES,
   DUNGEON_BOSSES,
+  DUNGEON_TIERS,
+  DUNGEON_TIER_ORDER,
+  DungeonTier,
   EQUIPMENT_DUNGEON_BOSSES,
   EQUIPMENT_ITEMS,
   EquippedGearState,
@@ -33,6 +36,8 @@ import {
   PASSIVE_SKILLS,
   PassiveSkillId,
   RARITY_META,
+  getDungeonClearKey,
+  getScaledBoss,
   normalizeRarity,
 } from '../types/game';
 import { AnimalSprite, BossSprite, GearSprite } from './AnimalArtwork';
@@ -42,6 +47,10 @@ import { EquipmentGearPanel } from './EquipmentGearPanel';
 export interface BossLootDrops {
   dragonPotions: number;
   sacredPotions: number;
+  godEssence: number;
+  chronoCrystals: number;
+  cosmicHearts: number;
+  coinMultiplier: number;
   materials: Partial<Record<MaterialId, number>>;
   gearDefIds: string[];
 }
@@ -60,14 +69,16 @@ interface CombatUnit {
   defBreakTurns?: number;
 }
 
-type DungeonSubTab = 'EQUIPMENT_DUNGEON' | 'MAIN_DUNGEON' | 'GEAR';
+type DungeonSubTab = 'MAIN_DUNGEON' | 'EQUIPMENT_DUNGEON' | 'GEAR';
 
 interface DailyDungeonTracker {
   dateKey: string;
   remaining: Record<string, number>;
 }
 
-const DAILY_LIMIT_STORAGE_KEY = 'happy_meadow_dungeon_daily_v1';
+const DAILY_LIMIT_STORAGE_KEY = 'happy_meadow_dungeon_daily_v2';
+const LEGACY_DAILY_LIMIT_STORAGE_KEY = 'happy_meadow_dungeon_daily_v1';
+const SELECTED_TIER_STORAGE_KEY = 'happy_meadow_dungeon_tier_v1';
 
 function getLocalDateKey(now: Date = new Date()): string {
   const y = now.getFullYear();
@@ -79,7 +90,9 @@ function getLocalDateKey(now: Date = new Date()): string {
 function buildFreshDailyTracker(dateKey: string = getLocalDateKey()): DailyDungeonTracker {
   const remaining: Record<string, number> = {};
   EQUIPMENT_DUNGEON_BOSSES.forEach((b) => {
-    remaining[b.id] = DAILY_DUNGEON_MAX_ENTRIES;
+    DUNGEON_TIER_ORDER.forEach((tier) => {
+      remaining[getDungeonClearKey(b.id, tier)] = DAILY_DUNGEON_MAX_ENTRIES;
+    });
   });
   return { dateKey, remaining };
 }
@@ -88,24 +101,59 @@ function loadDailyTracker(): DailyDungeonTracker {
   const today = getLocalDateKey();
   if (typeof window === 'undefined') return buildFreshDailyTracker(today);
   try {
-    const raw = window.localStorage.getItem(DAILY_LIMIT_STORAGE_KEY);
-    if (!raw) return buildFreshDailyTracker(today);
-    const parsed = JSON.parse(raw) as Partial<DailyDungeonTracker>;
-    if (!parsed || parsed.dateKey !== today || !parsed.remaining) {
-      return buildFreshDailyTracker(today);
+    const rawV2 = window.localStorage.getItem(DAILY_LIMIT_STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as Partial<DailyDungeonTracker>;
+      if (parsed && parsed.dateKey === today && parsed.remaining) {
+        const remaining: Record<string, number> = {};
+        EQUIPMENT_DUNGEON_BOSSES.forEach((b) => {
+          DUNGEON_TIER_ORDER.forEach((tier) => {
+            const key = getDungeonClearKey(b.id, tier);
+            const val = parsed.remaining?.[key];
+            remaining[key] =
+              typeof val === 'number' && Number.isFinite(val)
+                ? Math.max(0, Math.min(DAILY_DUNGEON_MAX_ENTRIES, Math.floor(val)))
+                : DAILY_DUNGEON_MAX_ENTRIES;
+          });
+        });
+        return { dateKey: today, remaining };
+      }
     }
-    const remaining: Record<string, number> = {};
-    EQUIPMENT_DUNGEON_BOSSES.forEach((b) => {
-      const val = parsed.remaining?.[b.id];
-      remaining[b.id] =
-        typeof val === 'number' && Number.isFinite(val)
-          ? Math.max(0, Math.min(DAILY_DUNGEON_MAX_ENTRIES, Math.floor(val)))
-          : DAILY_DUNGEON_MAX_ENTRIES;
-    });
-    return { dateKey: today, remaining };
+
+    // Migrate today's v1 quota into :low tier if present
+    const rawV1 = window.localStorage.getItem(LEGACY_DAILY_LIMIT_STORAGE_KEY);
+    const fresh = buildFreshDailyTracker(today);
+    if (rawV1) {
+      const parsedV1 = JSON.parse(rawV1) as Partial<DailyDungeonTracker>;
+      if (parsedV1 && parsedV1.dateKey === today && parsedV1.remaining) {
+        EQUIPMENT_DUNGEON_BOSSES.forEach((b) => {
+          const val = parsedV1.remaining?.[b.id];
+          if (typeof val === 'number' && Number.isFinite(val)) {
+            fresh.remaining[getDungeonClearKey(b.id, 'low')] = Math.max(
+              0,
+              Math.min(DAILY_DUNGEON_MAX_ENTRIES, Math.floor(val))
+            );
+          }
+        });
+      }
+    }
+    return fresh;
   } catch {
     return buildFreshDailyTracker(today);
   }
+}
+
+function loadSavedTier(): DungeonTier {
+  if (typeof window === 'undefined') return 'low';
+  try {
+    const raw = window.localStorage.getItem(SELECTED_TIER_STORAGE_KEY);
+    if (raw === 'low' || raw === 'mid' || raw === 'high') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return 'low';
 }
 
 interface DungeonArenaProps {
@@ -125,6 +173,41 @@ interface DungeonArenaProps {
   onPlayVictory: () => void;
   onPlayFail: () => void;
 }
+
+const TIER_UI_STYLES: Record<
+  DungeonTier,
+  {
+    activeBtnClass: string;
+    inactiveBtnClass: string;
+    badgeClass: string;
+    bannerClass: string;
+  }
+> = {
+  low: {
+    activeBtnClass:
+      'border-emerald-600 bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-300/60',
+    inactiveBtnClass:
+      'border-[#DFCBB0] bg-[#FAF4EA] text-[#4A3525] hover:bg-[#F3E7D4]',
+    badgeClass: 'bg-emerald-100 text-emerald-900 border border-emerald-300',
+    bannerClass: 'border-emerald-200 bg-emerald-50/80 text-emerald-950',
+  },
+  mid: {
+    activeBtnClass:
+      'border-amber-600 bg-amber-500 text-amber-950 shadow-sm ring-2 ring-amber-300/70',
+    inactiveBtnClass:
+      'border-[#DFCBB0] bg-[#FAF4EA] text-[#4A3525] hover:bg-amber-50',
+    badgeClass: 'bg-amber-100 text-amber-950 border border-amber-400',
+    bannerClass: 'border-amber-300 bg-amber-50 text-amber-950',
+  },
+  high: {
+    activeBtnClass:
+      'border-rose-700 bg-gradient-to-r from-rose-700 via-red-600 to-amber-600 text-white shadow-sm ring-2 ring-rose-300/70',
+    inactiveBtnClass:
+      'border-[#DFCBB0] bg-[#FAF4EA] text-[#4A3525] hover:bg-rose-50',
+    badgeClass: 'bg-rose-600 text-white border border-rose-700',
+    bannerClass: 'border-rose-300 bg-rose-50 text-rose-950',
+  },
+};
 
 const DIFFICULTY_STYLES: Record<
   BossDifficulty,
@@ -157,7 +240,7 @@ const DIFFICULTY_STYLES: Record<
   },
 };
 
-function rollBossDrops(boss: BossDef): BossLootDrops {
+function rollBossDrops(boss: BossDef, finalParty: CombatUnit[]): BossLootDrops {
   let dragonPotions = boss.rewardDragonPotions ?? 0;
   if (boss.dragonPotionChance && Math.random() < boss.dragonPotionChance) {
     dragonPotions += 1;
@@ -167,6 +250,27 @@ function rollBossDrops(boss: BossDef): BossLootDrops {
   if (boss.sacredPotionChance && Math.random() < boss.sacredPotionChance) {
     sacredPotions += 1;
   }
+
+  let godEssence = boss.rewardGodEssence ?? 0;
+  if (boss.godEssenceChance && Math.random() < boss.godEssenceChance) {
+    godEssence += 1;
+  }
+
+  let chronoCrystals = boss.rewardChronoCrystals ?? 0;
+  if (boss.chronoCrystalChance && Math.random() < boss.chronoCrystalChance) {
+    chronoCrystals += 1;
+  }
+
+  let cosmicHearts = boss.rewardCosmicHearts ?? 0;
+  if (boss.cosmicHeartChance && Math.random() < boss.cosmicHeartChance) {
+    cosmicHearts += 1;
+  }
+
+  const hasGodSSSCoinBoost = finalParty.some(
+    (u) =>
+      normalizeRarity(u.rarity) === 'godSSS' ||
+      u.passiveSkill === 'godsss_omni_double'
+  );
 
   const materials: Partial<Record<MaterialId, number>> = {
     ...(boss.rewardMaterials ?? {}),
@@ -180,7 +284,16 @@ function rollBossDrops(boss: BossDef): BossLootDrops {
     gearDefIds.push(boss.dropArmorId);
   }
 
-  return { dragonPotions, sacredPotions, materials, gearDefIds };
+  return {
+    dragonPotions,
+    sacredPotions,
+    godEssence,
+    chronoCrystals,
+    cosmicHearts,
+    coinMultiplier: hasGodSSSCoinBoost ? 2 : 1,
+    materials,
+    gearDefIds,
+  };
 }
 
 export const DungeonArena: React.FC<DungeonArenaProps> = ({
@@ -200,10 +313,12 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   onPlayVictory,
   onPlayFail,
 }) => {
-  const [subTab, setSubTab] = useState<DungeonSubTab>('EQUIPMENT_DUNGEON');
-  const [selectedBossId, setSelectedBossId] = useState<string>(EQUIPMENT_DUNGEON_BOSSES[0].id);
+  const [subTab, setSubTab] = useState<DungeonSubTab>('MAIN_DUNGEON');
+  const [selectedTier, setSelectedTier] = useState<DungeonTier>(loadSavedTier);
+  const [selectedBossId, setSelectedBossId] = useState<string>(DUNGEON_BOSSES[0].id);
+  const [activeBattleBoss, setActiveBattleBoss] = useState<BossDef | null>(null);
   const [phase, setPhase] = useState<'PREP' | 'BATTLE' | 'VICTORY' | 'DEFEAT'>('PREP');
-  const [bossHp, setBossHp] = useState<number>(EQUIPMENT_DUNGEON_BOSSES[0].maxHp);
+  const [bossHp, setBossHp] = useState<number>(DUNGEON_BOSSES[0].maxHp);
   const [party, setParty] = useState<CombatUnit[]>([]);
   const [tankUnitId, setTankUnitId] = useState<string | null>(null);
   const [bossTurnCount, setBossTurnCount] = useState<number>(0);
@@ -216,6 +331,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const [lastDrops, setLastDrops] = useState<BossLootDrops>({
     dragonPotions: 0,
     sacredPotions: 0,
+    godEssence: 0,
+    chronoCrystals: 0,
+    cosmicHearts: 0,
+    coinMultiplier: 1,
     materials: {},
     gearDefIds: [],
   });
@@ -231,6 +350,15 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       }
     };
   }, []);
+
+  // Persist selected tier
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SELECTED_TIER_STORAGE_KEY, selectedTier);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [selectedTier]);
 
   // Persist daily tracker & auto-reset when crossing midnight
   useEffect(() => {
@@ -252,13 +380,25 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     return () => window.clearInterval(interval);
   }, []);
 
-  const allBosses = useMemo(
-    () => [...EQUIPMENT_DUNGEON_BOSSES, ...DUNGEON_BOSSES],
+  const allBaseBosses = useMemo(
+    () => [...DUNGEON_BOSSES, ...EQUIPMENT_DUNGEON_BOSSES],
     []
   );
 
+  const selectedBaseBoss =
+    allBaseBosses.find((b) => b.id === selectedBossId) ?? DUNGEON_BOSSES[0];
+
+  const prepScaledBoss = useMemo(
+    () => getScaledBoss(selectedBaseBoss, selectedTier),
+    [selectedBaseBoss, selectedTier]
+  );
+
   const selectedBoss =
-    allBosses.find((b) => b.id === selectedBossId) ?? EQUIPMENT_DUNGEON_BOSSES[0];
+    phase === 'PREP' ? prepScaledBoss : activeBattleBoss ?? prepScaledBoss;
+
+  const selectedBaseBossId = selectedBoss.baseBossId ?? selectedBoss.id;
+  const selectedBossTier: DungeonTier = selectedBoss.tier ?? selectedTier;
+  const selectedQuotaKey = getDungeonClearKey(selectedBaseBossId, selectedBossTier);
 
   // Calculate equipped weapon + armor team bonus
   const equippedWeapon = useMemo(() => {
@@ -293,7 +433,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     });
 
   const remainingEntriesForSelected = selectedBoss.isEquipmentDungeon
-    ? dailyTracker.remaining[selectedBoss.id] ?? DAILY_DUNGEON_MAX_ENTRIES
+    ? dailyTracker.remaining[selectedQuotaKey] ?? DAILY_DUNGEON_MAX_ENTRIES
     : null;
 
   const canEnterSelectedBoss =
@@ -302,9 +442,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
 
   const handleSelectTab = (tab: DungeonSubTab) => {
     setSubTab(tab);
-    if (tab === 'EQUIPMENT_DUNGEON' && !selectedBoss.isEquipmentDungeon) {
+    if (tab === 'EQUIPMENT_DUNGEON' && !selectedBaseBoss.isEquipmentDungeon) {
       setSelectedBossId(EQUIPMENT_DUNGEON_BOSSES[0].id);
-    } else if (tab === 'MAIN_DUNGEON' && selectedBoss.isEquipmentDungeon) {
+    } else if (tab === 'MAIN_DUNGEON' && selectedBaseBoss.isEquipmentDungeon) {
       setSelectedBossId(DUNGEON_BOSSES[0].id);
     }
   };
@@ -312,18 +452,25 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const handleResetDailyForTesting = () => {
     const fresh = buildFreshDailyTracker(getLocalDateKey());
     setDailyTracker(fresh);
-    setDailyResetNotice('รีเซ็ตสิทธิ์ลงดันเจียนอุปกรณ์ทั้งหมดเป็น 5/5 ครั้งแล้ว!');
+    setDailyResetNotice('รีเซ็ตสิทธิ์ลงดันเจียนอาวุธ & ชุดเกราะครบทุกระดับ (ล่าง/กลาง/สูง) เป็น 5/5 ครั้งแล้ว!');
     window.setTimeout(() => setDailyResetNotice(null), 3500);
   };
 
+  const hasGodSSSCoinBoostPrep = activePartySource.some(
+    (u) =>
+      normalizeRarity(u.rarity) === 'godSSS' ||
+      (u.passiveSkill ?? ANIMAL_SPECIES[u.species].defaultPassive) === 'godsss_omni_double'
+  );
+
   const concludeVictory = (finalParty: CombatUnit[]) => {
-    const drops = rollBossDrops(selectedBoss);
+    const bossToReward = activeBattleBoss ?? selectedBoss;
+    const drops = rollBossDrops(bossToReward, finalParty);
     setLastDrops(drops);
     setIsBossTurn(false);
     setPhase('VICTORY');
     onPlayVictory();
     onBattleVictory(
-      selectedBoss,
+      bossToReward,
       finalParty.map((u) => u.id),
       drops
     );
@@ -332,19 +479,24 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const startBattle = () => {
     if (activePartySource.length === 0) return;
 
-    // Auto-check midnight rollover before deducting quota
+    const bossToFight = phase === 'PREP' ? prepScaledBoss : activeBattleBoss ?? prepScaledBoss;
+    const fightBaseId = bossToFight.baseBossId ?? bossToFight.id;
+    const fightTier: DungeonTier = bossToFight.tier ?? selectedTier;
+    const quotaKey = getDungeonClearKey(fightBaseId, fightTier);
+
+    // Auto-check midnight rollover before deducting per-tier quota
     const today = getLocalDateKey();
     const currentTracker =
       dailyTracker.dateKey === today ? dailyTracker : buildFreshDailyTracker(today);
 
-    if (selectedBoss.isEquipmentDungeon) {
-      const rem = currentTracker.remaining[selectedBoss.id] ?? DAILY_DUNGEON_MAX_ENTRIES;
+    if (bossToFight.isEquipmentDungeon) {
+      const rem = currentTracker.remaining[quotaKey] ?? DAILY_DUNGEON_MAX_ENTRIES;
       if (rem <= 0) return;
       setDailyTracker({
         dateKey: today,
         remaining: {
           ...currentTracker.remaining,
-          [selectedBoss.id]: Math.max(0, rem - 1),
+          [quotaKey]: Math.max(0, rem - 1),
         },
       });
     } else if (dailyTracker.dateKey !== today) {
@@ -370,9 +522,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       defBreakTurns: 0,
     }));
 
+    setActiveBattleBoss(bossToFight);
     setParty(units);
     setTankUnitId(units[0]?.id ?? null);
-    setBossHp(selectedBoss.maxHp);
+    setBossHp(bossToFight.maxHp);
     setBossTurnCount(0);
     setEnergy(1);
     setIsBossTurn(false);
@@ -380,6 +533,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     setLastDrops({
       dragonPotions: 0,
       sacredPotions: 0,
+      godEssence: 0,
+      chronoCrystals: 0,
+      cosmicHearts: 0,
+      coinMultiplier: 1,
       materials: {},
       gearDefIds: [],
     });
@@ -388,11 +545,12 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       gearBonusAtk > 0 || gearBonusHp > 0
         ? ` (โบนัสอุปกรณ์ +${gearBonusAtk.toLocaleString('th-TH')} ATK / +${gearBonusHp.toLocaleString('th-TH')} HP)`
         : '';
+    const tierNote = DUNGEON_TIERS[fightTier].labelTh;
 
     setCombatLog([
-      selectedBoss.hasArmor
-        ? `เข้าสู่ ${selectedBoss.dungeonNameTh}! บอสมีเกราะกัน Common/Rare -90% DMG${gearNote}`
-        : `เข้าสู่ ${selectedBoss.dungeonNameTh}! ทีม ${units.length} ตัวพร้อมรุมตีบอส${gearNote}`,
+      bossToFight.hasArmor
+        ? `เข้าสู่ ${bossToFight.dungeonNameTh} [${tierNote}]! บอสมีเกราะกัน Common/Rare -90% DMG${gearNote}`
+        : `เข้าสู่ ${bossToFight.dungeonNameTh} [${tierNote}]! ทีม ${units.length} ตัวพร้อมรุมตีบอส${gearNote}`,
     ]);
     setPhase('BATTLE');
   };
@@ -417,14 +575,28 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       const godHealers = workingParty.filter(
         (u) => u.hp > 0 && u.passiveSkill === 'god_immortal_regen'
       );
-      if (godHealers.length > 0) {
+      const cosmicDrainHealers = workingParty.filter(
+        (u) => u.hp > 0 && u.passiveSkill === 'godss_cosmic_drain'
+      );
+
+      if (godHealers.length > 0 || cosmicDrainHealers.length > 0) {
         workingParty = workingParty.map((u) => {
           if (u.hp <= 0) return u;
-          const pct = u.passiveSkill === 'god_immortal_regen' ? 0.15 : 0.05;
+          let pct = 0;
+          if (godHealers.length > 0) {
+            pct += u.passiveSkill === 'god_immortal_regen' ? 0.15 : 0.05;
+          }
+          if (cosmicDrainHealers.length > 0) {
+            pct += 0.10;
+          }
           const healAmt = Math.max(1, Math.round(u.maxHp * pct));
           return { ...u, hp: Math.min(u.maxHp, u.hp + healAmt) };
         });
-        regenNotes.push('พรแห่งนิรันดร์ฟื้นฟูเลือดทีมอัตโนมัติ!');
+        if (cosmicDrainHealers.length > 0) {
+          regenNotes.push('คลื่นจักรวาล godSS ฟื้นฟูทีม +10% & ลด ATK บอส -20%!');
+        } else {
+          regenNotes.push('พรแห่งนิรันดร์ฟื้นฟูเลือดทีมอัตโนมัติ!');
+        }
       }
 
       workingParty = workingParty.map((u) => {
@@ -452,6 +624,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         selectedBoss.mechanic === 'enrage_lifesteal' &&
         currentBossHp < selectedBoss.maxHp * 0.5;
       const enrageMult = isEnraged ? 3 : 1;
+      const bossAtkDebuffMult = cosmicDrainHealers.length > 0 ? 0.8 : 1;
 
       const logEntries: string[] = [];
       let reflectDmgTotal = 0;
@@ -462,7 +635,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         const variance = 0.92 + Math.random() * 0.16;
         const effectiveDef =
           (target.defBreakTurns ?? 0) > 0 ? Math.floor(target.def * 0.5) : target.def;
-        const rawDmg = selectedBoss.atk * ultMult * enrageMult * strikeMult * variance;
+        const rawDmg =
+          selectedBoss.atk * ultMult * enrageMult * bossAtkDebuffMult * strikeMult * variance;
         let finalDmg = Math.max(4, Math.round(rawDmg - effectiveDef * 0.45));
 
         if (target.passiveSkill === 'ember_thorns') {
@@ -647,37 +821,70 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     const critNotes: string[] = [];
 
     for (const u of attackingUnits) {
-      // Boss Evasion (30%) for skinny_flying_dog
-      if (selectedBoss.mechanic === 'evade_double' && Math.random() < 0.3) {
-        evadedCount += 1;
-        continue;
-      }
+      const hitCount = u.passiveSkill === 'godsss_omni_double' ? 2 : 1;
 
-      let unitMult = 1;
-      if (u.passiveSkill === 'god_crit_fury') {
-        if (Math.random() < 0.5) {
-          unitMult = 2.5;
-          critNotes.push(`${u.name} คริติคอลสุริยัน ×2.5!`);
+      for (let h = 0; h < hitCount; h++) {
+        // Boss Evasion (30%) for skinny_flying_dog (godSSS omni double cannot be dodged on 2nd strike or normal pierce)
+        if (
+          selectedBoss.mechanic === 'evade_double' &&
+          u.passiveSkill !== 'godsss_omni_double' &&
+          Math.random() < 0.3
+        ) {
+          evadedCount += 1;
+          continue;
         }
-      } else if (u.passiveSkill === 'crit_double') {
-        if (Math.random() < 0.35) {
-          unitMult = 2.0;
-          critNotes.push(`${u.name} คริติคอล ×2.0!`);
+
+        let unitMult = 1;
+        if (u.passiveSkill === 'godsss_omni_double') {
+          if (Math.random() < 0.55) {
+            unitMult = 2.5;
+            if (h === 0) critNotes.push(`${u.name} ตีเบิ้ลคอสมิก ×2.5!`);
+          } else if (h === 1) {
+            critNotes.push(`${u.name} โจมตีเบิ้ล 2 ครั้งรวด!`);
+          }
+        } else if (u.passiveSkill === 'gods_thunder_pierce') {
+          if (Math.random() < 0.4) {
+            unitMult = 3.0;
+            critNotes.push(`${u.name} สายฟ้าคริติคอล ×3.0!`);
+          }
+        } else if (u.passiveSkill === 'godss_cosmic_drain') {
+          // Cosmic AoE wave adds +25% cosmic splash damage
+          unitMult = 1.25;
+          if (Math.random() < 0.45) {
+            unitMult = 2.6;
+            critNotes.push(`${u.name} คลื่นจักรวาลคริติคอล!`);
+          }
+        } else if (u.passiveSkill === 'god_crit_fury') {
+          if (Math.random() < 0.5) {
+            unitMult = 2.5;
+            critNotes.push(`${u.name} คริติคอลสุริยัน ×2.5!`);
+          }
+        } else if (u.passiveSkill === 'crit_double') {
+          if (Math.random() < 0.35) {
+            unitMult = 2.0;
+            critNotes.push(`${u.name} คริติคอล ×2.0!`);
+          }
+        } else if (Math.random() < 0.18) {
+          unitMult = 1.35;
         }
-      } else if (Math.random() < 0.18) {
-        unitMult = 1.35;
-      }
 
-      const r = normalizeRarity(u.rarity);
-      const armorPenMult =
-        selectedBoss.hasArmor && (r === 'Common' || r === 'Rare') ? 0.1 : 1;
-      if (armorPenMult < 1) {
-        armorBlockedCount += 1;
-      }
+        const r = normalizeRarity(u.rarity);
+        let armorPenMult =
+          selectedBoss.hasArmor && (r === 'Common' || r === 'Rare') ? 0.1 : 1;
+        if (u.passiveSkill === 'gods_thunder_pierce') {
+          armorPenMult = selectedBoss.hasArmor ? 1.5 : 1.15;
+        } else if (u.passiveSkill === 'godsss_omni_double') {
+          armorPenMult = selectedBoss.hasArmor ? 1.35 : 1.1;
+        }
 
-      const unitDmg =
-        u.atk * teamAtkBuff * skillMult * unitMult * armorPenMult * (0.94 + Math.random() * 0.12);
-      totalDmg += Math.max(1, unitDmg);
+        if (armorPenMult < 1) {
+          armorBlockedCount += 1;
+        }
+
+        const unitDmg =
+          u.atk * teamAtkBuff * skillMult * unitMult * armorPenMult * (0.94 + Math.random() * 0.12);
+        totalDmg += Math.max(1, unitDmg);
+      }
     }
 
     const dmg = Math.round(totalDmg);
@@ -742,54 +949,72 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const isBossEnraged =
     selectedBoss.mechanic === 'enrage_lifesteal' && bossHp < selectedBoss.maxHp * 0.5;
 
-  const displayedBossList =
+  const displayedBaseBosses =
     subTab === 'MAIN_DUNGEON' ? DUNGEON_BOSSES : EQUIPMENT_DUNGEON_BOSSES;
+
+  const displayedBossList = useMemo(
+    () => displayedBaseBosses.map((base) => getScaledBoss(base, selectedTier)),
+    [displayedBaseBosses, selectedTier]
+  );
+
+  const activeTierMeta = DUNGEON_TIERS[selectedTier];
+  const activeTierStyle = TIER_UI_STYLES[selectedTier];
 
   return (
     <section aria-label="ดันเจียนและระบบอุปกรณ์" className="space-y-5">
-      {/* Top Sub-Tab Switcher (only shown when in PREP so player isn't distracted mid-fight) */}
+      {/* Top 2-Category Switcher + Gear Tab */}
       {phase === 'PREP' && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7] p-2.5 shadow-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleSelectTab('EQUIPMENT_DUNGEON')}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                subTab === 'EQUIPMENT_DUNGEON'
-                  ? 'bg-amber-500 text-amber-950 shadow-xs'
-                  : 'text-[#5C4028] hover:bg-[#FAF4EA]'
+              onClick={() => handleSelectTab('MAIN_DUNGEON')}
+              className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                subTab === 'MAIN_DUNGEON'
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'border border-[#E5D2B5] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#F3E7D4]'
               }`}
             >
-              <Swords className="h-3.5 w-3.5" />
-              <span>ดันเจียนอุปกรณ์ (4 ระดับ)</span>
+              <Crown className="h-4 w-4 shrink-0" />
+              <span className="text-left leading-tight">
+                หมวดที่ 1: ดันเจียนพิชิตบอส &amp; สัตว์เทพ
+                <span className={`block text-[10px] font-semibold ${subTab === 'MAIN_DUNGEON' ? 'text-purple-100' : 'text-[#8C6D4F]'}`}>
+                  ลงได้ไม่จำกัด · ฟาร์มเงิน น้ำยาผสม &amp; ขยายพื้นที่
+                </span>
+              </span>
             </button>
 
             <button
               type="button"
-              onClick={() => handleSelectTab('MAIN_DUNGEON')}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                subTab === 'MAIN_DUNGEON'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'text-[#5C4028] hover:bg-[#FAF4EA]'
+              onClick={() => handleSelectTab('EQUIPMENT_DUNGEON')}
+              className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                subTab === 'EQUIPMENT_DUNGEON'
+                  ? 'bg-amber-500 text-amber-950 shadow-xs'
+                  : 'border border-[#E5D2B5] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#F3E7D4]'
               }`}
             >
-              <Crown className="h-3.5 w-3.5" />
-              <span>ดันเจียนบอสหลัก (4 ชั้น)</span>
+              <Swords className="h-4 w-4 shrink-0" />
+              <span className="text-left leading-tight">
+                หมวดที่ 2: ดันเจียนฟาร์มอาวุธ &amp; ชุดเกราะ
+                <span className={`block text-[10px] font-semibold ${subTab === 'EQUIPMENT_DUNGEON' ? 'text-amber-900' : 'text-[#8C6D4F]'}`}>
+                  จำกัดวันละ 5 ครั้ง/ระดับความยาก
+                </span>
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => handleSelectTab('GEAR')}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
                 subTab === 'GEAR'
                   ? 'bg-[#5C3D24] text-white shadow-xs'
-                  : 'text-[#5C4028] hover:bg-[#FAF4EA]'
+                  : 'border border-[#E5D2B5] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#F3E7D4]'
               }`}
             >
               <Shield className="h-3.5 w-3.5" />
               <span>อุปกรณ์ (Gear)</span>
               {(gearBonusAtk > 0 || gearBonusHp > 0) && (
-                <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900 bg-emerald-100">
+                <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-900">
                   +{gearBonusAtk.toLocaleString('th-TH')} ATK
                 </span>
               )}
@@ -800,7 +1025,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
             <button
               type="button"
               onClick={handleResetDailyForTesting}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-950 hover:bg-amber-100 cursor-pointer"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-950 hover:bg-amber-100 cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>รีเซ็ตวัน (สำหรับทดสอบ)</span>
@@ -825,44 +1050,130 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         />
       ) : phase === 'PREP' ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] items-start">
-          {/* Left: Dungeon Picker & Offspring Party Setup */}
+          {/* Left: Tier Selector, Dungeon Picker & Offspring Party Setup */}
           <div className="space-y-6">
-            {/* Boss Selection */}
-            <div className="rounded-3xl border border-[#DFCBB0] bg-[#FFFDF7] p-5 sm:p-6 shadow-sm">
+            {/* Boss Selection + 3-Tier Difficulty Selector */}
+            <div className="rounded-3xl border border-[#DFCBB0] bg-[#FFFDF7] p-5 sm:p-6 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#EFE3D2] pb-4">
                 <div className="flex items-center gap-2.5">
-                  <Swords className="h-5 w-5 text-purple-700" />
+                  {subTab === 'MAIN_DUNGEON' ? (
+                    <Crown className="h-5 w-5 text-purple-700" />
+                  ) : (
+                    <Swords className="h-5 w-5 text-amber-600" />
+                  )}
                   <div>
                     <h1 className="font-display text-lg font-bold text-[#3B2818]">
-                      {subTab === 'EQUIPMENT_DUNGEON'
-                        ? 'ดันเจียนอาวุธ & ชุดเกราะ 4 ระดับ'
-                        : 'ดันเจียนบอสหลัก 4 ระดับความโหด'}
+                      {subTab === 'MAIN_DUNGEON'
+                        ? 'หมวดที่ 1: ดันเจียนพิชิตบอส & สัตว์เทพ'
+                        : 'หมวดที่ 2: ดันเจียนฟาร์มอาวุธ & ชุดเกราะ'}
                     </h1>
                     <p className="text-xs text-[#7A5E42]">
-                      {subTab === 'EQUIPMENT_DUNGEON'
-                        ? 'ลงได้วันละ 5 ครั้งต่อดันเจียน (รีเซ็ตอัตโนมัติทุกเที่ยงคืน) · ชนะรับอาวุธและชุดเกราะบวกพลังทั้งทีม!'
-                        : 'จัดทีมสัตว์เลี้ยงสูงสุด 3 ตัวเพื่อรุมตีบอสและสลับตัวรับดาเมจ · บอสปล่อยท่าไม้ตาย ×2.5 ทุกๆ 3 เทิร์น!'}
+                      {subTab === 'MAIN_DUNGEON'
+                        ? 'ลงได้ไม่จำกัดครั้ง · เลือกระดับล่าง / กลาง / สูง เพื่อฟาร์มเงิน น้ำยาผสมพันธุ์ และไอเทมขยายพื้นที่!'
+                        : 'แยกสิทธิ์วันละ 5 ครั้งต่อระดับ (ล่าง / กลาง / สูง) · ยิ่งระดับสูงยิ่งดรอปอาวุธและเกราะระดับตำนาน-เทพเจ้า!'}
                     </p>
                   </div>
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* 3-Tier Difficulty Selector (Low / Mid / High) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#3B2818]">
+                    เลือกระดับความยาก (Difficulty Tier):
+                  </p>
+                  <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${activeTierStyle.badgeClass}`}>
+                    กำลังเลือก: {activeTierMeta.labelTh} ({activeTierMeta.badgeText})
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {DUNGEON_TIER_ORDER.map((tierId) => {
+                    const meta = DUNGEON_TIERS[tierId];
+                    const ui = TIER_UI_STYLES[tierId];
+                    const active = selectedTier === tierId;
+                    return (
+                      <button
+                        key={tierId}
+                        type="button"
+                        onClick={() => setSelectedTier(tierId)}
+                        className={`flex flex-col items-start rounded-2xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                          active ? ui.activeBtnClass : ui.inactiveBtnClass
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-1.5">
+                          <span className="font-display text-xs font-bold">
+                            {meta.labelTh}
+                          </span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                              active ? 'bg-black/20 text-white' : ui.badgeClass
+                            }`}
+                          >
+                            ×{meta.statMult}
+                          </span>
+                        </div>
+                        <span
+                          className={`mt-1 text-[10px] font-semibold leading-snug ${
+                            active
+                              ? tierId === 'mid'
+                                ? 'text-amber-950/90'
+                                : 'text-white/90'
+                              : 'text-[#7A5E42]'
+                          }`}
+                        >
+                          {tierId === 'low'
+                            ? 'พลัง & เงิน 1× · ดรอปพื้นฐาน'
+                            : tierId === 'mid'
+                            ? 'HP/ATK ×5 · เงิน ×5 · ดรอป Legendary'
+                            : 'HP/ATK ×25 · เงิน ×25 · ดรอป God'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className={`rounded-xl border px-3.5 py-2 text-[11px] font-semibold leading-relaxed ${activeTierStyle.bannerClass}`}>
+                  <p>
+                    {activeTierMeta.summaryTh}
+                    {subTab === 'EQUIPMENT_DUNGEON'
+                      ? ` · โควต้าแยกเฉพาะระดับนี้: 5 ครั้ง/วันต่อบอส`
+                      : ` · ลงได้ไม่จำกัดครั้ง`}
+                  </p>
+                  <p className="opacity-85">คำแนะนำทีม: {activeTierMeta.requirementHintTh}</p>
+                </div>
+              </div>
+
+              {/* Boss Cards Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {displayedBossList.map((boss) => {
-                  const isSelected = selectedBossId === boss.id;
-                  const clears = bossClears[boss.id] ?? 0;
+                  const baseId = boss.baseBossId ?? boss.id;
+                  const isSelected = selectedBossId === baseId;
                   const diffStyle = DIFFICULTY_STYLES[boss.difficulty];
                   const remEntries = boss.isEquipmentDungeon
-                    ? dailyTracker.remaining[boss.id] ?? DAILY_DUNGEON_MAX_ENTRIES
+                    ? dailyTracker.remaining[getDungeonClearKey(baseId, selectedTier)] ??
+                      DAILY_DUNGEON_MAX_ENTRIES
                     : null;
                   const dropWep = boss.dropWeaponId ? EQUIPMENT_ITEMS[boss.dropWeaponId] : null;
                   const dropArm = boss.dropArmorId ? EQUIPMENT_ITEMS[boss.dropArmorId] : null;
 
+                  const lowClears =
+                    (bossClears[getDungeonClearKey(baseId, 'low')] ?? 0) +
+                    (bossClears[baseId] ?? 0);
+                  const midClears = bossClears[getDungeonClearKey(baseId, 'mid')] ?? 0;
+                  const highClears = bossClears[getDungeonClearKey(baseId, 'high')] ?? 0;
+                  const currentTierClears =
+                    selectedTier === 'low'
+                      ? lowClears
+                      : selectedTier === 'mid'
+                      ? midClears
+                      : highClears;
+
                   return (
                     <button
-                      key={boss.id}
+                      key={`${baseId}-${selectedTier}`}
                       type="button"
-                      onClick={() => setSelectedBossId(boss.id)}
+                      onClick={() => setSelectedBossId(baseId)}
                       className={`flex flex-col items-center rounded-2xl border p-4 text-center transition-all cursor-pointer ${
                         isSelected
                           ? 'border-purple-600 bg-purple-50/70 ring-2 ring-purple-400/60 shadow-xs'
@@ -871,14 +1182,19 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     >
                       <div className="flex w-full items-center justify-between gap-2 mb-1">
                         <span className="text-[11px] font-bold text-[#5C4028] truncate">
-                          ระดับ {boss.stage} · {boss.dungeonNameTh}
+                          ชั้น {boss.stage} · {boss.dungeonNameTh}
                         </span>
-                        <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${diffStyle.badgeClass}`}>
-                          {diffStyle.labelTh}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold ${activeTierStyle.badgeClass}`}>
+                            {activeTierMeta.shortLabelTh}
+                          </span>
+                          <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${diffStyle.badgeClass}`}>
+                            {diffStyle.labelTh}
+                          </span>
+                        </div>
                       </div>
 
-                      <BossSprite bossId={boss.id} size={88} className="animate-bob-soft mt-1" />
+                      <BossSprite bossId={baseId} size={88} className="animate-bob-soft mt-1" />
                       <h2 className="mt-2 font-display text-sm font-bold text-[#3B2818]">
                         {boss.nameTh}
                       </h2>
@@ -915,16 +1231,51 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                           รางวัล: +{boss.rewardCoins.toLocaleString('th-TH')} บาท
                           {boss.rewardPotions > 0 ? ` · +${boss.rewardPotions} น้ำยา` : ''}
                         </p>
-                        {boss.rewardDragonPotions && (
+                        {(boss.rewardDragonPotions || boss.dragonPotionChance) && (
                           <p className="text-amber-700 inline-flex items-center justify-center gap-1">
-                            <Flame className="h-3 w-3" />
-                            <span>ดรอปน้ำยามังกร +{boss.rewardDragonPotions} ขวด</span>
+                            <Flame className="h-3 w-3 shrink-0" />
+                            <span>
+                              {boss.rewardDragonPotions
+                                ? `ดรอปน้ำยามังกร +${boss.rewardDragonPotions} ขวด`
+                                : `มีโอกาสดรอปน้ำยามังกร (Legendary)`}
+                            </span>
                           </p>
                         )}
-                        {boss.rewardSacredPotions && (
+                        {(boss.rewardSacredPotions || boss.sacredPotionChance) && (
                           <p className="text-rose-700 inline-flex items-center justify-center gap-1">
-                            <Crown className="h-3 w-3" />
-                            <span>ดรอปน้ำยาศักดิ์สิทธิ์ +{boss.rewardSacredPotions} ขวด</span>
+                            <Crown className="h-3 w-3 shrink-0" />
+                            <span>
+                              {boss.rewardSacredPotions
+                                ? `ดรอปน้ำยาศักดิ์สิทธิ์ +${boss.rewardSacredPotions} ขวด`
+                                : `มีโอกาสดรอปน้ำยาศักดิ์สิทธิ์ (God)`}
+                            </span>
+                          </p>
+                        )}
+                        {(boss.rewardGodEssence || boss.godEssenceChance || boss.rewardChronoCrystals || boss.chronoCrystalChance || boss.rewardCosmicHearts || boss.cosmicHeartChance) && (
+                          <p className="text-fuchsia-700 inline-flex flex-wrap items-center justify-center gap-1">
+                            <Sparkles className="h-3 w-3 shrink-0" />
+                            <span>
+                              ดรอปไอเทมเทพ:{' '}
+                              {[
+                                boss.rewardGodEssence
+                                  ? `แก่นแท้เทพเจ้า +${boss.rewardGodEssence}`
+                                  : boss.godEssenceChance
+                                  ? 'แก่นแท้เทพเจ้า'
+                                  : null,
+                                boss.rewardChronoCrystals
+                                  ? `ผลึกกาลเวลา +${boss.rewardChronoCrystals}`
+                                  : boss.chronoCrystalChance
+                                  ? 'ผลึกกาลเวลา'
+                                  : null,
+                                boss.rewardCosmicHearts
+                                  ? `หัวใจจักรวาล +${boss.rewardCosmicHearts}`
+                                  : boss.cosmicHeartChance
+                                  ? 'หัวใจจักรวาล'
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
                           </p>
                         )}
                         {boss.rareLandItemLabelTh && (
@@ -945,14 +1296,14 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                         >
                           <CalendarClock className="h-3 w-3" />
                           <span>
-                            เหลือสิทธิ์: {remEntries}/{DAILY_DUNGEON_MAX_ENTRIES} ครั้ง
+                            สิทธิ์{activeTierMeta.shortLabelTh}: {remEntries}/{DAILY_DUNGEON_MAX_ENTRIES} ครั้ง
                           </span>
                         </div>
                       )}
 
-                      {clears > 0 && (
-                        <p className="mt-1 text-[11px] font-semibold text-emerald-700 tabular-nums">
-                          ชนะแล้ว {clears} ครั้ง
+                      {(lowClears > 0 || midClears > 0 || highClears > 0) && (
+                        <p className="mt-1.5 text-[10px] font-semibold text-emerald-800 tabular-nums">
+                          ชนะ{activeTierMeta.shortLabelTh} {currentTierClears} ครั้ง (รวม: ล่าง {lowClears} · กลาง {midClears} · สูง {highClears})
                         </p>
                       )}
                     </button>
@@ -1037,7 +1388,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     const meta = RARITY_META[rarity];
                     const passiveId = child.passiveSkill ?? ANIMAL_SPECIES[child.species].defaultPassive;
                     const passive = passiveId ? PASSIVE_SKILLS[passiveId] : null;
-                    const isPiercer = rarity === 'Legendary' || rarity === 'God';
+                    const isPiercer = rarity !== 'Common' && rarity !== 'Rare';
                     const totalChildHp = child.maxHp + gearBonusHp;
                     const totalChildAtk = child.atk + gearBonusAtk;
                     return (
@@ -1101,23 +1452,28 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               <h2 className="font-display text-base font-bold text-[#3B2818]">
                 เตรียมพร้อมเข้าดันเจียน
               </h2>
-              <span
-                className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                  DIFFICULTY_STYLES[selectedBoss.difficulty].badgeClass
-                }`}
-              >
-                {selectedBoss.difficulty}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${activeTierStyle.badgeClass}`}>
+                  {activeTierMeta.shortLabelTh} (×{activeTierMeta.statMult})
+                </span>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                    DIFFICULTY_STYLES[selectedBoss.difficulty].badgeClass
+                  }`}
+                >
+                  {selectedBoss.difficulty}
+                </span>
+              </div>
             </div>
             <p className="mt-1 text-xs text-[#7A5E42]">
-              ผู้ฝึกสัตว์: {character.name} · {selectedBoss.dungeonNameTh}
+              ผู้ฝึกสัตว์: {character.name} · {selectedBoss.dungeonNameTh} · {activeTierMeta.labelTh}
             </p>
 
             <div className="mt-4 flex items-center justify-center rounded-2xl border border-[#EFE3D2] bg-gradient-to-b from-[#2E2540] to-[#1E192B] p-5 text-white">
               <div className="flex items-center gap-4">
                 <CharacterAvatar character={character} size={96} />
                 <span className="font-display text-sm font-bold text-amber-300">VS</span>
-                <BossSprite bossId={selectedBoss.id} size={96} />
+                <BossSprite bossId={selectedBaseBossId} size={96} />
               </div>
             </div>
 
@@ -1125,6 +1481,12 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               <div className="flex justify-between gap-2">
                 <span>บอสประจำชั้น</span>
                 <span className="font-semibold text-[#3B2818] text-right">{selectedBoss.nameTh}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>ความยากที่เลือก</span>
+                <span className="font-bold text-purple-800 text-right">
+                  {activeTierMeta.labelTh} (HP/ATK ×{activeTierMeta.statMult})
+                </span>
               </div>
               <div className="flex justify-between tabular-nums">
                 <span>พลังบอส</span>
@@ -1144,7 +1506,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               </div>
               {remainingEntriesForSelected !== null && (
                 <div className="flex justify-between tabular-nums">
-                  <span>สิทธิ์เข้าสู้วันนี้</span>
+                  <span>สิทธิ์วันนี้ ({activeTierMeta.shortLabelTh})</span>
                   <span
                     className={`font-bold ${
                       remainingEntriesForSelected > 0 ? 'text-emerald-700' : 'text-rose-700'
@@ -1157,13 +1519,23 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               <div className="flex justify-between gap-2 tabular-nums">
                 <span>รางวัลเมื่อชนะ</span>
                 <span className="font-semibold text-amber-700 text-right">
-                  +{selectedBoss.rewardCoins.toLocaleString('th-TH')} บาท
+                  +{(selectedBoss.rewardCoins * (hasGodSSSCoinBoostPrep ? 2 : 1)).toLocaleString('th-TH')} บาท
+                  {hasGodSSSCoinBoostPrep ? ' (โบนัส godSSS ×2!)' : ''}
                   {selectedBoss.dropGearTier ? ` · อาวุธ & เกราะ Lv.${selectedBoss.dropGearTier}` : ''}
                   {selectedBoss.rewardDragonPotions
                     ? ` · +${selectedBoss.rewardDragonPotions} น้ำยามังกร`
                     : ''}
                   {selectedBoss.rewardSacredPotions
                     ? ` · +${selectedBoss.rewardSacredPotions} น้ำยาศักดิ์สิทธิ์`
+                    : ''}
+                  {selectedBoss.rewardGodEssence
+                    ? ` · +${selectedBoss.rewardGodEssence} แก่นแท้เทพเจ้า`
+                    : ''}
+                  {selectedBoss.rewardChronoCrystals
+                    ? ` · +${selectedBoss.rewardChronoCrystals} ผลึกกาลเวลา`
+                    : ''}
+                  {selectedBoss.rewardCosmicHearts
+                    ? ` · +${selectedBoss.rewardCosmicHearts} หัวใจจักรวาล`
                     : ''}
                 </span>
               </div>
@@ -1182,7 +1554,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 <p>• ทุกๆ <strong>3 เทิร์น</strong> บอสจะปล่อยท่าไม้ตายรุนแรง</p>
               )}
               {selectedBoss.isEquipmentDungeon && (
-                <p>• หักสิทธิ์ 1 ครั้งทันทีที่เข้าต่อสู้ (ลงได้วันละ 5 ครั้งต่อดันเจียน)</p>
+                <p>• หักสิทธิ์เฉพาะ <strong>{activeTierMeta.labelTh}</strong> 1 ครั้งเมื่อเข้าสู้ (แยกโควต้า 5/5 ต่อระดับ)</p>
               )}
               {selectedBoss.hasArmor && (
                 <p>• ระดับ <strong>Hell / Impossible</strong> ลดดาเมจ Common/Rare ลง <strong>90%</strong></p>
@@ -1203,10 +1575,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               <Swords className="h-4 w-4" />
               <span>
                 {remainingEntriesForSelected === 0
-                  ? 'หมดสิทธิ์ลงดันเจียนนี้วันนี้ (0/5)'
+                  ? `หมดสิทธิ์${activeTierMeta.shortLabelTh}วันนี้ (0/5)`
                   : remainingEntriesForSelected !== null
-                  ? `เข้าต่อสู้! (เหลือสิทธิ์ ${remainingEntriesForSelected}/${DAILY_DUNGEON_MAX_ENTRIES})`
-                  : `เข้าสู่ ${selectedBoss.dungeonNameTh}!`}
+                  ? `เข้าต่อสู้ ${activeTierMeta.shortLabelTh}! (${remainingEntriesForSelected}/${DAILY_DUNGEON_MAX_ENTRIES})`
+                  : `เข้าสู่ ${selectedBoss.dungeonNameTh} [${activeTierMeta.shortLabelTh}]!`}
               </span>
             </button>
           </aside>
@@ -1218,10 +1590,17 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-display text-lg font-bold text-[#3B2818]">
                     {selectedBoss.nameTh}
                   </h2>
+                  <span
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                      TIER_UI_STYLES[selectedBossTier].badgeClass
+                    }`}
+                  >
+                    {DUNGEON_TIERS[selectedBossTier].labelTh}
+                  </span>
                   <span
                     className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
                       DIFFICULTY_STYLES[selectedBoss.difficulty].badgeClass
@@ -1231,7 +1610,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   </span>
                   {remainingEntriesForSelected !== null && (
                     <span className="rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-950 tabular-nums">
-                      เหลือสิทธิ์วันนี้ {remainingEntriesForSelected}/{DAILY_DUNGEON_MAX_ENTRIES}
+                      เหลือสิทธิ์{DUNGEON_TIERS[selectedBossTier].shortLabelTh} {remainingEntriesForSelected}/{DAILY_DUNGEON_MAX_ENTRIES}
                     </span>
                   )}
                 </div>
@@ -1451,7 +1830,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
 
                 <div className="mt-4">
                   <BossSprite
-                    bossId={selectedBoss.id}
+                    bossId={selectedBaseBossId}
                     size={150}
                     className={bossHp > 0 ? 'animate-bob-soft' : 'opacity-40'}
                   />
@@ -1467,11 +1846,14 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 <Trophy className="h-6 w-6" />
               </div>
               <h3 className="mt-3 font-display text-lg font-bold text-emerald-950">
-                ชัยชนะ! ปราบ {selectedBoss.nameTh} ({selectedBoss.difficulty}) สำเร็จ
+                ชัยชนะ! ปราบ {selectedBoss.nameTh} ({DUNGEON_TIERS[selectedBossTier].labelTh}) สำเร็จ
               </h3>
               <p className="mt-1 text-sm text-emerald-900 tabular-nums">
-                ได้รับ +{selectedBoss.rewardCoins.toLocaleString('th-TH')} บาท · +
-                {selectedBoss.rewardPotions} น้ำยาผสมพันธุ์
+                ได้รับ +{(selectedBoss.rewardCoins * (lastDrops.coinMultiplier || 1)).toLocaleString('th-TH')} บาท
+                {lastDrops.coinMultiplier > 1 && (
+                  <span className="font-bold text-fuchsia-700"> (โบนัส godSSS +100% ×2!)</span>
+                )}{' '}
+                · +{selectedBoss.rewardPotions} น้ำยาผสมพันธุ์
                 {lastDrops.dragonPotions > 0 && (
                   <span className="font-bold text-amber-800">
                     {' '}
@@ -1482,6 +1864,24 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   <span className="font-bold text-rose-700">
                     {' '}
                     · +{lastDrops.sacredPotions} น้ำยาศักดิ์สิทธิ์!
+                  </span>
+                )}
+                {lastDrops.godEssence > 0 && (
+                  <span className="font-bold text-amber-700">
+                    {' '}
+                    · +{lastDrops.godEssence} แก่นแท้เทพเจ้า!
+                  </span>
+                )}
+                {lastDrops.chronoCrystals > 0 && (
+                  <span className="font-bold text-purple-800">
+                    {' '}
+                    · +{lastDrops.chronoCrystals} ผลึกแห่งกาลเวลา!
+                  </span>
+                )}
+                {lastDrops.cosmicHearts > 0 && (
+                  <span className="font-bold text-pink-700">
+                    {' '}
+                    · +{lastDrops.cosmicHearts} หัวใจจักรวาล!
                   </span>
                 )}
               </p>

@@ -11,15 +11,27 @@ import {
   Shield,
   Sparkles,
   Swords,
+  Zap,
 } from 'lucide-react';
 import {
   ANIMAL_SPECIES,
+  ASCENSION_MATERIALS,
+  ASCENSION_MIN_LEVEL,
+  ASCENSION_PITY_MAX,
   AnimalSpeciesId,
+  AscensionMaterialId,
+  AscensionPityState,
   BREEDING_POTION_PRICE,
   BreederAnimal,
+  CHRONO_CRYSTAL_PRICE,
+  COSMIC_HEART_PRICE,
   DRAGON_POTION_PRICE,
   GOD_BREED_CHANCE,
   GOD_BREED_MIN_LEVEL,
+  GOD_ESSENCE_PRICE,
+  GOD_SS_BREED_CHANCE,
+  GOD_SSS_BREED_CHANCE,
+  GOD_S_BREED_CHANCE,
   LEGENDARY_BREED_CHANCE,
   LEGENDARY_BREED_MIN_LEVEL,
   OffspringAnimal,
@@ -30,6 +42,7 @@ import {
   normalizeRarity,
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
+import { AscensionMaterialIcon } from './WorldArtwork';
 
 export interface BreedOutcome {
   success: boolean;
@@ -37,13 +50,17 @@ export interface BreedOutcome {
   message: string;
 }
 
-type BreedingTierTab = 'NORMAL' | 'LEGENDARY' | 'GOD';
+type BreedingTierTab = 'NORMAL' | 'LEGENDARY' | 'GOD' | 'GOD_S' | 'GOD_SS' | 'GOD_SSS';
 
 interface RanchBreedingViewProps {
   coins: number;
   potions: number;
   dragonPotions: number;
   sacredPotions: number;
+  godEssence: number;
+  chronoCrystals: number;
+  cosmicHearts: number;
+  ascensionPity: AscensionPityState;
   fatherBreeder: BreederAnimal | null;
   motherBreeder: BreederAnimal | null;
   offspring: OffspringAnimal[];
@@ -62,9 +79,13 @@ interface RanchBreedingViewProps {
   onBreedWithPotion: () => void;
   onBreedLegendary: (parent1Id: string, parent2Id: string) => void;
   onBreedGod: (parent1Id: string, parent2Id: string) => void;
+  onBreedGodS: (parent1Id: string, parent2Id: string) => void;
+  onBreedGodSS: (parent1Id: string, parent2Id: string) => void;
+  onBreedGodSSS: (parent1Id: string, parent2Id: string) => void;
   onBuyPotionQuick: () => void;
   onBuyDragonPotionQuick: () => void;
   onBuySacredPotionQuick: () => void;
+  onBuyAscensionMaterialQuick: (matId: AscensionMaterialId) => void;
   onTogglePartyMember: (offspringId: string) => void;
   onOpenPetManager: (petId?: string) => void;
   onGoToDungeon: () => void;
@@ -75,6 +96,10 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
   potions,
   dragonPotions,
   sacredPotions,
+  godEssence,
+  chronoCrystals,
+  cosmicHearts,
+  ascensionPity,
   fatherBreeder,
   motherBreeder,
   offspring,
@@ -88,9 +113,13 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
   onBreedWithPotion,
   onBreedLegendary,
   onBreedGod,
+  onBreedGodS,
+  onBreedGodSS,
+  onBreedGodSSS,
   onBuyPotionQuick,
   onBuyDragonPotionQuick,
   onBuySacredPotionQuick,
+  onBuyAscensionMaterialQuick,
   onTogglePartyMember,
   onOpenPetManager,
   onGoToDungeon,
@@ -105,6 +134,12 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
   const [legendaryParent2Id, setLegendaryParent2Id] = useState<string>('');
   const [godParent1Id, setGodParent1Id] = useState<string>('');
   const [godParent2Id, setGodParent2Id] = useState<string>('');
+  const [godSParent1Id, setGodSParent1Id] = useState<string>('');
+  const [godSParent2Id, setGodSParent2Id] = useState<string>('');
+  const [godSSParent1Id, setGodSSParent1Id] = useState<string>('');
+  const [godSSParent2Id, setGodSSParent2Id] = useState<string>('');
+  const [godSSSParent1Id, setGodSSSParent1Id] = useState<string>('');
+  const [godSSSParent2Id, setGodSSSParent2Id] = useState<string>('');
 
   const rareEligiblePets = useMemo(
     () =>
@@ -122,6 +157,36 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
         (pet) =>
           normalizeRarity(pet.rarity) === 'Legendary' &&
           (pet.level ?? 1) >= GOD_BREED_MIN_LEVEL
+      ),
+    [offspring]
+  );
+
+  const godEligiblePets = useMemo(
+    () =>
+      offspring.filter(
+        (pet) =>
+          normalizeRarity(pet.rarity) === 'God' &&
+          (pet.level ?? 1) >= ASCENSION_MIN_LEVEL
+      ),
+    [offspring]
+  );
+
+  const godSEligiblePets = useMemo(
+    () =>
+      offspring.filter(
+        (pet) =>
+          normalizeRarity(pet.rarity) === 'godS' &&
+          (pet.level ?? 1) >= ASCENSION_MIN_LEVEL
+      ),
+    [offspring]
+  );
+
+  const godSSEligiblePets = useMemo(
+    () =>
+      offspring.filter(
+        (pet) =>
+          normalizeRarity(pet.rarity) === 'godSS' &&
+          (pet.level ?? 1) >= ASCENSION_MIN_LEVEL
       ),
     [offspring]
   );
@@ -159,6 +224,48 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
     }
     return legendaryEligiblePets.find((p) => p.id !== resolvedGodP1)?.id ?? '';
   }, [legendaryEligiblePets, godParent2Id, resolvedGodP1]);
+
+  const resolvedGodSP1 = useMemo(() => {
+    if (godEligiblePets.some((p) => p.id === godSParent1Id)) return godSParent1Id;
+    return godEligiblePets[0]?.id ?? '';
+  }, [godEligiblePets, godSParent1Id]);
+
+  const resolvedGodSP2 = useMemo(() => {
+    if (godEligiblePets.some((p) => p.id === godSParent2Id) && godSParent2Id !== resolvedGodSP1) {
+      return godSParent2Id;
+    }
+    return godEligiblePets.find((p) => p.id !== resolvedGodSP1)?.id ?? '';
+  }, [godEligiblePets, godSParent2Id, resolvedGodSP1]);
+
+  const resolvedGodSSP1 = useMemo(() => {
+    if (godSEligiblePets.some((p) => p.id === godSSParent1Id)) return godSSParent1Id;
+    return godSEligiblePets[0]?.id ?? '';
+  }, [godSEligiblePets, godSSParent1Id]);
+
+  const resolvedGodSSP2 = useMemo(() => {
+    if (
+      godSEligiblePets.some((p) => p.id === godSSParent2Id) &&
+      godSSParent2Id !== resolvedGodSSP1
+    ) {
+      return godSSParent2Id;
+    }
+    return godSEligiblePets.find((p) => p.id !== resolvedGodSSP1)?.id ?? '';
+  }, [godSEligiblePets, godSSParent2Id, resolvedGodSSP1]);
+
+  const resolvedGodSSSP1 = useMemo(() => {
+    if (godSSEligiblePets.some((p) => p.id === godSSSParent1Id)) return godSSSParent1Id;
+    return godSSEligiblePets[0]?.id ?? '';
+  }, [godSSEligiblePets, godSSSParent1Id]);
+
+  const resolvedGodSSSP2 = useMemo(() => {
+    if (
+      godSSEligiblePets.some((p) => p.id === godSSSParent2Id) &&
+      godSSSParent2Id !== resolvedGodSSSP1
+    ) {
+      return godSSSParent2Id;
+    }
+    return godSSEligiblePets.find((p) => p.id !== resolvedGodSSSP1)?.id ?? '';
+  }, [godSSEligiblePets, godSSSParent2Id, resolvedGodSSSP1]);
 
   const handleChooseMaleSpecies = (sp: AnimalSpeciesId) => {
     setStarterMale(sp);
@@ -328,6 +435,24 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
   const godP2Obj = legendaryEligiblePets.find((p) => p.id === resolvedGodP2) ?? null;
   const canBreedGod = Boolean(
     godP1Obj && godP2Obj && godP1Obj.id !== godP2Obj.id && sacredPotions > 0
+  );
+
+  const godSP1Obj = godEligiblePets.find((p) => p.id === resolvedGodSP1) ?? null;
+  const godSP2Obj = godEligiblePets.find((p) => p.id === resolvedGodSP2) ?? null;
+  const canBreedGodS = Boolean(
+    godSP1Obj && godSP2Obj && godSP1Obj.id !== godSP2Obj.id && godEssence > 0
+  );
+
+  const godSSP1Obj = godSEligiblePets.find((p) => p.id === resolvedGodSSP1) ?? null;
+  const godSSP2Obj = godSEligiblePets.find((p) => p.id === resolvedGodSSP2) ?? null;
+  const canBreedGodSS = Boolean(
+    godSSP1Obj && godSSP2Obj && godSSP1Obj.id !== godSSP2Obj.id && chronoCrystals > 0
+  );
+
+  const godSSSP1Obj = godSSEligiblePets.find((p) => p.id === resolvedGodSSSP1) ?? null;
+  const godSSSP2Obj = godSSEligiblePets.find((p) => p.id === resolvedGodSSSP2) ?? null;
+  const canBreedGodSSS = Boolean(
+    godSSSP1Obj && godSSSP2Obj && godSSSP1Obj.id !== godSSSP2Obj.id && cosmicHearts > 0
   );
 
   const outcomeRarity = lastOutcome?.offspring
@@ -601,8 +726,8 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
             </div>
           </div>
 
-          {/* 3-Tier Mode Selector */}
-          <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-2xl bg-[#F3E7D4] p-1">
+          {/* 6-Tier Mode Selector (Normal, Legendary, God + Cosmic godS, godSS, godSSS) */}
+          <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-2xl bg-[#F3E7D4] p-1.5">
             <button
               type="button"
               onClick={() => setBreedTab('NORMAL')}
@@ -638,6 +763,43 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
             >
               <Crown className="h-3.5 w-3.5" />
               <span>เทพเจ้า 10%</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBreedTab('GOD_S')}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 px-2 text-xs font-bold transition-all cursor-pointer ${
+                breedTab === 'GOD_S'
+                  ? 'bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 text-amber-950 shadow-sm ring-1 ring-amber-600/40'
+                  : 'text-amber-900 bg-amber-100/70 hover:bg-amber-200/80'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5" />
+              <span>godS 15%</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBreedTab('GOD_SS')}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 px-2 text-xs font-bold transition-all cursor-pointer ${
+                breedTab === 'GOD_SS'
+                  ? 'bg-gradient-to-r from-violet-700 via-purple-600 to-indigo-700 text-white shadow-sm'
+                  : 'text-purple-900 bg-purple-100/80 hover:bg-purple-200/80'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>godSS 10%</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBreedTab('GOD_SSS')}
+              className={`flex items-center justify-center gap-1 rounded-xl py-2 px-2 text-xs font-bold transition-all cursor-pointer ${
+                breedTab === 'GOD_SSS'
+                  ? 'bg-gradient-to-r from-rose-500 via-amber-400 to-violet-600 text-white shadow-sm'
+                  : 'text-fuchsia-900 bg-fuchsia-100/80 hover:bg-fuchsia-200/80'
+              }`}
+            >
+              <Crown className="h-3.5 w-3.5" />
+              <span>godSSS 5%</span>
             </button>
           </div>
 
@@ -916,6 +1078,405 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
                     {coins >= SACRED_POTION_PRICE
                       ? `ซื้อน้ำยาศักดิ์สิทธิ์ 1 ขวด (${SACRED_POTION_PRICE.toLocaleString('th-TH')} บาท)`
                       : `เหรียญไม่พอซื้อน้ำยาศักดิ์สิทธิ์ (${SACRED_POTION_PRICE.toLocaleString('th-TH')} บาท)`}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* godS Cosmic Ascension Panel */}
+          {breedTab === 'GOD_S' && (
+            <>
+              <div className="mt-4 rounded-2xl border-2 border-amber-400 bg-gradient-to-br from-yellow-50 via-amber-50 to-orange-50 p-4 space-y-3">
+                <div className="flex items-center justify-between text-xs font-bold text-amber-950">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Zap className="h-4 w-4 text-amber-600" />
+                    จุติเทพสายฟ้าทองคำ (godS)
+                  </span>
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <AscensionMaterialIcon id="godEssence" size={18} />
+                    แก่นแท้เทพเจ้า: {godEssence} ชิ้น
+                  </span>
+                </div>
+
+                {/* Pity Tracker Bar */}
+                <div className="rounded-xl border border-amber-300 bg-white/90 px-3 py-2 text-[11px] tabular-nums">
+                  <div className="flex items-center justify-between font-bold text-amber-950">
+                    <span>ระบบการันตี (Pity Counter):</span>
+                    <span className={ascensionPity.godS >= ASCENSION_PITY_MAX ? 'text-emerald-700' : 'text-amber-800'}>
+                      {ascensionPity.godS >= ASCENSION_PITY_MAX
+                        ? '⚡ ครั้งนี้การันตีสำเร็จ 100%!'
+                        : `พลาดสะสม ${ascensionPity.godS}/${ASCENSION_PITY_MAX} (ครั้งที่ 16 การันตี 100%)`}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-amber-100">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 transition-[width] duration-300"
+                      style={{ width: `${Math.min(100, Math.round((ascensionPity.godS / ASCENSION_PITY_MAX) * 100))}%` }}
+                    />
+                  </div>
+                </div>
+
+                {godEligiblePets.length < 2 ? (
+                  <div className="rounded-xl border border-amber-200 bg-white/90 p-3 text-xs text-[#5C4028]">
+                    <p className="font-semibold text-amber-900 tabular-nums">
+                      ต้องใช้สัตว์ระดับ God เลเวล {ASCENSION_MIN_LEVEL}+ จำนวน 2 ตัว (มีแล้ว {godEligiblePets.length}/2 ตัว)
+                    </p>
+                    <p className="mt-1 text-[#7A5E42]">
+                      ผสมให้ได้สัตว์ God 2 ตัว แล้วอัปเกรดเป็น Lv.10 ขึ้นไปก่อนนะ
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPetManager()}
+                      className="mt-2.5 w-full min-h-[38px] rounded-lg border border-amber-300 bg-amber-100/80 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-200/80 cursor-pointer"
+                    >
+                      เปิดหน้าอัปเกรดสัตว์ God
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-amber-950 mb-1">
+                        สัตว์ God Lv.10+ ตัวที่ 1
+                      </label>
+                      <select
+                        value={resolvedGodSP1}
+                        onChange={(e) => setGodSParent1Id(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#3B2818]"
+                      >
+                        {godEligiblePets.map((pet) => (
+                          <option key={pet.id} value={pet.id} disabled={pet.id === resolvedGodSP2}>
+                            {pet.name} (Lv.{pet.level ?? 1} · ATK {pet.atk.toLocaleString('th-TH')})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-amber-950 mb-1">
+                        สัตว์ God Lv.10+ ตัวที่ 2
+                      </label>
+                      <select
+                        value={resolvedGodSP2}
+                        onChange={(e) => setGodSParent2Id(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#3B2818]"
+                      >
+                        {godEligiblePets.map((pet) => (
+                          <option key={pet.id} value={pet.id} disabled={pet.id === resolvedGodSP1}>
+                            {pet.name} (Lv.{pet.level ?? 1} · ATK {pet.atk.toLocaleString('th-TH')})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs leading-relaxed text-[#5C4028]">
+                <p className="font-semibold text-amber-950">รายละเอียดระดับ godS:</p>
+                <p className="mt-1">• พลัง: <strong>ATK 10,000–25,000 | HP 50,000–120,000</strong></p>
+                <p>• สกิลติดตัว: <strong>ทะลุเกราะบอส 50% + คริติคอล ×3.0</strong> · เพิ่มราคาขายผักฟาร์ม <strong>+50%/ตัว</strong></p>
+                <p>• โอกาสสำเร็จ <strong>{ascensionPity.godS >= ASCENSION_PITY_MAX ? '100% (การันตี!)' : `${GOD_S_BREED_CHANCE}%`}</strong> · หากพลาดเสียเฉพาะ <strong>แก่นแท้เทพเจ้า 1 ชิ้น</strong> พ่อแม่ยังอยู่ครบ!</p>
+              </div>
+
+              <div className="mt-4 space-y-2.5">
+                <button
+                  type="button"
+                  disabled={!canBreedGodS}
+                  onClick={() => onBreedGodS(resolvedGodSP1, resolvedGodSP2)}
+                  className={`inline-flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-all ${
+                    canBreedGodS
+                      ? 'bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-amber-950 hover:brightness-105 cursor-pointer shadow-sm'
+                      : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                  }`}
+                >
+                  <Zap className="h-4 w-4" />
+                  <span>
+                    {ascensionPity.godS >= ASCENSION_PITY_MAX
+                      ? 'หลอมจุติ godS (การันตี 100%! · ใช้แก่นแท้ 1)'
+                      : `หลอมจุติ godS (${GOD_S_BREED_CHANCE}% · ใช้แก่นแท้เทพเจ้า 1)`}
+                  </span>
+                </button>
+
+                {godEssence === 0 && (
+                  <button
+                    type="button"
+                    disabled={coins < GOD_ESSENCE_PRICE}
+                    onClick={() => onBuyAscensionMaterialQuick('godEssence')}
+                    className={`w-full min-h-[42px] rounded-xl border px-4 py-2 text-xs font-semibold transition-colors tabular-nums ${
+                      coins >= GOD_ESSENCE_PRICE
+                        ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100 cursor-pointer'
+                        : 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                    }`}
+                  >
+                    {coins >= GOD_ESSENCE_PRICE
+                      ? `ซื้อแก่นแท้เทพเจ้า (ร้านค้าลับ · ${GOD_ESSENCE_PRICE.toLocaleString('th-TH')} บาท)`
+                      : `หาได้จากดันเจียนระดับกลาง/สูง หรือซื้อ (${GOD_ESSENCE_PRICE.toLocaleString('th-TH')} บาท)`}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* godSS Cosmic Ascension Panel */}
+          {breedTab === 'GOD_SS' && (
+            <>
+              <div className="mt-4 rounded-2xl border-2 border-purple-400 bg-gradient-to-br from-purple-50 via-violet-50 to-indigo-50 p-4 space-y-3">
+                <div className="flex items-center justify-between text-xs font-bold text-purple-950">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="h-4 w-4 text-purple-600" />
+                    วิวัฒนาการม่วงจักรวาล (godSS)
+                  </span>
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <AscensionMaterialIcon id="chronoCrystal" size={18} />
+                    ผลึกกาลเวลา: {chronoCrystals} ชิ้น
+                  </span>
+                </div>
+
+                {/* Pity Tracker Bar */}
+                <div className="rounded-xl border border-purple-300 bg-white/90 px-3 py-2 text-[11px] tabular-nums">
+                  <div className="flex items-center justify-between font-bold text-purple-950">
+                    <span>ระบบการันตี (Pity Counter):</span>
+                    <span className={ascensionPity.godSS >= ASCENSION_PITY_MAX ? 'text-emerald-700' : 'text-purple-800'}>
+                      {ascensionPity.godSS >= ASCENSION_PITY_MAX
+                        ? '⚡ ครั้งนี้การันตีสำเร็จ 100%!'
+                        : `พลาดสะสม ${ascensionPity.godSS}/${ASCENSION_PITY_MAX} (ครั้งที่ 16 การันตี 100%)`}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-purple-100">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-violet-600 to-purple-500 transition-[width] duration-300"
+                      style={{ width: `${Math.min(100, Math.round((ascensionPity.godSS / ASCENSION_PITY_MAX) * 100))}%` }}
+                    />
+                  </div>
+                </div>
+
+                {godSEligiblePets.length < 2 ? (
+                  <div className="rounded-xl border border-purple-200 bg-white/90 p-3 text-xs text-[#5C4028]">
+                    <p className="font-semibold text-purple-900 tabular-nums">
+                      ต้องใช้สัตว์ระดับ godS เลเวล {ASCENSION_MIN_LEVEL}+ จำนวน 2 ตัว (มีแล้ว {godSEligiblePets.length}/2 ตัว)
+                    </p>
+                    <p className="mt-1 text-[#7A5E42]">
+                      อัปเกรดสัตว์ godS 2 ตัวให้ถึง Lv.10 ขึ้นไปก่อนเพื่อวิวัฒนาการเป็น godSS
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPetManager()}
+                      className="mt-2.5 w-full min-h-[38px] rounded-lg border border-purple-300 bg-purple-100/80 px-3 py-1.5 text-xs font-semibold text-purple-950 hover:bg-purple-200/80 cursor-pointer"
+                    >
+                      เปิดหน้าอัปเกรดสัตว์ godS
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-purple-950 mb-1">
+                        สัตว์ godS Lv.10+ ตัวที่ 1
+                      </label>
+                      <select
+                        value={resolvedGodSSP1}
+                        onChange={(e) => setGodSSParent1Id(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-purple-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#3B2818]"
+                      >
+                        {godSEligiblePets.map((pet) => (
+                          <option key={pet.id} value={pet.id} disabled={pet.id === resolvedGodSSP2}>
+                            {pet.name} (Lv.{pet.level ?? 1} · ATK {pet.atk.toLocaleString('th-TH')})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-purple-950 mb-1">
+                        สัตว์ godS Lv.10+ ตัวที่ 2
+                      </label>
+                      <select
+                        value={resolvedGodSSP2}
+                        onChange={(e) => setGodSSParent2Id(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-purple-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#3B2818]"
+                      >
+                        {godSEligiblePets.map((pet) => (
+                          <option key={pet.id} value={pet.id} disabled={pet.id === resolvedGodSSP1}>
+                            {pet.name} (Lv.{pet.level ?? 1} · ATK {pet.atk.toLocaleString('th-TH')})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 rounded-xl border border-purple-200 bg-purple-50/70 p-3.5 text-xs leading-relaxed text-[#5C4028]">
+                <p className="font-semibold text-purple-950">รายละเอียดระดับ godSS:</p>
+                <p className="mt-1">• พลัง: <strong>ATK 60,000–150,000 | HP 300,000–800,000</strong></p>
+                <p>• สกิลติดตัว: <strong>ตีหมู่ + ลด ATK บอส 20% + ฮีลทีม 10% ทุกเทิร์น</strong> · เพิ่มราคาขายผักฟาร์ม <strong>+200%/ตัว</strong></p>
+                <p>• โอกาสสำเร็จ <strong>{ascensionPity.godSS >= ASCENSION_PITY_MAX ? '100% (การันตี!)' : `${GOD_SS_BREED_CHANCE}%`}</strong> · หากพลาดเสียเฉพาะ <strong>ผลึกแห่งกาลเวลา 1 ชิ้น</strong> พ่อแม่ยังอยู่ครบ!</p>
+              </div>
+
+              <div className="mt-4 space-y-2.5">
+                <button
+                  type="button"
+                  disabled={!canBreedGodSS}
+                  onClick={() => onBreedGodSS(resolvedGodSSP1, resolvedGodSSP2)}
+                  className={`inline-flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-all ${
+                    canBreedGodSS
+                      ? 'bg-gradient-to-r from-violet-700 via-purple-600 to-indigo-700 text-white hover:brightness-110 cursor-pointer shadow-sm'
+                      : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>
+                    {ascensionPity.godSS >= ASCENSION_PITY_MAX
+                      ? 'วิวัฒนาการ godSS (การันตี 100%! · ใช้ผลึก 1)'
+                      : `วิวัฒนาการ godSS (${GOD_SS_BREED_CHANCE}% · ใช้ผลึกกาลเวลา 1)`}
+                  </span>
+                </button>
+
+                {chronoCrystals === 0 && (
+                  <button
+                    type="button"
+                    disabled={coins < CHRONO_CRYSTAL_PRICE}
+                    onClick={() => onBuyAscensionMaterialQuick('chronoCrystal')}
+                    className={`w-full min-h-[42px] rounded-xl border px-4 py-2 text-xs font-semibold transition-colors tabular-nums ${
+                      coins >= CHRONO_CRYSTAL_PRICE
+                        ? 'border-purple-400 bg-purple-50 text-purple-950 hover:bg-purple-100 cursor-pointer'
+                        : 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                    }`}
+                  >
+                    {coins >= CHRONO_CRYSTAL_PRICE
+                      ? `ซื้อผลึกแห่งกาลเวลา (ร้านค้าลับ · ${CHRONO_CRYSTAL_PRICE.toLocaleString('th-TH')} บาท)`
+                      : `หาได้จากดันเจียนระดับกลาง/สูง หรือซื้อ (${CHRONO_CRYSTAL_PRICE.toLocaleString('th-TH')} บาท)`}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* godSSS Supreme Cosmic Ascension Panel */}
+          {breedTab === 'GOD_SSS' && (
+            <>
+              <div className="mt-4 rounded-2xl border-2 border-fuchsia-400 bg-gradient-to-br from-rose-50 via-amber-50 to-cyan-50 p-4 space-y-3">
+                <div className="flex items-center justify-between text-xs font-bold text-fuchsia-950">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Crown className="h-4 w-4 text-fuchsia-600" />
+                    จุติมหาเทพคอสมิกรุ้ง (godSSS)
+                  </span>
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <AscensionMaterialIcon id="cosmicHeart" size={18} />
+                    หัวใจจักรวาล: {cosmicHearts} ชิ้น
+                  </span>
+                </div>
+
+                {/* Pity Tracker Bar */}
+                <div className="rounded-xl border border-fuchsia-300 bg-white/95 px-3 py-2 text-[11px] tabular-nums">
+                  <div className="flex items-center justify-between font-bold text-fuchsia-950">
+                    <span>ระบบการันตี (Pity Counter):</span>
+                    <span className={ascensionPity.godSSS >= ASCENSION_PITY_MAX ? 'text-emerald-700' : 'text-fuchsia-800'}>
+                      {ascensionPity.godSSS >= ASCENSION_PITY_MAX
+                        ? '🌈 ครั้งนี้การันตีสำเร็จ 100%!'
+                        : `พลาดสะสม ${ascensionPity.godSSS}/${ASCENSION_PITY_MAX} (ครั้งที่ 16 การันตี 100%)`}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-fuchsia-100">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-violet-600 transition-[width] duration-300"
+                      style={{ width: `${Math.min(100, Math.round((ascensionPity.godSSS / ASCENSION_PITY_MAX) * 100))}%` }}
+                    />
+                  </div>
+                </div>
+
+                {godSSEligiblePets.length < 2 ? (
+                  <div className="rounded-xl border border-fuchsia-200 bg-white/90 p-3 text-xs text-[#5C4028]">
+                    <p className="font-semibold text-fuchsia-900 tabular-nums">
+                      ต้องใช้สัตว์ระดับ godSS เลเวล {ASCENSION_MIN_LEVEL}+ จำนวน 2 ตัว (มีแล้ว {godSSEligiblePets.length}/2 ตัว)
+                    </p>
+                    <p className="mt-1 text-[#7A5E42]">
+                      อัปเกรดสัตว์ godSS 2 ตัวให้ถึง Lv.10 ขึ้นไปก่อนเพื่อจุติสู่ระดับสูงสุด godSSS!
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPetManager()}
+                      className="mt-2.5 w-full min-h-[38px] rounded-lg border border-fuchsia-300 bg-fuchsia-100/80 px-3 py-1.5 text-xs font-semibold text-fuchsia-950 hover:bg-fuchsia-200/80 cursor-pointer"
+                    >
+                      เปิดหน้าอัปเกรดสัตว์ godSS
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-fuchsia-950 mb-1">
+                        สัตว์ godSS Lv.10+ ตัวที่ 1
+                      </label>
+                      <select
+                        value={resolvedGodSSSP1}
+                        onChange={(e) => setGodSSSParent1Id(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-fuchsia-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#3B2818]"
+                      >
+                        {godSSEligiblePets.map((pet) => (
+                          <option key={pet.id} value={pet.id} disabled={pet.id === resolvedGodSSSP2}>
+                            {pet.name} (Lv.{pet.level ?? 1} · ATK {pet.atk.toLocaleString('th-TH')})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-fuchsia-950 mb-1">
+                        สัตว์ godSS Lv.10+ ตัวที่ 2
+                      </label>
+                      <select
+                        value={resolvedGodSSSP2}
+                        onChange={(e) => setGodSSSParent2Id(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-fuchsia-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#3B2818]"
+                      >
+                        {godSSEligiblePets.map((pet) => (
+                          <option key={pet.id} value={pet.id} disabled={pet.id === resolvedGodSSSP1}>
+                            {pet.name} (Lv.{pet.level ?? 1} · ATK {pet.atk.toLocaleString('th-TH')})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 rounded-xl border border-fuchsia-200 bg-fuchsia-50/70 p-3.5 text-xs leading-relaxed text-[#5C4028]">
+                <p className="font-semibold text-fuchsia-950">รายละเอียดระดับสูงสุด godSSS:</p>
+                <p className="mt-1">• พลัง: <strong>ATK 500,000–1,200,000 | HP 3,000,000–8,000,000</strong></p>
+                <p>• สกิลติดตัว: <strong>ตีเบิ้ล 2 ครั้งรวด + ทะลุเกราะ 100% + เงินดันเจียน +100% (×2)</strong> · เพิ่มราคาขายผักฟาร์ม <strong>+500%/ตัว</strong></p>
+                <p>• โอกาสสำเร็จ <strong>{ascensionPity.godSSS >= ASCENSION_PITY_MAX ? '100% (การันตี!)' : `${GOD_SSS_BREED_CHANCE}%`}</strong> · หากพลาดเสียเฉพาะ <strong>{ASCENSION_MATERIALS.cosmicHeart.nameTh} 1 ชิ้น</strong> พ่อแม่ยังอยู่ครบ!</p>
+              </div>
+
+              <div className="mt-4 space-y-2.5">
+                <button
+                  type="button"
+                  disabled={!canBreedGodSSS}
+                  onClick={() => onBreedGodSSS(resolvedGodSSSP1, resolvedGodSSSP2)}
+                  className={`inline-flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-all ${
+                    canBreedGodSSS
+                      ? 'bg-gradient-to-r from-rose-500 via-amber-400 to-violet-600 text-white hover:brightness-110 cursor-pointer shadow-md'
+                      : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                  }`}
+                >
+                  <Crown className="h-4 w-4" />
+                  <span>
+                    {ascensionPity.godSSS >= ASCENSION_PITY_MAX
+                      ? 'จุติสูงสุด godSSS (การันตี 100%! · ใช้หัวใจ 1)'
+                      : `จุติสูงสุด godSSS (${GOD_SSS_BREED_CHANCE}% · ใช้หัวใจจักรวาล 1)`}
+                  </span>
+                </button>
+
+                {cosmicHearts === 0 && (
+                  <button
+                    type="button"
+                    disabled={coins < COSMIC_HEART_PRICE}
+                    onClick={() => onBuyAscensionMaterialQuick('cosmicHeart')}
+                    className={`w-full min-h-[42px] rounded-xl border px-4 py-2 text-xs font-semibold transition-colors tabular-nums ${
+                      coins >= COSMIC_HEART_PRICE
+                        ? 'border-fuchsia-400 bg-fuchsia-50 text-fuchsia-950 hover:bg-fuchsia-100 cursor-pointer'
+                        : 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                    }`}
+                  >
+                    {coins >= COSMIC_HEART_PRICE
+                      ? `ซื้อหัวใจจักรวาล (ร้านค้าลับ · ${COSMIC_HEART_PRICE.toLocaleString('th-TH')} บาท)`
+                      : `หาได้จากดันเจียนระดับกลาง/สูง หรือซื้อ (${COSMIC_HEART_PRICE.toLocaleString('th-TH')} บาท)`}
                   </button>
                 )}
               </div>

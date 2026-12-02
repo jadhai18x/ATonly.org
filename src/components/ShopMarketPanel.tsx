@@ -1,9 +1,12 @@
 import React from 'react';
-import { Coins, Crown, Flame, FlaskConical, Hammer, ShoppingBag, Store } from 'lucide-react';
+import { Coins, Crown, Flame, FlaskConical, Hammer, ShoppingBag, Sparkles, Store } from 'lucide-react';
 import {
   ANIMAL_PRODUCTS,
   ANIMAL_PRODUCT_ORDER,
+  ASCENSION_MATERIALS,
+  ASCENSION_MATERIAL_ORDER,
   AnimalProductId,
+  AscensionMaterialId,
   BREEDING_POTION_PACK3_PRICE,
   BREEDING_POTION_PRICE,
   CROPS,
@@ -15,9 +18,10 @@ import {
   MATERIAL_ORDER,
   MaterialId,
   SACRED_POTION_PRICE,
+  getCropSellPriceWithBonus,
 } from '../types/game';
 import { CropIcon } from './CropArtwork';
-import { AnimalProductIcon, FruitIcon, MaterialIcon } from './WorldArtwork';
+import { AnimalProductIcon, AscensionMaterialIcon, FruitIcon, MaterialIcon } from './WorldArtwork';
 
 export type ShopTab = 'BUY' | 'NPC' | 'SELL';
 
@@ -27,6 +31,10 @@ interface ShopMarketPanelProps {
   potions: number;
   dragonPotions: number;
   sacredPotions: number;
+  godEssence: number;
+  chronoCrystals: number;
+  cosmicHearts: number;
+  cropPriceMultiplier: number;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   fruitCount: number;
@@ -38,6 +46,7 @@ interface ShopMarketPanelProps {
   onBuyPotion: (qty: number, totalCost: number) => void;
   onBuyDragonPotion: (qty: number) => void;
   onBuySacredPotion: (qty: number) => void;
+  onBuyAscensionMaterial: (matId: AscensionMaterialId, qty: number) => void;
   onBuyMaterial: (matId: MaterialId, qty: number) => void;
   onSellCrop: (cropId: CropId, qty: number) => void;
   onSellFruit: (qty: number) => void;
@@ -52,6 +61,10 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
   potions,
   dragonPotions,
   sacredPotions,
+  godEssence,
+  chronoCrystals,
+  cosmicHearts,
+  cropPriceMultiplier,
   seeds,
   harvested,
   fruitCount,
@@ -63,6 +76,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
   onBuyPotion,
   onBuyDragonPotion,
   onBuySacredPotion,
+  onBuyAscensionMaterial,
   onBuyMaterial,
   onSellCrop,
   onSellFruit,
@@ -70,6 +84,12 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
   onSellAll,
   onClaimRescueSeed,
 }) => {
+  const ascensionOwnedMap: Record<AscensionMaterialId, number> = {
+    godEssence,
+    chronoCrystal: chronoCrystals,
+    cosmicHeart: cosmicHearts,
+  };
+
   const totalAnimalProductCount = ANIMAL_PRODUCT_ORDER.reduce(
     (sum, id) => sum + animalProducts[id],
     0
@@ -84,7 +104,12 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
     fruitCount +
     totalAnimalProductCount;
   const totalHarvestValue =
-    CROP_ORDER.reduce((sum, id) => sum + harvested[id] * CROPS[id].sellPrice, 0) +
+    CROP_ORDER.reduce(
+      (sum, id) =>
+        sum +
+        harvested[id] * getCropSellPriceWithBonus(CROPS[id].sellPrice, cropPriceMultiplier),
+      0
+    ) +
     fruitCount * FRUIT_SELL_PRICE +
     totalAnimalProductValue;
 
@@ -176,7 +201,11 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
             {CROP_ORDER.map((cropId) => {
               const crop = CROPS[cropId];
               const owned = seeds[cropId];
-              const profit = crop.sellPrice - crop.seedPrice;
+              const unitSellPrice = getCropSellPriceWithBonus(
+                crop.sellPrice,
+                cropPriceMultiplier
+              );
+              const profit = unitSellPrice - crop.seedPrice;
               const canBuy1 = coins >= crop.seedPrice;
               const canBuy5 = coins >= crop.seedPrice * 5;
 
@@ -206,7 +235,14 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[#7A5E42] tabular-nums">
                         <span>โต {crop.growthSeconds} วิ</span>
                         <span aria-hidden="true">·</span>
-                        <span>ขาย {crop.sellPrice} บาท</span>
+                        <span>
+                          ขาย {unitSellPrice} บาท
+                          {cropPriceMultiplier > 1 && (
+                            <span className="ml-1 text-[10px] font-bold text-purple-700">
+                              (×{cropPriceMultiplier})
+                            </span>
+                          )}
+                        </span>
                         <span aria-hidden="true">·</span>
                         <span className="font-semibold text-emerald-700">กำไร +{profit}</span>
                       </div>
@@ -370,6 +406,78 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Secret Shop: Cosmic Ascension Materials */}
+            <div className="py-4 space-y-3">
+              <div className="rounded-2xl border border-purple-300 bg-gradient-to-r from-amber-50 via-purple-50 to-rose-50 px-3.5 py-2.5">
+                <p className="font-display text-xs font-bold text-purple-950 flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-fuchsia-600 shrink-0" />
+                  <span>ร้านค้าลับ (Secret Shop) — วัตถุดิบวิวัฒนาการระดับเทพ</span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#5C4028]">
+                  ใช้หลอมรวมสัตว์เทพ Lv.10+ เพื่อก้าวข้ามขีดจำกัดสู่ระดับ <strong className="text-amber-700">godS</strong> · <strong className="text-purple-700">godSS</strong> · <strong className="text-fuchsia-700">godSSS</strong> (การันตีเมื่อครบ 15 ครั้ง!)
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                {ASCENSION_MATERIAL_ORDER.map((matId) => {
+                  const def = ASCENSION_MATERIALS[matId];
+                  const owned = ascensionOwnedMap[matId] ?? 0;
+                  const canAfford = coins >= def.price;
+
+                  const iconBg =
+                    matId === 'godEssence'
+                      ? 'border-yellow-300 bg-amber-50'
+                      : matId === 'chronoCrystal'
+                      ? 'border-purple-300 bg-purple-50'
+                      : 'border-fuchsia-300 bg-gradient-to-br from-rose-50 via-amber-50 to-cyan-50';
+
+                  const btnClass = !canAfford
+                    ? 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                    : matId === 'godEssence'
+                    ? 'bg-gradient-to-r from-amber-500 to-yellow-400 text-amber-950 hover:from-amber-400 hover:to-yellow-300 cursor-pointer shadow-xs'
+                    : matId === 'chronoCrystal'
+                    ? 'bg-gradient-to-r from-purple-700 to-violet-600 text-white hover:from-purple-600 hover:to-violet-500 cursor-pointer shadow-xs'
+                    : 'bg-gradient-to-r from-rose-600 via-amber-500 to-purple-600 text-white hover:opacity-95 cursor-pointer shadow-xs';
+
+                  return (
+                    <div
+                      key={matId}
+                      className="rounded-2xl border border-[#E6D6C0] bg-[#FAF4EA]/70 p-3"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div
+                          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${iconBg}`}
+                        >
+                          <AscensionMaterialIcon id={matId} size={30} />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <h3 className="font-display text-sm font-bold text-[#3B2818]">
+                              {def.nameTh}
+                            </h3>
+                            <span className="tabular-nums text-xs font-bold text-purple-900 whitespace-nowrap">
+                              มี {owned} ชิ้น
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[#5C4028]">{def.descriptionTh}</p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!canAfford}
+                        onClick={() => onBuyAscensionMaterial(matId, 1)}
+                        className={`mt-2.5 w-full min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-bold transition-all tabular-nums ${btnClass}`}
+                      >
+                        ซื้อ {def.nameTh} ×1 · {def.price.toLocaleString('th-TH')} บาท
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 
@@ -461,12 +569,27 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
               </div>
             ) : (
               <>
+                {cropPriceMultiplier > 1 && (
+                  <div className="mb-2 rounded-xl border border-purple-300 bg-gradient-to-r from-amber-50 via-purple-50 to-rose-50 px-3 py-2 text-xs font-semibold text-purple-950 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
+                      <span>พรสัตว์เทพในฟาร์ม: ราคาขายผัก</span>
+                    </span>
+                    <span className="rounded-lg bg-purple-700 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">
+                      ×{cropPriceMultiplier}
+                    </span>
+                  </div>
+                )}
                 <div className="divide-y divide-[#EFE3D2]">
                   {CROP_ORDER.map((cropId) => {
                     const count = harvested[cropId];
                     if (count <= 0) return null;
                     const crop = CROPS[cropId];
-                    const subtotal = count * crop.sellPrice;
+                    const unitSellPrice = getCropSellPriceWithBonus(
+                      crop.sellPrice,
+                      cropPriceMultiplier
+                    );
+                    const subtotal = count * unitSellPrice;
 
                     return (
                       <div
@@ -488,7 +611,8 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                               {crop.nameTh} × {count}
                             </p>
                             <p className="text-xs text-[#7A5E42] tabular-nums">
-                              ชิ้นละ {crop.sellPrice} บาท · รวม {subtotal} บาท
+                              ชิ้นละ {unitSellPrice.toLocaleString('th-TH')} บาท · รวม{' '}
+                              {subtotal.toLocaleString('th-TH')} บาท
                             </p>
                           </div>
                         </div>
@@ -507,7 +631,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                               onClick={() => onSellCrop(cropId, count)}
                               className="min-h-[38px] rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap tabular-nums"
                             >
-                              ขาย ({subtotal})
+                              ขาย ({subtotal.toLocaleString('th-TH')})
                             </button>
                           )}
                         </div>
@@ -606,7 +730,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                   <div className="mb-3 flex items-center justify-between text-xs text-[#6F553C]">
                     <span>มูลค่ารวมทั้งหมด</span>
                     <span className="font-display text-base font-bold text-amber-700 tabular-nums">
-                      +{totalHarvestValue} บาท
+                      +{totalHarvestValue.toLocaleString('th-TH')} บาท
                     </span>
                   </div>
                   <button

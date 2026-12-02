@@ -42,10 +42,14 @@ import {
   ANIMAL_PRODUCTS,
   ANIMAL_PRODUCT_ORDER,
   ANIMAL_SPECIES,
+  ASCENSION_MATERIALS,
+  ASCENSION_MIN_LEVEL,
+  ASCENSION_PITY_MAX,
   ActiveTool,
   AnimalProductId,
   AnimalRarity,
   AnimalSpeciesId,
+  AscensionMaterialId,
   BREEDING_POTION_PRICE,
   BUILDINGS,
   BossDef,
@@ -62,6 +66,12 @@ import {
   GOD_BREED_CHANCE,
   GOD_BREED_MIN_LEVEL,
   GOD_SPECIES_ORDER,
+  GOD_SS_BREED_CHANCE,
+  GOD_SS_SPECIES_ORDER,
+  GOD_SSS_BREED_CHANCE,
+  GOD_SSS_SPECIES_ORDER,
+  GOD_S_BREED_CHANCE,
+  GOD_S_SPECIES_ORDER,
   GameState,
   GearSlot,
   HOUSE_MAX_PENS,
@@ -92,7 +102,11 @@ import {
   RARITY_META,
   SACRED_POTION_PRICE,
   checkPetUpgradeRequirements,
+  getCropSellPriceWithBonus,
+  getDungeonClearKey,
   getExpansionCost,
+  getFarmCropSellMultiplier,
+  getPetUpgradeStatGains,
   getWorldLayout,
   isFixedWorldLandmark,
   isTileUnlocked,
@@ -179,6 +193,14 @@ function loadSavedState(): GameState {
       potions: Number(parsed.potions ?? 2) || 0,
       dragonPotions: Number(parsed.dragonPotions ?? 0) || 0,
       sacredPotions: Number(parsed.sacredPotions ?? 0) || 0,
+      godEssence: Math.max(0, Number(parsed.godEssence ?? 0) || 0),
+      chronoCrystals: Math.max(0, Number(parsed.chronoCrystals ?? 0) || 0),
+      cosmicHearts: Math.max(0, Number(parsed.cosmicHearts ?? 0) || 0),
+      ascensionPity: {
+        godS: Math.max(0, Number(parsed.ascensionPity?.godS ?? 0) || 0),
+        godSS: Math.max(0, Number(parsed.ascensionPity?.godSS ?? 0) || 0),
+        godSSS: Math.max(0, Number(parsed.ascensionPity?.godSSS ?? 0) || 0),
+      },
       seeds: {
         carrot: Number(parsed.seeds.carrot ?? 0) || 0,
         corn: Number(parsed.seeds.corn ?? 0) || 0,
@@ -1450,6 +1472,37 @@ export default function App() {
     setStatusMessage(`ซื้อน้ำยาศักดิ์สิทธิ์ ×${qty} ขวดแล้ว · ใช้ผสมสัตว์ระดับ God (Legendary Lv.10+)`);
   };
 
+  const handleBuyAscensionMaterial = (matId: AscensionMaterialId, qty: number) => {
+    const def = ASCENSION_MATERIALS[matId];
+    const totalCost = def.price * qty;
+    if (game.coins < totalCost) {
+      farmSound.playSoftWarn();
+      setStatusMessage(
+        `เหรียญไม่พอซื้อ${def.nameTh} (ต้องการ ${totalCost.toLocaleString('th-TH')} บาท)`
+      );
+      return;
+    }
+
+    farmSound.playBuy();
+    setGame((prev) => ({
+      ...prev,
+      coins: prev.coins - totalCost,
+      godEssence:
+        matId === 'godEssence' ? (prev.godEssence ?? 0) + qty : prev.godEssence ?? 0,
+      chronoCrystals:
+        matId === 'chronoCrystal'
+          ? (prev.chronoCrystals ?? 0) + qty
+          : prev.chronoCrystals ?? 0,
+      cosmicHearts:
+        matId === 'cosmicHeart'
+          ? (prev.cosmicHearts ?? 0) + qty
+          : prev.cosmicHearts ?? 0,
+    }));
+    setStatusMessage(
+      `ซื้อ ${def.nameTh} ×${qty} จากร้านค้าลับเรียบร้อย! (${def.descriptionTh})`
+    );
+  };
+
   const handleBuyMaterial = (matId: MaterialId, qty: number) => {
     const mat = MATERIALS[matId];
     const totalCost = mat.price * qty;
@@ -1478,7 +1531,9 @@ export default function App() {
     if (sellQty <= 0) return;
 
     const crop = CROPS[cropId];
-    const earned = sellQty * crop.sellPrice;
+    const cropMult = getFarmCropSellMultiplier(current.offspring);
+    const unitPrice = getCropSellPriceWithBonus(crop.sellPrice, cropMult);
+    const earned = sellQty * unitPrice;
     farmSound.playCoin();
     pushPopup('player-hud', `+${earned.toLocaleString('th-TH')}฿`, 'coin');
 
@@ -1486,7 +1541,9 @@ export default function App() {
       const prevOwned = Math.max(0, Number(prev.harvested[cropId] ?? 0));
       const actualSell = Math.min(prevOwned, sellQty);
       if (actualSell <= 0) return prev;
-      const actualEarned = actualSell * crop.sellPrice;
+      const prevMult = getFarmCropSellMultiplier(prev.offspring);
+      const prevUnitPrice = getCropSellPriceWithBonus(crop.sellPrice, prevMult);
+      const actualEarned = actualSell * prevUnitPrice;
       return {
         ...prev,
         coins: Number(prev.coins ?? 0) + actualEarned,
@@ -1498,7 +1555,9 @@ export default function App() {
       };
     });
     setStatusMessage(
-      `ขาย${crop.nameTh} ×${sellQty} ได้รับ +${earned.toLocaleString('th-TH')} เหรียญ!`
+      `ขาย${crop.nameTh} ×${sellQty} ได้รับ +${earned.toLocaleString('th-TH')} เหรียญ!${
+        cropMult > 1 ? ` (รวมโบนัสสัตว์เทพ ×${cropMult})` : ''
+      }`
     );
   };
 
@@ -1562,8 +1621,12 @@ export default function App() {
 
   const handleSellAll = () => {
     const current = latestGameRef.current;
+    const cropMult = getFarmCropSellMultiplier(current.offspring);
     const cropEarned = CROP_ORDER.reduce(
-      (sum, id) => sum + Math.max(0, Number(current.harvested[id] ?? 0)) * CROPS[id].sellPrice,
+      (sum, id) =>
+        sum +
+        Math.max(0, Number(current.harvested[id] ?? 0)) *
+          getCropSellPriceWithBonus(CROPS[id].sellPrice, cropMult),
       0
     );
     const fruitEarned = Math.max(0, Number(current.fruitCount ?? 0)) * FRUIT_SELL_PRICE;
@@ -1579,8 +1642,12 @@ export default function App() {
     farmSound.playCoin();
     pushPopup('player-hud', `+${totalEarned.toLocaleString('th-TH')}฿`, 'coin');
     setGame((prev) => {
+      const prevMult = getFarmCropSellMultiplier(prev.offspring);
       const prevCrop = CROP_ORDER.reduce(
-        (sum, id) => sum + Math.max(0, Number(prev.harvested[id] ?? 0)) * CROPS[id].sellPrice,
+        (sum, id) =>
+          sum +
+          Math.max(0, Number(prev.harvested[id] ?? 0)) *
+            getCropSellPriceWithBonus(CROPS[id].sellPrice, prevMult),
         0
       );
       const prevFruit = Math.max(0, Number(prev.fruitCount ?? 0)) * FRUIT_SELL_PRICE;
@@ -1613,7 +1680,9 @@ export default function App() {
       };
     });
     setStatusMessage(
-      `ขายผลผลิตทั้งหมดเรียบร้อย ได้รับ +${totalEarned.toLocaleString('th-TH')} เหรียญ!`
+      `ขายผลผลิตทั้งหมดเรียบร้อย ได้รับ +${totalEarned.toLocaleString('th-TH')} เหรียญ!${
+        cropMult > 1 ? ` (โบนัสสัตว์เทพ ×${cropMult})` : ''
+      }`
     );
   };
 
@@ -1713,10 +1782,11 @@ export default function App() {
       }
 
       const cfg = check.nextUpgrade;
+      const gains = getPetUpgradeStatGains(targetSnapshot.rarity, cfg);
       farmSound.playBreedSuccess();
       pushPopup(petId, `Lv.${cfg.targetLevel}!`, 'harvest');
       setStatusMessage(
-        `อัปเกรด ${targetSnapshot.name} เป็น Lv.${cfg.targetLevel} แล้ว! HP +${cfg.hpGain} · ATK +${cfg.atkGain} และผลิตไอเทมเร็วขึ้น`
+        `อัปเกรด ${targetSnapshot.name} เป็น Lv.${cfg.targetLevel} แล้ว! HP +${gains.hpGain.toLocaleString('th-TH')} · ATK +${gains.atkGain.toLocaleString('th-TH')} และผลิตไอเทมเร็วขึ้น`
       );
 
       setGame((prev) => {
@@ -1732,6 +1802,7 @@ export default function App() {
           return prev;
         }
         const innerCfg = innerCheck.nextUpgrade;
+        const innerGains = getPetUpgradeStatGains(target.rarity, innerCfg);
 
         const nextHarvested = { ...prev.harvested };
         CROP_ORDER.forEach((cid) => {
@@ -1745,7 +1816,7 @@ export default function App() {
 
         const nextOffspring = prev.offspring.map((p) => {
           if (p.id !== petId) return p;
-          const nextMaxHp = Number(p.maxHp ?? 0) + Number(innerCfg.hpGain);
+          const nextMaxHp = Number(p.maxHp ?? 0) + Number(innerGains.hpGain);
           const nextReadyAt =
             p.productReadyAt != null && p.productReadyAt > now
               ? Math.min(p.productReadyAt, now + nextProdIntervalMs)
@@ -1756,8 +1827,8 @@ export default function App() {
             level: innerCfg.targetLevel,
             maxHp: nextMaxHp,
             hp: nextMaxHp,
-            atk: Number(p.atk ?? 0) + Number(innerCfg.atkGain),
-            def: Number(p.def ?? 0) + Number(innerCfg.defGain),
+            atk: Number(p.atk ?? 0) + Number(innerGains.atkGain),
+            def: Number(p.def ?? 0) + Number(innerGains.defGain),
             productReadyAt: nextReadyAt,
           };
         });
@@ -2320,6 +2391,162 @@ export default function App() {
     });
   };
 
+  const handleAscendPet = (
+    targetTier: 'godS' | 'godSS' | 'godSSS',
+    parent1Id: string,
+    parent2Id: string
+  ) => {
+    const parent1 = game.offspring.find((p) => p.id === parent1Id);
+    const parent2 = game.offspring.find((p) => p.id === parent2Id);
+
+    const requiredSourceTier: AnimalRarity =
+      targetTier === 'godS' ? 'God' : targetTier === 'godSS' ? 'godS' : 'godSS';
+    const matKey: 'godEssence' | 'chronoCrystals' | 'cosmicHearts' =
+      targetTier === 'godS'
+        ? 'godEssence'
+        : targetTier === 'godSS'
+        ? 'chronoCrystals'
+        : 'cosmicHearts';
+    const matDef =
+      targetTier === 'godS'
+        ? ASCENSION_MATERIALS.godEssence
+        : targetTier === 'godSS'
+        ? ASCENSION_MATERIALS.chronoCrystal
+        : ASCENSION_MATERIALS.cosmicHeart;
+    const baseChance =
+      targetTier === 'godS'
+        ? GOD_S_BREED_CHANCE
+        : targetTier === 'godSS'
+        ? GOD_SS_BREED_CHANCE
+        : GOD_SSS_BREED_CHANCE;
+
+    if (
+      !parent1 ||
+      !parent2 ||
+      parent1.id === parent2.id ||
+      normalizeRarity(parent1.rarity) !== requiredSourceTier ||
+      normalizeRarity(parent2.rarity) !== requiredSourceTier ||
+      (parent1.level ?? 1) < ASCENSION_MIN_LEVEL ||
+      (parent2.level ?? 1) < ASCENSION_MIN_LEVEL ||
+      Number(game[matKey] ?? 0) < 1
+    ) {
+      farmSound.playSoftWarn();
+      return;
+    }
+
+    const currentPity = Math.max(0, Number(game.ascensionPity?.[targetTier] ?? 0));
+    const isGuaranteed = currentPity >= ASCENSION_PITY_MAX;
+    const roll = Math.random() * 100;
+    const succeeded = isGuaranteed || roll < baseChance;
+
+    if (!succeeded) {
+      const nextPity = currentPity + 1;
+      farmSound.playBreedFail();
+      setGame((prev) => ({
+        ...prev,
+        [matKey]: Math.max(0, Number(prev[matKey] ?? 0) - 1),
+        ascensionPity: {
+          ...prev.ascensionPity,
+          [targetTier]: (prev.ascensionPity?.[targetTier] ?? 0) + 1,
+        },
+        breedFailCount: prev.breedFailCount + 1,
+      }));
+      setLastBreedOutcome({
+        success: false,
+        message: `วิวัฒนาการสู่ ${targetTier} พลาด (โอกาส ${baseChance}%)! ${matDef.nameTh} หายไป 1 ชิ้น แต่ ${parent1.name} และ ${parent2.name} ยังอยู่ครบปลอดภัยดี · สะสมการันตี (${nextPity}/${ASCENSION_PITY_MAX})${
+          nextPity >= ASCENSION_PITY_MAX ? ' — ครั้งถัดไปการันตีสำเร็จ 100%!' : ''
+        }`,
+      });
+      return;
+    }
+
+    const pool =
+      targetTier === 'godS'
+        ? GOD_S_SPECIES_ORDER
+        : targetTier === 'godSS'
+        ? GOD_SS_SPECIES_ORDER
+        : GOD_SSS_SPECIES_ORDER;
+    const species = pool[Math.floor(Math.random() * pool.length)];
+    const sDef = ANIMAL_SPECIES[species];
+    const passiveSkill: PassiveSkillId =
+      sDef.defaultPassive ??
+      (targetTier === 'godS'
+        ? 'gods_thunder_pierce'
+        : targetTier === 'godSS'
+        ? 'godss_cosmic_drain'
+        : 'godsss_omni_double');
+
+    const rollRange = (min: number, max: number) =>
+      Math.round(min + Math.random() * (max - min));
+
+    const maxHp =
+      targetTier === 'godS'
+        ? rollRange(50000, 120000)
+        : targetTier === 'godSS'
+        ? rollRange(300000, 800000)
+        : rollRange(3000000, 8000000);
+    const atk =
+      targetTier === 'godS'
+        ? rollRange(10000, 25000)
+        : targetTier === 'godSS'
+        ? rollRange(60000, 150000)
+        : rollRange(500000, 1200000);
+    const def =
+      targetTier === 'godS'
+        ? rollRange(280, 360)
+        : targetTier === 'godSS'
+        ? rollRange(850, 1150)
+        : rollRange(2800, 3800);
+
+    const now = Date.now();
+    const childIndex = game.offspring.length + 1;
+    const newChild: OffspringAnimal = {
+      id: `pet-${now}-${childIndex}`,
+      name: `${sDef.nameTh} #${childIndex}`,
+      species,
+      fatherSpecies: parent1.species,
+      motherSpecies: parent2.species,
+      rarity: targetTier,
+      passiveSkill,
+      level: 1,
+      origin: 'bred',
+      productReadyAt: now + PET_PRODUCTION_SECONDS_BY_LEVEL[1] * 1000,
+      hp: maxHp,
+      maxHp,
+      atk,
+      def,
+      wins: 0,
+      createdAt: now,
+    };
+
+    farmSound.playBreedSuccess();
+    setGame((prev) => {
+      const nextParty =
+        prev.selectedPartyIds.length < 3
+          ? [...prev.selectedPartyIds, newChild.id]
+          : prev.selectedPartyIds;
+      return {
+        ...prev,
+        [matKey]: Math.max(0, Number(prev[matKey] ?? 0) - 1),
+        ascensionPity: {
+          ...prev.ascensionPity,
+          [targetTier]: 0,
+        },
+        offspring: [newChild, ...prev.offspring],
+        selectedPartyIds: nextParty,
+        breedSuccessCount: prev.breedSuccessCount + 1,
+      };
+    });
+
+    setLastBreedOutcome({
+      success: true,
+      offspring: newChild,
+      message: `${
+        isGuaranteed ? '[การันตีครบ 15 ครั้ง!] ' : ''
+      }วิวัฒนาการระดับ ${targetTier} "${sDef.nameTh}" สำเร็จ!! HP ${maxHp.toLocaleString('th-TH')} · ATK ${atk.toLocaleString('th-TH')} · สกิล "${PASSIVE_SKILLS[passiveSkill].nameTh}"`,
+    });
+  };
+
   const handleTogglePartyMember = (offspringId: string) => {
     setGame((prev) => {
       const exists = prev.selectedPartyIds.includes(offspringId);
@@ -2405,15 +2632,26 @@ export default function App() {
         }
       });
 
+      const clearKey = getDungeonClearKey(
+        boss.baseBossId ?? boss.id,
+        boss.tier ?? 'low'
+      );
+      const goldReward = Math.round(
+        boss.rewardCoins * Math.max(1, Number(drops.coinMultiplier ?? 1))
+      );
+
       return {
         ...prev,
-        coins: prev.coins + boss.rewardCoins,
+        coins: prev.coins + goldReward,
         potions: prev.potions + boss.rewardPotions,
         dragonPotions: prev.dragonPotions + drops.dragonPotions,
         sacredPotions: prev.sacredPotions + drops.sacredPotions,
+        godEssence: (prev.godEssence ?? 0) + (drops.godEssence ?? 0),
+        chronoCrystals: (prev.chronoCrystals ?? 0) + (drops.chronoCrystals ?? 0),
+        cosmicHearts: (prev.cosmicHearts ?? 0) + (drops.cosmicHearts ?? 0),
         materials: nextMaterials,
         gearInventory: nextGearInventory,
-        totalEarnedCoins: prev.totalEarnedCoins + boss.rewardCoins,
+        totalEarnedCoins: prev.totalEarnedCoins + goldReward,
         offspring: prev.offspring.map((child) =>
           participantIds.includes(child.id)
             ? { ...child, wins: child.wins + 1 }
@@ -2421,7 +2659,7 @@ export default function App() {
         ),
         bossClears: {
           ...prev.bossClears,
-          [boss.id]: (prev.bossClears[boss.id] ?? 0) + 1,
+          [clearKey]: (prev.bossClears[clearKey] ?? 0) + 1,
         },
       };
     });
@@ -2430,6 +2668,7 @@ export default function App() {
   const handleResetGame = () => {
     const fresh: GameState = {
       ...INITIAL_GAME_STATE,
+      ascensionPity: { ...INITIAL_GAME_STATE.ascensionPity },
       seeds: { ...INITIAL_GAME_STATE.seeds },
       harvested: { ...INITIAL_GAME_STATE.harvested },
       animalProducts: { ...INITIAL_GAME_STATE.animalProducts },
@@ -2483,6 +2722,11 @@ export default function App() {
       : currentZoneId === 'RANCH'
       ? 'โซนคอกสัตว์'
       : 'โซนตลาด & ดันเจียน';
+
+  const cropPriceMultiplier = useMemo(
+    () => getFarmCropSellMultiplier(game.offspring),
+    [game.offspring]
+  );
 
   const totalInventoryProduceCount =
     CROP_ORDER.reduce((sum, id) => sum + Math.max(0, Number(game.harvested[id] ?? 0)), 0) +
@@ -2859,6 +3103,10 @@ export default function App() {
                   potions={game.potions}
                   dragonPotions={game.dragonPotions}
                   sacredPotions={game.sacredPotions}
+                  godEssence={game.godEssence}
+                  chronoCrystals={game.chronoCrystals}
+                  cosmicHearts={game.cosmicHearts}
+                  cropPriceMultiplier={cropPriceMultiplier}
                   seeds={game.seeds}
                   harvested={game.harvested}
                   fruitCount={game.fruitCount}
@@ -2870,6 +3118,7 @@ export default function App() {
                   onBuyPotion={handleBuyPotion}
                   onBuyDragonPotion={handleBuyDragonPotion}
                   onBuySacredPotion={handleBuySacredPotion}
+                  onBuyAscensionMaterial={handleBuyAscensionMaterial}
                   onBuyMaterial={handleBuyMaterial}
                   onSellCrop={handleSellCrop}
                   onSellFruit={handleSellFruit}
@@ -2885,6 +3134,10 @@ export default function App() {
                   potions={game.potions}
                   dragonPotions={game.dragonPotions}
                   sacredPotions={game.sacredPotions}
+                  godEssence={game.godEssence}
+                  chronoCrystals={game.chronoCrystals}
+                  cosmicHearts={game.cosmicHearts}
+                  cropPriceMultiplier={cropPriceMultiplier}
                   seeds={game.seeds}
                   harvested={game.harvested}
                   fruitCount={game.fruitCount}
@@ -2903,6 +3156,10 @@ export default function App() {
                   potions={game.potions}
                   dragonPotions={game.dragonPotions}
                   sacredPotions={game.sacredPotions}
+                  godEssence={game.godEssence}
+                  chronoCrystals={game.chronoCrystals}
+                  cosmicHearts={game.cosmicHearts}
+                  ascensionPity={game.ascensionPity}
                   fatherBreeder={game.fatherBreeder}
                   motherBreeder={game.motherBreeder}
                   offspring={game.offspring}
@@ -2916,9 +3173,15 @@ export default function App() {
                   onBreedWithPotion={handleBreedWithPotion}
                   onBreedLegendary={handleBreedLegendary}
                   onBreedGod={handleBreedGod}
+                  onBreedGodS={(p1, p2) => handleAscendPet('godS', p1, p2)}
+                  onBreedGodSS={(p1, p2) => handleAscendPet('godSS', p1, p2)}
+                  onBreedGodSSS={(p1, p2) => handleAscendPet('godSSS', p1, p2)}
                   onBuyPotionQuick={() => handleBuyPotion(1, BREEDING_POTION_PRICE)}
                   onBuyDragonPotionQuick={() => handleBuyDragonPotion(1)}
                   onBuySacredPotionQuick={() => handleBuySacredPotion(1)}
+                  onBuyAscensionMaterialQuick={(matId) =>
+                    handleBuyAscensionMaterial(matId, 1)
+                  }
                   onTogglePartyMember={handleTogglePartyMember}
                   onOpenPetManager={handleOpenPetManager}
                   onGoToDungeon={() => setActiveModal('DUNGEON')}

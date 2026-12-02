@@ -1,5 +1,58 @@
 import React from 'react';
-import { AnimalProductId, MaterialId, NpcPersona } from '../types/game';
+import { AnimalProductId, AscensionMaterialId, MaterialId, NpcPersona } from '../types/game';
+
+export const AscensionMaterialIcon: React.FC<{
+  id: AscensionMaterialId;
+  size?: number;
+  className?: string;
+}> = ({ id, size = 32, className = '' }) => {
+  if (id === 'godEssence') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <circle cx="32" cy="32" r="27" fill="#FEF3C7" stroke="#F59E0B" strokeWidth="2.5" />
+        <path
+          d="M32 10L46 28L32 54L18 28Z"
+          fill="#FACC15"
+          stroke="#92400E"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        <polygon points="33,19 26,32 32,32 29,43 39,29 33,29" fill="#FFFFFF" stroke="#B45309" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  if (id === 'chronoCrystal') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <circle cx="32" cy="32" r="27" fill="#EDE9FE" stroke="#7C3AED" strokeWidth="2.5" />
+        <polygon
+          points="32,9 48,22 44,48 32,56 20,48 16,22"
+          fill="#A855F7"
+          stroke="#4C1D95"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        <circle cx="32" cy="32" r="9" fill="#F5F3FF" stroke="#4C1D95" strokeWidth="2" />
+        <path d="M32 27V32L36 34" stroke="#6D28D9" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  // cosmicHeart
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <circle cx="32" cy="32" r="27" fill="#FDF2F8" stroke="#EC4899" strokeWidth="2.5" />
+      <ellipse cx="32" cy="33" rx="22" ry="9" transform="rotate(-22 32 33)" stroke="#38BDF8" strokeWidth="2.4" />
+      <path
+        d="M32 51C32 51 14 39 14 25C14 19 19 15 24 15C28 15 31 18 32 21C33 18 36 15 40 15C45 15 50 19 50 25C50 39 32 51 32 51Z"
+        fill="#F43F5E"
+        stroke="#FFFFFF"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <polygon points="32,26 35,31 40,32 35,34 32,39 29,34 24,32 29,31" fill="#FEF08A" />
+    </svg>
+  );
+};
 
 export const AnimalProductIcon: React.FC<{
   id: AnimalProductId;

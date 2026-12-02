@@ -1,9 +1,12 @@
 import React from 'react';
-import { Coins, Hammer, Package, PawPrint, Sprout, Trees } from 'lucide-react';
+import { Coins, Hammer, Package, PawPrint, Sparkles, Sprout, Trees } from 'lucide-react';
 import {
   ANIMAL_PRODUCTS,
   ANIMAL_PRODUCT_ORDER,
+  ASCENSION_MATERIALS,
+  ASCENSION_MATERIAL_ORDER,
   AnimalProductId,
+  AscensionMaterialId,
   CROPS,
   CROP_ORDER,
   CropId,
@@ -11,15 +14,20 @@ import {
   MATERIALS,
   MATERIAL_ORDER,
   MaterialId,
+  getCropSellPriceWithBonus,
 } from '../types/game';
 import { CropIcon, SeedPacketIcon } from './CropArtwork';
-import { AnimalProductIcon, FruitIcon, MaterialIcon } from './WorldArtwork';
+import { AnimalProductIcon, AscensionMaterialIcon, FruitIcon, MaterialIcon } from './WorldArtwork';
 
 interface InventoryModalProps {
   coins: number;
   potions: number;
   dragonPotions: number;
   sacredPotions: number;
+  godEssence: number;
+  chronoCrystals: number;
+  cosmicHearts: number;
+  cropPriceMultiplier: number;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   fruitCount: number;
@@ -32,6 +40,10 @@ interface InventoryModalProps {
 }
 
 export const InventoryModal: React.FC<InventoryModalProps> = ({
+  godEssence,
+  chronoCrystals,
+  cosmicHearts,
+  cropPriceMultiplier,
   seeds,
   harvested,
   fruitCount,
@@ -42,12 +54,21 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onSellAnimalProduct,
   onSellAll,
 }) => {
+  const ascensionOwnedMap: Record<AscensionMaterialId, number> = {
+    godEssence,
+    chronoCrystal: chronoCrystals,
+    cosmicHeart: cosmicHearts,
+  };
+
   const totalVegetableCount = CROP_ORDER.reduce(
     (sum, id) => sum + Math.max(0, Number(harvested[id] ?? 0)),
     0
   );
   const totalVegetableValue = CROP_ORDER.reduce(
-    (sum, id) => sum + Math.max(0, Number(harvested[id] ?? 0)) * CROPS[id].sellPrice,
+    (sum, id) =>
+      sum +
+      Math.max(0, Number(harvested[id] ?? 0)) *
+        getCropSellPriceWithBonus(CROPS[id].sellPrice, cropPriceMultiplier),
     0
   );
 
@@ -110,12 +131,18 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
 
       {/* Category 1: Harvested Vegetables (Separated clearly per crop type) */}
       <section className="rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7] overflow-hidden">
-        <div className="flex items-center justify-between border-b border-[#EADBC8] bg-[#FAF4EA] px-4 py-3">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EADBC8] bg-[#FAF4EA] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
             <Sprout className="h-4 w-4 text-emerald-700" />
             <h3 className="font-display text-sm font-bold text-[#3B2818]">
               ผลผลิตที่เก็บเกี่ยวได้ — ผักสดแต่ละชนิด
             </h3>
+            {cropPriceMultiplier > 1 && (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-purple-700 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">
+                <Sparkles className="h-3 w-3" />
+                โบนัสสัตว์เทพ ×{cropPriceMultiplier}
+              </span>
+            )}
           </div>
           <span className="text-xs font-semibold text-[#7A5E42] tabular-nums">
             รวม {totalVegetableCount.toLocaleString('th-TH')} ชิ้น ({totalVegetableValue.toLocaleString('th-TH')} บาท)
@@ -126,7 +153,11 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
           {CROP_ORDER.map((cropId) => {
             const crop = CROPS[cropId];
             const count = Math.max(0, Number(harvested[cropId] ?? 0));
-            const subtotal = count * crop.sellPrice;
+            const unitSellPrice = getCropSellPriceWithBonus(
+              crop.sellPrice,
+              cropPriceMultiplier
+            );
+            const subtotal = count * unitSellPrice;
 
             return (
               <div
@@ -159,7 +190,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-[#7A5E42] tabular-nums">
-                      ราคาขายชิ้นละ {crop.sellPrice} บาท · มูลค่าในคลัง{' '}
+                      ราคาขายชิ้นละ {unitSellPrice.toLocaleString('th-TH')} บาท · มูลค่าในคลัง{' '}
                       <strong className="text-[#3B2818]">
                         {subtotal.toLocaleString('th-TH')} บาท
                       </strong>
@@ -178,7 +209,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                         : 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
                     }`}
                   >
-                    ขาย 1 ชิ้น (+{crop.sellPrice}฿)
+                    ขาย 1 ชิ้น (+{unitSellPrice.toLocaleString('th-TH')}฿)
                   </button>
 
                   <button
@@ -398,6 +429,39 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               </div>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Category 4: Cosmic Ascension Materials */}
+      <section className="rounded-2xl border border-purple-300 bg-[#FFFDF7] overflow-hidden">
+        <div className="flex items-center gap-2 border-b border-purple-200 bg-gradient-to-r from-amber-50 via-purple-50 to-rose-50 px-4 py-3">
+          <Sparkles className="h-4 w-4 text-fuchsia-600" />
+          <h3 className="font-display text-sm font-bold text-purple-950">
+            วัตถุดิบวิวัฒนาการระดับเทพ (Ascension Materials)
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-4">
+          {ASCENSION_MATERIAL_ORDER.map((matId) => {
+            const def = ASCENSION_MATERIALS[matId];
+            const owned = Math.max(0, Number(ascensionOwnedMap[matId] ?? 0));
+            return (
+              <div
+                key={`asc-${matId}`}
+                className="flex items-center gap-2.5 rounded-xl border border-purple-200 bg-purple-50/50 px-3 py-2.5"
+              >
+                <AscensionMaterialIcon id={matId} size={28} />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#3B2818] truncate">
+                    {def.nameTh}
+                  </p>
+                  <p className="text-xs font-bold text-purple-800 tabular-nums">
+                    {owned.toLocaleString('th-TH')} ชิ้น ({def.targetTier})
+                  </p>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>
