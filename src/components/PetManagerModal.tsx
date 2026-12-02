@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   ArrowUpCircle,
   Check,
   Clock,
@@ -23,9 +24,9 @@ import {
   PASSIVE_SKILLS,
   PET_MAX_LEVEL,
   PET_PRODUCTION_SECONDS_BY_LEVEL,
-  PET_UPGRADE_COSTS,
   RARITY_META,
   SPECIES_ORDER,
+  checkPetUpgradeRequirements,
   normalizeRarity,
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
@@ -70,12 +71,20 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
   const [viewMode, setViewMode] = useState<'MANAGE' | 'BUY'>(
     pets.length === 0 ? 'BUY' : 'MANAGE'
   );
+  const [upgradeWarning, setUpgradeWarning] = useState<string | null>(null);
 
   const activePet =
     pets.find((p) => p.id === selectedPetId) ?? pets[0] ?? null;
 
-  const petLevel = activePet ? Math.max(1, Math.min(PET_MAX_LEVEL, activePet.level ?? 1)) : 1;
-  const nextUpgrade = activePet && petLevel < PET_MAX_LEVEL ? PET_UPGRADE_COSTS[petLevel + 1] : null;
+  useEffect(() => {
+    setUpgradeWarning(null);
+  }, [activePet?.id, activePet?.level]);
+
+  const upgradeCheck = activePet
+    ? checkPetUpgradeRequirements(activePet.level, coins, harvested, fruitCount)
+    : null;
+  const petLevel = upgradeCheck?.currentLevel ?? 1;
+  const nextUpgrade = upgradeCheck?.nextUpgrade ?? null;
   const prodSec = PET_PRODUCTION_SECONDS_BY_LEVEL[petLevel] ?? 20;
   const nextProdSec = nextUpgrade
     ? PET_PRODUCTION_SECONDS_BY_LEVEL[nextUpgrade.targetLevel] ?? prodSec
@@ -102,12 +111,12 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
       ? Math.max(0, Math.ceil((activePet.productReadyAt - nowMs) / 1000))
       : prodSec;
 
-  const canAffordCoins = nextUpgrade ? coins >= nextUpgrade.coinCost : false;
-  const hasCrops = nextUpgrade
-    ? CROP_ORDER.every((cid) => harvested[cid] >= (nextUpgrade.cropsCost[cid] ?? 0))
-    : false;
-  const hasFruits = nextUpgrade ? fruitCount >= nextUpgrade.fruitCost : false;
-  const canUpgrade = Boolean(nextUpgrade && canAffordCoins && hasCrops && hasFruits);
+  const safeCoins = Number(coins ?? 0) || 0;
+  const safeFruitCount = Number(fruitCount ?? 0) || 0;
+  const canAffordCoins = nextUpgrade ? safeCoins >= Number(nextUpgrade.coinCost ?? 0) : false;
+  const hasFruits = nextUpgrade ? safeFruitCount >= Number(nextUpgrade.fruitCost ?? 0) : false;
+  const canUpgrade = Boolean(upgradeCheck?.canUpgrade);
+  const missingIssues = upgradeCheck?.issues ?? [];
 
   return (
     <div
@@ -453,14 +462,14 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                         เงินเหรียญ
                       </span>
                       <span className={canAffordCoins ? 'font-semibold text-emerald-700' : 'font-semibold text-rose-700'}>
-                        {coins.toLocaleString('th-TH')} / {nextUpgrade.coinCost} บาท
+                        {safeCoins.toLocaleString('th-TH')} / {Number(nextUpgrade.coinCost).toLocaleString('th-TH')} บาท
                       </span>
                     </div>
 
                     {CROP_ORDER.map((cid) => {
-                      const req = nextUpgrade.cropsCost[cid];
-                      if (!req) return null;
-                      const owned = harvested[cid];
+                      const req = Number(nextUpgrade.cropsCost[cid] ?? 0);
+                      if (req <= 0) return null;
+                      const owned = Number(harvested?.[cid] ?? 0) || 0;
                       const ok = owned >= req;
                       return (
                         <div key={cid} className="flex items-center justify-between">
@@ -475,27 +484,56 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                       );
                     })}
 
-                    {nextUpgrade.fruitCost > 0 && (
+                    {Number(nextUpgrade.fruitCost ?? 0) > 0 && (
                       <div className="flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5 text-[#5C4028]">
                           <FruitIcon size={18} />
                           ผลไม้สด (จากต้นไม้ผล)
                         </span>
                         <span className={hasFruits ? 'font-semibold text-emerald-700' : 'font-semibold text-rose-700'}>
-                          {fruitCount} / {nextUpgrade.fruitCost}
+                          {safeFruitCount} / {Number(nextUpgrade.fruitCost)}
                         </span>
                       </div>
                     )}
                   </div>
 
+                  {missingIssues.length > 0 && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-900 space-y-0.5">
+                      <p className="inline-flex items-center gap-1 font-bold text-rose-800">
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>ยังขาดไอเทมสำหรับอัปเกรดเป็น Lv.{nextUpgrade.targetLevel}:</span>
+                      </p>
+                      {missingIssues.map((issue) => (
+                        <p key={issue.key} className="pl-4 font-medium tabular-nums">
+                          • {issue.messageTh}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {upgradeWarning && (
+                    <div className="rounded-xl border border-rose-400 bg-rose-100 px-3 py-2 text-xs font-bold text-rose-900">
+                      ⚠️ {upgradeWarning}
+                    </div>
+                  )}
+
                   <button
                     type="button"
-                    disabled={!canUpgrade}
-                    onClick={() => onUpgradePet(activePet.id)}
-                    className={`inline-flex w-full min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
+                    onClick={() => {
+                      if (!canUpgrade) {
+                        setUpgradeWarning(
+                          upgradeCheck?.summaryMessageTh ||
+                            'ไอเทมหรือเหรียญไม่เพียงพอสำหรับอัปเกรด'
+                        );
+                      } else {
+                        setUpgradeWarning(null);
+                      }
+                      onUpgradePet(activePet.id);
+                    }}
+                    className={`inline-flex w-full min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                       canUpgrade
-                        ? 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer'
-                        : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'bg-rose-100 text-rose-800 border border-rose-300 hover:bg-rose-200'
                     }`}
                   >
                     <Sparkles className="h-4 w-4" />

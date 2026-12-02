@@ -1,19 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Expand,
   Coins,
   Droplets,
-  Expand,
   Flame,
   Gift,
   Hammer,
   Hand,
   Home,
-  Lock,
   MapPin,
   PawPrint,
   Sparkles,
   Sprout,
-  Trees,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -30,26 +28,24 @@ import {
   CROP_ORDER,
   CharacterConfig,
   CropId,
-  EXPAND_COST_PEG,
-  EXPAND_COST_PLANK,
   FRUIT_SELL_PRICE,
   FRUIT_TREE_INTERVAL_SEC,
   FloatingPopup,
   HOUSE_MAX_PENS,
-  MAP_GRID_SIZE,
   MapEntity,
   MaterialId,
   NpcCustomerOrder,
   OffspringAnimal,
-  WORLD_COLS,
-  WORLD_ROWS,
-  getUnlockedBounds,
+  getExpansionCost,
+  getWorldLayout,
+  isFixedWorldLandmark,
   isTileUnlocked,
   isTileWalkable,
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
 import { CharacterAvatar } from './CharacterArtwork';
 import { CropIcon, CropStageVisual, SeedPacketIcon } from './CropArtwork';
+import { FarmThreeGround, FarmThreeGroundHandle } from './FarmThreeGround';
 import {
   AnimalPenSprite,
   AnimalProductIcon,
@@ -58,18 +54,14 @@ import {
   FarmStallSprite,
   FruitIcon,
   FruitTreeSprite,
-  MaterialIcon,
   NpcCustomerSprite,
   RanchPavilionSprite,
 } from './WorldArtwork';
 
-export const RANCH_PAVILION = { row: 4, col: 20, size: 2 } as const;
-export const MARKET_STALL = { row: 5, col: 27, size: 1 } as const;
-export const DUNGEON_PORTAL = { row: 4, col: 31, size: 2 } as const;
-
 interface GridFarmMapProps {
   character: CharacterConfig;
-  unlockedSize: number;
+  farmSize: number;
+  expansionLevel: number;
   houseLevel: number;
   playerPos: { row: number; col: number };
   mapEntities: MapEntity[];
@@ -122,28 +114,10 @@ interface RoamPoint {
   flip: boolean;
 }
 
-function isRoadTile(r: number, c: number): boolean {
-  return r >= 6 && r <= 8 && c >= 4 && c <= 33;
-}
-
-function isFixedLandmarkTile(r: number, c: number): boolean {
-  const inPavilion =
-    r >= RANCH_PAVILION.row &&
-    r < RANCH_PAVILION.row + RANCH_PAVILION.size &&
-    c >= RANCH_PAVILION.col &&
-    c < RANCH_PAVILION.col + RANCH_PAVILION.size;
-  const inStall = r === MARKET_STALL.row && c === MARKET_STALL.col;
-  const inPortal =
-    r >= DUNGEON_PORTAL.row &&
-    r < DUNGEON_PORTAL.row + DUNGEON_PORTAL.size &&
-    c >= DUNGEON_PORTAL.col &&
-    c < DUNGEON_PORTAL.col + DUNGEON_PORTAL.size;
-  return inPavilion || inStall || inPortal;
-}
-
 export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   character,
-  unlockedSize,
+  farmSize,
+  expansionLevel,
   houseLevel,
   playerPos,
   mapEntities,
@@ -189,6 +163,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const worldLayerRef = useRef<HTMLDivElement | null>(null);
+  const threeGroundRef = useRef<FarmThreeGroundHandle | null>(null);
   const cameraRef = useRef<{ x: number; y: number; initialized: boolean }>({
     x: 0,
     y: 0,
@@ -197,6 +172,10 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   const playerPosRef = useRef(playerPos);
   playerPosRef.current = playerPos;
 
+  const layout = useMemo(() => getWorldLayout(farmSize), [farmSize]);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
   const [hoverTile, setHoverTile] = useState<{ row: number; col: number } | null>(null);
   const [isBuildMenuOpen, setIsBuildMenuOpen] = useState<boolean>(false);
   const [roamPositions, setRoamPositions] = useState<Record<string, RoamPoint>>({});
@@ -204,13 +183,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   const [npcWalkPhase, setNpcWalkPhase] = useState<'ENTERING' | 'WAITING'>('ENTERING');
   const [isNpcOrderOpen, setIsNpcOrderOpen] = useState<boolean>(false);
 
-  const bounds = useMemo(() => getUnlockedBounds(unlockedSize), [unlockedSize]);
-
-  // Smooth rAF Camera Follow centered on playerPos
+  // Smooth rAF Camera Follow centered on playerPos, clamped to dynamic infinite world bounds
   useEffect(() => {
     let rafId = 0;
-    const worldWidth = WORLD_COLS * TILE_PX;
-    const worldHeight = WORLD_ROWS * TILE_PX;
 
     const tickCamera = () => {
       const vp = viewportRef.current;
@@ -219,18 +194,28 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         const vw = vp.clientWidth;
         const vh = vp.clientHeight;
         const p = playerPosRef.current;
+        const l = layoutRef.current;
+
+        const minCamX = l.worldMinCol * TILE_PX;
+        const maxCamX = (l.worldMaxCol + 1) * TILE_PX;
+        const worldWidth = maxCamX - minCamX;
+
+        const minCamY = l.worldMinRow * TILE_PX;
+        const maxCamY = (l.worldMaxRow + 1) * TILE_PX;
+        const worldHeight = maxCamY - minCamY;
+
         const focusX = (p.col + 0.5) * TILE_PX;
         const focusY = (p.row + 0.5) * TILE_PX;
 
         const targetX =
           worldWidth <= vw
-            ? -(vw - worldWidth) / 2
-            : Math.max(0, Math.min(worldWidth - vw, focusX - vw / 2));
+            ? minCamX - (vw - worldWidth) / 2
+            : Math.max(minCamX, Math.min(maxCamX - vw, focusX - vw / 2));
 
         const targetY =
           worldHeight <= vh
-            ? -(vh - worldHeight) / 2
-            : Math.max(0, Math.min(worldHeight - vh, focusY - vh / 2));
+            ? minCamY - (vh - worldHeight) / 2
+            : Math.max(minCamY, Math.min(maxCamY - vh, focusY - vh / 2));
 
         const cam = cameraRef.current;
         if (!cam.initialized) {
@@ -245,6 +230,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         }
 
         worldEl.style.transform = `translate3d(${-cam.x.toFixed(2)}px, ${-cam.y.toFixed(2)}px, 0)`;
+        threeGroundRef.current?.syncCamera(cam.x, cam.y);
       }
       rafId = window.requestAnimationFrame(tickCamera);
     };
@@ -306,8 +292,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
     const size = BUILDINGS[kind].size;
     for (let r = row; r < row + size; r++) {
       for (let c = col; c < col + size; c++) {
-        if (r < 0 || r >= MAP_GRID_SIZE || c < 0 || c >= MAP_GRID_SIZE) return false;
-        if (!isTileUnlocked(r, c, unlockedSize)) return false;
+        if (!isTileUnlocked(r, c, farmSize)) return false;
         if (occupiedTileKeys.has(`${r}-${c}`)) return false;
       }
     }
@@ -482,10 +467,15 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   const selectedPlantCrop = CROPS[plantAllCropId];
   const totalPlantCost = emptyPlotsCount * selectedPlantCrop.seedPrice;
 
+  const expansionCost = useMemo(
+    () => getExpansionCost(expansionLevel, farmSize),
+    [expansionLevel, farmSize]
+  );
+
   const canExpand =
-    unlockedSize < MAP_GRID_SIZE &&
-    materials.plank >= EXPAND_COST_PLANK &&
-    materials.peg >= EXPAND_COST_PEG;
+    materials.plank >= expansionCost.planks &&
+    materials.peg >= expansionCost.pegs &&
+    coins >= expansionCost.coins;
 
   const selectedSeedCropId: CropId | null = activeTool.startsWith('SEED_')
     ? (activeTool.replace('SEED_', '') as CropId)
@@ -503,12 +493,12 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
   const npcTargetTile = useMemo(
     () => ({
-      row: MARKET_STALL.row,
-      col: MARKET_STALL.col + 1,
+      row: layout.marketStall.row,
+      col: layout.marketStall.col + 1,
     }),
-    []
+    [layout.marketStall.row, layout.marketStall.col]
   );
-  const npcStartCol = 34;
+  const npcStartCol = layout.npcStartCol;
 
   const npcOrderDetails = useMemo(() => {
     if (!npcCustomer) return null;
@@ -546,176 +536,124 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
     return <FruitIcon size={size} />;
   };
 
+  const resolveTileFromPointer = (clientX: number, clientY: number) => {
+    const vp = viewportRef.current;
+    if (!vp) return null;
+    const rect = vp.getBoundingClientRect();
+    const worldX = clientX - rect.left + cameraRef.current.x;
+    const worldY = clientY - rect.top + cameraRef.current.y;
+    const col = Math.floor(worldX / TILE_PX);
+    const row = Math.floor(worldY / TILE_PX);
+    if (
+      row < layout.worldMinRow ||
+      row > layout.worldMaxRow ||
+      col < layout.worldMinCol ||
+      col > layout.worldMaxCol
+    ) {
+      return null;
+    }
+    return { row, col };
+  };
+
+  const hoverBuildValid =
+    buildKind && hoverTile ? canPlaceAt(hoverTile.row, hoverTile.col, buildKind) : false;
+  const hoverWalkable = hoverTile
+    ? isTileWalkable(hoverTile.row, hoverTile.col, farmSize)
+    : false;
+
   return (
     <div
       ref={viewportRef}
-      className="relative h-full w-full overflow-hidden bg-[#527C3E] select-none"
-      onClick={onCloseQuickPicker}
+      className={`relative h-full w-full overflow-hidden bg-[#527C3E] select-none ${
+        hoverTile ? (buildKind || hoverWalkable ? 'cursor-pointer' : 'cursor-not-allowed') : ''
+      }`}
+      onPointerMove={(e) => {
+        const tile = resolveTileFromPointer(e.clientX, e.clientY);
+        setHoverTile((prev) => {
+          if (!tile && !prev) return prev;
+          if (tile && prev && tile.row === prev.row && tile.col === prev.col) return prev;
+          return tile;
+        });
+      }}
+      onPointerLeave={() => setHoverTile(null)}
+      onClick={(e) => {
+        onCloseQuickPicker();
+        const tile = resolveTileFromPointer(e.clientX, e.clientY);
+        if (!tile) return;
+        if (buildKind) {
+          onPlaceBuilding(tile.row, tile.col, buildKind);
+        } else if (
+          isTileWalkable(tile.row, tile.col, farmSize) &&
+          !isFixedWorldLandmark(tile.row, tile.col, farmSize)
+        ) {
+          onWalkToTile(tile.row, tile.col);
+        }
+      }}
     >
-      {/* Smooth GPU-Translated 36x16 World Canvas */}
+      {/* Three.js InstancedMesh 3D Ground, Wooden Fences & Outer Forest Layer */}
+      <FarmThreeGround ref={threeGroundRef} farmSize={farmSize} tilePx={TILE_PX} />
+
+      {/* Smooth GPU-Translated Interactive Entity & Character Layer */}
       <div
         ref={worldLayerRef}
-        className="relative will-change-transform"
+        className="pointer-events-none absolute left-0 top-0 z-10 will-change-transform"
         style={{
-          width: WORLD_COLS * TILE_PX,
-          height: WORLD_ROWS * TILE_PX,
+          width: layout.worldCols * TILE_PX,
+          height: layout.worldRows * TILE_PX,
         }}
-        onMouseLeave={() => setHoverTile(null)}
       >
-        {/* Base 36x16 Tile Grid Across 3 Connected Zones */}
-        <div
-          className="grid"
-          style={{
-            gridTemplateColumns: `repeat(${WORLD_COLS}, ${TILE_PX}px)`,
-            gridTemplateRows: `repeat(${WORLD_ROWS}, ${TILE_PX}px)`,
-          }}
-        >
-          {Array.from({ length: WORLD_COLS * WORLD_ROWS }, (_, idx) => {
-            const r = Math.floor(idx / WORLD_COLS);
-            const c = idx % WORLD_COLS;
-            const isLeftZone = c < MAP_GRID_SIZE;
-            const isMiddleZone = c >= 16 && c <= 25;
-            const isRightZone = c >= 26;
+        {/* O(1) Single Hover / Build Placement Footprint Highlight */}
+        {hoverTile && buildKind && (
+          <div
+            className={`pointer-events-none absolute z-10 rounded-lg border-2 transition-colors ${
+              hoverBuildValid
+                ? 'border-emerald-300 bg-emerald-400/35'
+                : 'border-rose-400 bg-rose-500/40'
+            }`}
+            style={{
+              left: hoverTile.col * TILE_PX + 2,
+              top: hoverTile.row * TILE_PX + 2,
+              width: BUILDINGS[buildKind].size * TILE_PX - 4,
+              height: BUILDINGS[buildKind].size * TILE_PX - 4,
+            }}
+          />
+        )}
 
-            const unlockedFarm = isLeftZone && isTileUnlocked(r, c, unlockedSize);
-            const walkable = isTileWalkable(r, c, unlockedSize);
-            const road = isRoadTile(r, c);
-            const isCheckerAlt = (r + c) % 2 === 0;
-
-            const isBorderUnlocked =
-              unlockedFarm &&
-              (r === bounds.minRow ||
-                r === bounds.maxRow ||
-                c === bounds.minCol ||
-                c === bounds.maxCol);
-
-            const isRanchFenceEdge =
-              isMiddleZone &&
-              walkable &&
-              !road &&
-              (r === 3 || r === 12 || c === 16 || c === 25);
-
-            const isRightStonePlaza =
-              isRightZone &&
-              walkable &&
-              ((c >= 26 && c <= 33 && r >= 4 && r <= 7) ||
-                (c >= 30 && c <= 33 && r >= 4 && r <= 8));
-
-            // Build mode highlight check (Left Zone only)
-            let buildHighlight: 'valid' | 'invalid' | null = null;
-            if (buildKind && hoverTile && isLeftZone) {
-              const bSize = BUILDINGS[buildKind].size;
-              const inFootprint =
-                r >= hoverTile.row &&
-                r < hoverTile.row + bSize &&
-                c >= hoverTile.col &&
-                c < hoverTile.col + bSize;
-              if (inFootprint) {
-                buildHighlight = canPlaceAt(hoverTile.row, hoverTile.col, buildKind)
-                  ? 'valid'
-                  : 'invalid';
-              }
-            }
-
-            let tileBgClass = '';
-            if (!walkable) {
-              tileBgClass = isCheckerAlt
-                ? 'bg-[#547F40] cursor-not-allowed'
-                : 'bg-[#4D753A] cursor-not-allowed';
-            } else if (road) {
-              tileBgClass = isCheckerAlt
-                ? 'bg-[#DEC599] hover:bg-[#E7D0A7]'
-                : 'bg-[#D4B888] hover:bg-[#E0C79B]';
-            } else if (isRightStonePlaza) {
-              tileBgClass = isCheckerAlt
-                ? 'bg-[#D7C7AC] hover:bg-[#E2D3BA]'
-                : 'bg-[#CBB99B] hover:bg-[#D8C7AA]';
-            } else if (isMiddleZone) {
-              tileBgClass = isCheckerAlt
-                ? 'bg-[#94D662] hover:bg-[#A0E26D]'
-                : 'bg-[#8BCE59] hover:bg-[#97DC65]';
-            } else {
-              tileBgClass = isCheckerAlt
-                ? 'bg-[#8FD15E] hover:bg-[#9BE069]'
-                : 'bg-[#85C755] hover:bg-[#93D762]';
-            }
-
-            return (
-              <button
-                key={`${r}-${c}`}
-                type="button"
-                onMouseEnter={() => setHoverTile({ row: r, col: c })}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (buildKind) {
-                    if (isLeftZone) {
-                      onPlaceBuilding(r, c, buildKind);
-                    }
-                  } else if (walkable && !isFixedLandmarkTile(r, c)) {
-                    onWalkToTile(r, c);
-                  }
-                }}
-                aria-label={`ช่อง ${r + 1},${c + 1}`}
-                className={`relative flex items-center justify-center border border-black/5 transition-colors ${tileBgClass} ${
-                  isBorderUnlocked ? 'ring-1 ring-inset ring-amber-200/45' : ''
-                }`}
-                style={{ width: TILE_PX, height: TILE_PX }}
-              >
-                {/* Locked Left Farm outer forest / lock icons */}
-                {isLeftZone && !walkable && (
-                  <div className="pointer-events-none flex flex-col items-center justify-center opacity-60">
-                    {(r + c) % 3 === 0 ? (
-                      <Trees className="h-5 w-5 text-[#2C471D]" />
-                    ) : (
-                      <Lock className="h-3.5 w-3.5 text-[#D9EAD3]/75" />
-                    )}
-                  </div>
-                )}
-
-                {/* Scenic outer forest border for Middle & Right zones */}
-                {!isLeftZone && !walkable && (
-                  <div className="pointer-events-none flex items-center justify-center opacity-70">
-                    {(r + c) % 2 === 0 && <Trees className="h-5 w-5 text-[#27431A]" />}
-                  </div>
-                )}
-
-                {/* Subtle Ranch Fence Markers */}
-                {isRanchFenceEdge && (
-                  <div className="pointer-events-none absolute inset-x-1 top-1 h-1 rounded-full bg-[#92400E]/40" />
-                )}
-
-                {/* Build placement preview highlight */}
-                {buildHighlight === 'valid' && (
-                  <div className="pointer-events-none absolute inset-0.5 rounded-md border-2 border-emerald-300 bg-emerald-400/40" />
-                )}
-                {buildHighlight === 'invalid' && (
-                  <div className="pointer-events-none absolute inset-0.5 rounded-md border-2 border-rose-400 bg-rose-500/45" />
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {hoverTile && !buildKind && hoverWalkable && (
+          <div
+            className="pointer-events-none absolute z-10 rounded-md border border-white/55 bg-white/12"
+            style={{
+              left: hoverTile.col * TILE_PX + 1,
+              top: hoverTile.row * TILE_PX + 1,
+              width: TILE_PX - 2,
+              height: TILE_PX - 2,
+            }}
+          />
+        )}
 
         {/* Zone Signposts along the top edge of each zone */}
         <div
-          className="pointer-events-none absolute z-10 flex items-center gap-1.5 rounded-xl border border-[#8B5E3C] bg-[#FFFDF7]/90 px-3 py-1 text-xs font-bold text-[#3B2818] shadow-md"
-          style={{ left: 6.1 * TILE_PX, top: 2.8 * TILE_PX }}
+          className="pointer-events-none absolute z-10 flex items-center gap-1.5 rounded-xl border border-[#8B5E3C] bg-[#FFFDF7]/94 px-3 py-1 text-xs font-bold text-[#3B2818] shadow-md whitespace-nowrap"
+          style={{
+            left: (layout.minCol + 2.1) * TILE_PX,
+            top: (layout.minRow - 0.9) * TILE_PX,
+          }}
         >
           <Home className="h-3.5 w-3.5 text-amber-600" />
-          <span>โซนฟาร์มผัก & บ้าน</span>
+          <span>โซนฟาร์มผัก & บ้าน ({farmSize}×{farmSize})</span>
         </div>
 
         <div
-          className="pointer-events-none absolute z-10 flex items-center gap-1.5 rounded-xl border border-[#8B5E3C] bg-[#FFFDF7]/90 px-3 py-1 text-xs font-bold text-[#3B2818] shadow-md"
-          style={{ left: 19.2 * TILE_PX, top: 2.6 * TILE_PX }}
+          className="pointer-events-none absolute z-10 flex items-center gap-1.5 rounded-xl border border-[#8B5E3C] bg-[#FFFDF7]/94 px-3 py-1 text-xs font-bold text-[#3B2818] shadow-md whitespace-nowrap"
+          style={{ left: (layout.ranchStartCol + 3.2) * TILE_PX, top: 2.6 * TILE_PX }}
         >
           <PawPrint className="h-3.5 w-3.5 text-rose-500" />
           <span>โซนคอกสัตว์ & ผสมพันธุ์</span>
         </div>
 
         <div
-          className="pointer-events-none absolute z-10 flex items-center gap-1.5 rounded-xl border border-[#475569] bg-[#FFFDF7]/90 px-3 py-1 text-xs font-bold text-[#1E293B] shadow-md"
-          style={{ left: 28.4 * TILE_PX, top: 2.6 * TILE_PX }}
+          className="pointer-events-none absolute z-10 flex items-center gap-1.5 rounded-xl border border-[#475569] bg-[#FFFDF7]/94 px-3 py-1 text-xs font-bold text-[#1E293B] shadow-md whitespace-nowrap"
+          style={{ left: (layout.dungeonStartCol + 2.4) * TILE_PX, top: 2.6 * TILE_PX }}
         >
           <Flame className="h-3.5 w-3.5 text-purple-600" />
           <span>โซนตลาด NPC & ดันเจียน</span>
@@ -824,10 +762,10 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         {/* Middle Zone: Ranch Breeding Pavilion (Clickable -> Opens Breeding Modal) */}
         <div
           style={{
-            left: RANCH_PAVILION.col * TILE_PX,
-            top: RANCH_PAVILION.row * TILE_PX,
-            width: RANCH_PAVILION.size * TILE_PX,
-            height: RANCH_PAVILION.size * TILE_PX,
+            left: layout.ranchPavilion.col * TILE_PX,
+            top: layout.ranchPavilion.row * TILE_PX,
+            width: layout.ranchPavilion.size * TILE_PX,
+            height: layout.ranchPavilion.size * TILE_PX,
           }}
           className="pointer-events-none absolute z-10"
         >
@@ -850,7 +788,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         {/* Middle Zone: Roaming Animals in the Open Meadow */}
         {meadowAnimals.map((item) => {
           const point = meadowRoamPositions[item.key] ?? { dx: 60, dy: 30, flip: false };
-          const baseLeft = 16.8 * TILE_PX;
+          const baseLeft = (layout.ranchStartCol + 0.8) * TILE_PX;
           const baseTop = 9 * TILE_PX;
           const species = item.pet ? item.pet.species : item.breeder!.species;
           const rarity = item.pet ? item.pet.rarity : undefined;
@@ -1023,8 +961,8 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         <div
           className="pointer-events-none absolute z-10 flex flex-col items-center justify-center"
           style={{
-            left: MARKET_STALL.col * TILE_PX,
-            top: MARKET_STALL.row * TILE_PX - 6,
+            left: layout.marketStall.col * TILE_PX,
+            top: layout.marketStall.row * TILE_PX - 6,
             width: TILE_PX,
             height: TILE_PX,
           }}
@@ -1050,10 +988,10 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         {/* Right Zone: Dungeon Portal Arch (Clickable -> Opens Dungeon Modal) */}
         <div
           style={{
-            left: DUNGEON_PORTAL.col * TILE_PX,
-            top: DUNGEON_PORTAL.row * TILE_PX,
-            width: DUNGEON_PORTAL.size * TILE_PX,
-            height: DUNGEON_PORTAL.size * TILE_PX,
+            left: layout.dungeonPortal.col * TILE_PX,
+            top: layout.dungeonPortal.row * TILE_PX,
+            width: layout.dungeonPortal.size * TILE_PX,
+            height: layout.dungeonPortal.size * TILE_PX,
           }}
           className="pointer-events-none absolute z-10"
         >
@@ -1184,7 +1122,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
       >
         {/* Anchored NPC Order Popover Card */}
         {isNpcOrderOpen && npcCustomer && npcOrderDetails && (
-          <div className="pointer-events-auto w-[340px] max-w-full rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7]/95 backdrop-blur-md p-4 shadow-2xl">
+          <div className="pointer-events-auto w-[340px] max-w-full rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7]/96 p-4 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#EADBC8] bg-[#FAF4EA]">
@@ -1270,7 +1208,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
         {/* Anchored Floating Build Drawer */}
         {isBuildMenuOpen && (
-          <div className="pointer-events-auto w-full max-w-3xl rounded-2xl border border-amber-300 bg-[#FFFDF7]/95 backdrop-blur-md p-3.5 shadow-2xl">
+          <div className="pointer-events-auto w-full max-w-3xl rounded-2xl border border-amber-300 bg-[#FFFDF7]/96 p-3.5 shadow-2xl">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <p className="font-display text-sm font-bold text-[#3B2818]">
@@ -1343,7 +1281,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         )}
 
         {/* Translucent Floating Bottom Tool & Action Dock */}
-        <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto rounded-2xl border border-[#DFCBB0]/90 bg-[#FFFDF7]/88 backdrop-blur-md px-3 py-2 shadow-xl">
+        <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/94 px-3 py-2 shadow-xl">
           {/* Primary Tools */}
           <button
             type="button"
@@ -1447,29 +1385,27 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             <span>สร้างของ</span>
           </button>
 
-          {/* Land Expansion Button */}
+          {/* Infinite Land Expansion Button with Next Size & Scaling Cost */}
           <button
             type="button"
-            disabled={!canExpand}
             onClick={onExpandLand}
-            title={
-              unlockedSize >= MAP_GRID_SIZE
-                ? 'ขยายพื้นที่ครบ 16×16 แล้ว'
-                : `ขยายพื้นที่ฟาร์ม (${unlockedSize}×${unlockedSize} → ${unlockedSize + 1}×${unlockedSize + 1}) ใช้ไม้ ${materials.plank}/${EXPAND_COST_PLANK} · หมุด ${materials.peg}/${EXPAND_COST_PEG}`
-            }
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-              unlockedSize >= MAP_GRID_SIZE
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 cursor-default'
-                : canExpand
-                ? 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer'
-                : 'bg-stone-100 text-stone-500 border border-stone-200 cursor-not-allowed'
+            title={`ขยายพื้นที่ฟาร์ม (${farmSize}×${farmSize} → ${expansionCost.nextFarmSize}×${expansionCost.nextFarmSize}) · ไม้ ${materials.plank}/${expansionCost.planks} · หมุด ${materials.peg}/${expansionCost.pegs} · เงิน ${coins.toLocaleString('th-TH')}/${expansionCost.coins.toLocaleString('th-TH')}฿`}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+              canExpand
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
+                : 'bg-amber-50 text-amber-950 border border-amber-300 hover:bg-amber-100'
             }`}
           >
-            <Expand className="h-3.5 w-3.5" />
+            <Expand className="h-3.5 w-3.5 shrink-0" />
             <span>
-              {unlockedSize >= MAP_GRID_SIZE
-                ? '16×16'
-                : `ขยาย ${unlockedSize}×${unlockedSize}`}
+              ขยายพื้นที่ {farmSize}×{farmSize}→{expansionCost.nextFarmSize}×{expansionCost.nextFarmSize}
+            </span>
+            <span
+              className={`rounded-lg px-1.5 py-0.5 text-[10px] font-bold ${
+                canExpand ? 'bg-black/20 text-white' : 'bg-white text-[#5C4028] border border-amber-200'
+              }`}
+            >
+              ไม้ {materials.plank}/{expansionCost.planks} · หมุด {materials.peg}/{expansionCost.pegs} · {expansionCost.coins.toLocaleString('th-TH')}฿
             </span>
           </button>
 
@@ -1553,7 +1489,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             ))}
         </div>
 
-        <div className="pointer-events-auto w-[248px] rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/92 backdrop-blur-md p-2.5 shadow-xl">
+        <div className="pointer-events-auto w-[248px] rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/94 p-2.5 shadow-xl">
           {/* Header + Seed Chooser for Plant All */}
           <div className="mb-2 flex items-center justify-between gap-1.5">
             <span className="font-display text-[11px] font-bold text-[#3B2818] whitespace-nowrap">

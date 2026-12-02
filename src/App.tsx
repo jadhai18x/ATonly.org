@@ -11,6 +11,7 @@ import {
   MapPin,
   PawPrint,
   RotateCcw,
+  Shield,
   ShieldCheck,
   Store,
   Swords,
@@ -23,12 +24,8 @@ import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { AuthModal } from './components/AuthModal';
 import { CharacterStudio } from './components/CharacterStudio';
 import { BossLootDrops, DungeonArena } from './components/DungeonArena';
-import {
-  DUNGEON_PORTAL,
-  GridFarmMap,
-  MARKET_STALL,
-  RANCH_PAVILION,
-} from './components/GridFarmMap';
+import { EquipmentGearPanel } from './components/EquipmentGearPanel';
+import { GridFarmMap } from './components/GridFarmMap';
 import { HouseUpgradeModal } from './components/HouseUpgradeModal';
 import { PetManagerModal } from './components/PetManagerModal';
 import { BreedOutcome, RanchBreedingView } from './components/RanchBreedingView';
@@ -56,8 +53,7 @@ import {
   CharacterConfig,
   CropId,
   DRAGON_POTION_PRICE,
-  EXPAND_COST_PEG,
-  EXPAND_COST_PLANK,
+  EQUIPMENT_ITEMS,
   FRUIT_SELL_PRICE,
   FRUIT_TREE_INTERVAL_SEC,
   FloatingPopup,
@@ -65,6 +61,7 @@ import {
   GOD_BREED_MIN_LEVEL,
   GOD_SPECIES_ORDER,
   GameState,
+  GearSlot,
   HOUSE_MAX_PENS,
   HOUSE_UPGRADES,
   INITIAL_CHARACTER,
@@ -74,7 +71,6 @@ import {
   LEGENDARY_BREED_CHANCE,
   LEGENDARY_BREED_MIN_LEVEL,
   LEGENDARY_SPECIES_ORDER,
-  MAP_GRID_SIZE,
   MATERIAL_ORDER,
   MATERIALS,
   MapEntity,
@@ -85,18 +81,21 @@ import {
   NPC_WAIT_DURATION_SEC,
   NpcCustomerOrder,
   OffspringAnimal,
+  OwnedGearItem,
   PASSIVE_SKILLS,
   PET_MAX_LEVEL,
   PET_PRODUCTION_SECONDS_BY_LEVEL,
-  PET_UPGRADE_COSTS,
   PassiveSkillId,
   PlotData,
   RARITY_META,
   SACRED_POTION_PRICE,
-  WORLD_COLS,
-  WORLD_ROWS,
+  checkPetUpgradeRequirements,
+  getExpansionCost,
+  getWorldLayout,
+  isFixedWorldLandmark,
   isTileUnlocked,
   isTileWalkable,
+  normalizeExpansionNumbers,
   normalizeRarity,
 } from './types/game';
 import { farmSound } from './utils/sound';
@@ -164,58 +163,69 @@ function loadSavedState(): GameState {
       });
     }
 
-    const unlockedSize = Math.max(
-      8,
-      Math.min(MAP_GRID_SIZE, Number(parsed.unlockedSize ?? 8))
+    const { farmSize, expansionLevel } = normalizeExpansionNumbers(
+      parsed.farmSize ?? parsed.unlockedSize,
+      parsed.expansionLevel
     );
+    const layout = getWorldLayout(farmSize);
     const houseLevel = Math.max(1, Math.min(3, Number(parsed.houseLevel ?? 1)));
+    const parsedRow = Number(parsed.playerPos?.row ?? 7);
+    const parsedCol = Number(parsed.playerPos?.col ?? 5);
 
     return {
-      coins: parsed.coins,
-      potions: typeof parsed.potions === 'number' ? parsed.potions : 2,
-      dragonPotions: typeof parsed.dragonPotions === 'number' ? parsed.dragonPotions : 0,
-      sacredPotions: typeof parsed.sacredPotions === 'number' ? parsed.sacredPotions : 0,
+      coins: Number(parsed.coins ?? 160) || 0,
+      potions: Number(parsed.potions ?? 2) || 0,
+      dragonPotions: Number(parsed.dragonPotions ?? 0) || 0,
+      sacredPotions: Number(parsed.sacredPotions ?? 0) || 0,
       seeds: {
-        carrot: Number(parsed.seeds.carrot ?? 0),
-        corn: Number(parsed.seeds.corn ?? 0),
-        tomato: Number(parsed.seeds.tomato ?? 0),
+        carrot: Number(parsed.seeds.carrot ?? 0) || 0,
+        corn: Number(parsed.seeds.corn ?? 0) || 0,
+        tomato: Number(parsed.seeds.tomato ?? 0) || 0,
       },
       harvested: {
-        carrot: Number(parsed.harvested.carrot ?? 0),
-        corn: Number(parsed.harvested.corn ?? 0),
-        tomato: Number(parsed.harvested.tomato ?? 0),
+        carrot: Number(parsed.harvested.carrot ?? 0) || 0,
+        corn: Number(parsed.harvested.corn ?? 0) || 0,
+        tomato: Number(parsed.harvested.tomato ?? 0) || 0,
       },
-      fruitCount: Number(parsed.fruitCount ?? 0),
+      fruitCount: Number(parsed.fruitCount ?? 0) || 0,
       animalProducts: {
-        egg: Number(parsed.animalProducts?.egg ?? 0),
-        milk: Number(parsed.animalProducts?.milk ?? 0),
-        wool: Number(parsed.animalProducts?.wool ?? 0),
-        truffle: Number(parsed.animalProducts?.truffle ?? 0),
-        fluff: Number(parsed.animalProducts?.fluff ?? 0),
+        egg: Number(parsed.animalProducts?.egg ?? 0) || 0,
+        milk: Number(parsed.animalProducts?.milk ?? 0) || 0,
+        wool: Number(parsed.animalProducts?.wool ?? 0) || 0,
+        truffle: Number(parsed.animalProducts?.truffle ?? 0) || 0,
+        fluff: Number(parsed.animalProducts?.fluff ?? 0) || 0,
       },
       materials: {
-        plank: Number(parsed.materials?.plank ?? 3),
-        peg: Number(parsed.materials?.peg ?? 3),
-        nail: Number(parsed.materials?.nail ?? 2),
-        stone: Number(parsed.materials?.stone ?? 1),
-        hammer: Number(parsed.materials?.hammer ?? 0),
+        plank: Number(parsed.materials?.plank ?? 3) || 0,
+        peg: Number(parsed.materials?.peg ?? 3) || 0,
+        nail: Number(parsed.materials?.nail ?? 2) || 0,
+        stone: Number(parsed.materials?.stone ?? 1) || 0,
+        hammer: Number(parsed.materials?.hammer ?? 0) || 0,
       },
-      unlockedSize,
+      unlockedSize: farmSize,
+      farmSize,
+      expansionLevel,
       houseLevel,
       playerPos: {
-        row: Math.max(0, Math.min(WORLD_ROWS - 1, Number(parsed.playerPos?.row ?? 7))),
-        col: Math.max(0, Math.min(WORLD_COLS - 1, Number(parsed.playerPos?.col ?? 5))),
+        row: Math.max(
+          layout.worldMinRow,
+          Math.min(layout.worldMaxRow, Number.isFinite(parsedRow) ? parsedRow : 7)
+        ),
+        col: Math.max(
+          layout.worldMinCol,
+          Math.min(layout.worldMaxCol, Number.isFinite(parsedCol) ? parsedCol : 5)
+        ),
       },
       mapEntities,
       plots: syncPlotsFromEntities(mapEntities),
-      totalHarvestedCount: Number(parsed.totalHarvestedCount ?? 0),
-      totalEarnedCoins: Number(parsed.totalEarnedCoins ?? 0),
+      totalHarvestedCount: Number(parsed.totalHarvestedCount ?? 0) || 0,
+      totalEarnedCoins: Number(parsed.totalEarnedCoins ?? 0) || 0,
       character: parsed.character ?? INITIAL_CHARACTER,
       fatherBreeder: parsed.fatherBreeder ?? null,
       motherBreeder: parsed.motherBreeder ?? null,
       offspring: Array.isArray(parsed.offspring)
         ? parsed.offspring.map((pet) => {
-            const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, Number(pet.level ?? 1)));
+            const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, Number(pet.level ?? 1) || 1));
             const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[lvl] ?? 20;
             const species = ANIMAL_SPECIES[pet.species] ? pet.species : 'pig';
             return {
@@ -236,6 +246,13 @@ function loadSavedState(): GameState {
       breedSuccessCount: Number(parsed.breedSuccessCount ?? 0),
       breedFailCount: Number(parsed.breedFailCount ?? 0),
       bossClears: parsed.bossClears ?? {},
+      gearInventory: Array.isArray(parsed.gearInventory)
+        ? parsed.gearInventory.filter((g) => g && EQUIPMENT_ITEMS[g.defId])
+        : [],
+      equippedGear: {
+        weaponUid: parsed.equippedGear?.weaponUid ?? null,
+        armorUid: parsed.equippedGear?.armorUid ?? null,
+      },
     };
   } catch {
     return INITIAL_GAME_STATE;
@@ -331,7 +348,7 @@ function buildRandomNpcOrder(state: GameState, now: number): NpcCustomerOrder {
   };
 }
 
-type ActiveModal = 'SHOP' | 'RANCH' | 'DUNGEON' | 'CHARACTER' | null;
+type ActiveModal = 'SHOP' | 'RANCH' | 'DUNGEON' | 'GEAR' | 'CHARACTER' | null;
 
 export default function App() {
   const [game, setGame] = useState<GameState>(loadSavedState);
@@ -640,19 +657,9 @@ export default function App() {
   // --- Map Movement, Expansion & Construction Handlers ---
   const handleWalkToTile = useCallback((row: number, col: number) => {
     setGame((prev) => {
-      if (!isTileWalkable(row, col, prev.unlockedSize)) return prev;
-      const inPavilion =
-        row >= RANCH_PAVILION.row &&
-        row < RANCH_PAVILION.row + RANCH_PAVILION.size &&
-        col >= RANCH_PAVILION.col &&
-        col < RANCH_PAVILION.col + RANCH_PAVILION.size;
-      const inStall = row === MARKET_STALL.row && col === MARKET_STALL.col;
-      const inPortal =
-        row >= DUNGEON_PORTAL.row &&
-        row < DUNGEON_PORTAL.row + DUNGEON_PORTAL.size &&
-        col >= DUNGEON_PORTAL.col &&
-        col < DUNGEON_PORTAL.col + DUNGEON_PORTAL.size;
-      if (inPavilion || inStall || inPortal) return prev;
+      const size = prev.farmSize ?? prev.unlockedSize;
+      if (!isTileWalkable(row, col, size)) return prev;
+      if (isFixedWorldLandmark(row, col, size)) return prev;
       const blocked = prev.mapEntities.some(
         (ent) =>
           row >= ent.row &&
@@ -667,52 +674,89 @@ export default function App() {
 
   const handleWalkToZone = useCallback((zone: 'FARM' | 'RANCH' | 'DUNGEON') => {
     setGame((prev) => {
+      const size = prev.farmSize ?? prev.unlockedSize;
+      const layout = getWorldLayout(size);
       const target =
         zone === 'FARM'
           ? { row: 7, col: 5 }
           : zone === 'RANCH'
-          ? { row: 7, col: 20 }
-          : { row: 7, col: 28 };
-      if (!isTileWalkable(target.row, target.col, prev.unlockedSize)) return prev;
+          ? { row: 7, col: layout.ranchStartCol + 4 }
+          : { row: 7, col: layout.dungeonStartCol + 2 };
+      if (!isTileWalkable(target.row, target.col, size)) return prev;
       return { ...prev, playerPos: target };
     });
   }, []);
 
   const handleExpandLand = useCallback(() => {
-    setGame((prev) => {
-      if (prev.unlockedSize >= MAP_GRID_SIZE) {
-        farmSound.playSoftWarn();
-        setStatusMessage('พื้นที่ฟาร์มขยายครบ 16×16 ช่องแล้ว!');
-        return prev;
-      }
+    const current = latestGameRef.current;
+    const curSize = current.farmSize ?? current.unlockedSize;
+    const curLevel = current.expansionLevel ?? 0;
+    const cost = getExpansionCost(curLevel, curSize);
+
+    const missing: string[] = [];
+    if ((Number(current.materials.plank) || 0) < cost.planks) {
+      missing.push(`ไม้กระดาน ${cost.planks} (มี ${current.materials.plank})`);
+    }
+    if ((Number(current.materials.peg) || 0) < cost.pegs) {
+      missing.push(`หมุดปักเขต ${cost.pegs} (มี ${current.materials.peg})`);
+    }
+    if ((Number(current.coins) || 0) < cost.coins) {
+      missing.push(
+        `เงิน ${cost.coins.toLocaleString('th-TH')}฿ (มี ${current.coins.toLocaleString('th-TH')}฿)`
+      );
+    }
+
+    if (missing.length > 0) {
+      farmSound.playSoftWarn();
+      pushPopup('player-hud', 'ทรัพยากรไม่พอขยายพื้นที่', 'warn');
+      setStatusMessage(`ขยายพื้นที่ ${cost.nextFarmSize}×${cost.nextFarmSize} ต้องใช้: ${missing.join(' · ')}`);
       if (
-        prev.materials.plank < EXPAND_COST_PLANK ||
-        prev.materials.peg < EXPAND_COST_PEG
+        (Number(current.materials.plank) || 0) < cost.planks ||
+        (Number(current.materials.peg) || 0) < cost.pegs
       ) {
-        farmSound.playSoftWarn();
-        setStatusMessage(
-          `ต้องใช้ไม้กระดาน ${EXPAND_COST_PLANK} ชิ้น และหมุดปักเขต ${EXPAND_COST_PEG} ชิ้น (ซื้อได้ที่แท็บ NPC วัสดุ)`
-        );
         setShopTab('NPC');
+      }
+      return;
+    }
+
+    farmSound.playBuy();
+    pushPopup(
+      'player-hud',
+      `ขยายเป็น ${cost.nextFarmSize}×${cost.nextFarmSize}!`,
+      'harvest'
+    );
+    setStatusMessage(
+      `ขยายพื้นที่ฟาร์มเป็น ${cost.nextFarmSize}×${cost.nextFarmSize} ช่องเรียบร้อย! (-${cost.coins.toLocaleString('th-TH')}฿, ไม้ -${cost.planks}, หมุด -${cost.pegs})`
+    );
+
+    setGame((prev) => {
+      const prevSize = prev.farmSize ?? prev.unlockedSize;
+      const prevLevel = prev.expansionLevel ?? 0;
+      const innerCost = getExpansionCost(prevLevel, prevSize);
+      if (
+        (Number(prev.materials.plank) || 0) < innerCost.planks ||
+        (Number(prev.materials.peg) || 0) < innerCost.pegs ||
+        (Number(prev.coins) || 0) < innerCost.coins
+      ) {
         return prev;
       }
 
-      const nextSize = prev.unlockedSize + 1;
-      farmSound.playBuy();
-      setStatusMessage(
-        `ขยายพื้นที่เป็น ${nextSize}×${nextSize} ช่องเรียบร้อย!`
-      );
+      const nextSize = innerCost.nextFarmSize;
+      const nextLevel = prevLevel + 1;
       return {
         ...prev,
+        coins: Math.max(0, Number(prev.coins) - innerCost.coins),
         unlockedSize: nextSize,
+        farmSize: nextSize,
+        expansionLevel: nextLevel,
         materials: {
           ...prev.materials,
-          plank: prev.materials.plank - EXPAND_COST_PLANK,
-          peg: prev.materials.peg - EXPAND_COST_PEG,
+          plank: Math.max(0, Number(prev.materials.plank) - innerCost.planks),
+          peg: Math.max(0, Number(prev.materials.peg) - innerCost.pegs),
         },
       };
     });
-  }, []);
+  }, [pushPopup]);
 
   const handlePlaceBuilding = useCallback(
     (row: number, col: number, kind: BuildItemKind) => {
@@ -721,6 +765,7 @@ export default function App() {
       setNowMs(now);
 
       setGame((prev) => {
+        const size = prev.farmSize ?? prev.unlockedSize;
         if (kind === 'house' && prev.mapEntities.some((e) => e.kind === 'house')) {
           farmSound.playSoftWarn();
           setStatusMessage('มีบ้านฟาร์มครบ 1 หลังแล้ว · คลิกที่บ้านบนแผนที่เพื่ออัปเกรดเลเวล');
@@ -740,7 +785,7 @@ export default function App() {
         // Check footprint bounds & collision
         for (let r = row; r < row + def.size; r++) {
           for (let c = col; c < col + def.size; c++) {
-            if (!isTileUnlocked(r, c, prev.unlockedSize)) {
+            if (!isTileUnlocked(r, c, size)) {
               farmSound.playSoftWarn();
               setStatusMessage('ไม่สามารถสร้างในพื้นที่ล็อกได้ · กดปุ่มขยายพื้นที่ก่อน');
               return prev;
@@ -798,8 +843,9 @@ export default function App() {
           prev.playerPos.col >= col &&
           prev.playerPos.col < col + def.size
         ) {
+          const layout = getWorldLayout(size);
           nextPlayerPos = {
-            row: Math.max(0, row - 1),
+            row: Math.max(layout.worldMinRow, row - 1),
             col,
           };
         }
@@ -1572,42 +1618,63 @@ export default function App() {
       const now = Date.now();
       setNowMs(now);
 
+      const snapshot = latestGameRef.current;
+      const targetSnapshot = snapshot.offspring.find((p) => p.id === petId);
+      if (!targetSnapshot) return;
+
+      const check = checkPetUpgradeRequirements(
+        targetSnapshot.level,
+        snapshot.coins,
+        snapshot.harvested,
+        snapshot.fruitCount
+      );
+
+      if (!check.nextUpgrade) {
+        farmSound.playSoftWarn();
+        setStatusMessage(check.summaryMessageTh);
+        return;
+      }
+
+      if (!check.canUpgrade) {
+        farmSound.playSoftWarn();
+        setStatusMessage(`อัปเกรด ${targetSnapshot.name} เป็น Lv.${check.nextUpgrade.targetLevel} ไม่ได้: ${check.summaryMessageTh}`);
+        return;
+      }
+
+      const cfg = check.nextUpgrade;
+      farmSound.playBreedSuccess();
+      pushPopup(petId, `Lv.${cfg.targetLevel}!`, 'harvest');
+      setStatusMessage(
+        `อัปเกรด ${targetSnapshot.name} เป็น Lv.${cfg.targetLevel} แล้ว! HP +${cfg.hpGain} · ATK +${cfg.atkGain} และผลิตไอเทมเร็วขึ้น`
+      );
+
       setGame((prev) => {
         const target = prev.offspring.find((p) => p.id === petId);
         if (!target) return prev;
-        const currentLvl = Math.max(1, Math.min(PET_MAX_LEVEL, target.level ?? 1));
-        if (currentLvl >= PET_MAX_LEVEL) {
-          farmSound.playSoftWarn();
-          return prev;
-        }
-
-        const cfg = PET_UPGRADE_COSTS[currentLvl + 1];
-        if (!cfg) return prev;
-
-        const hasCoins = prev.coins >= cfg.coinCost;
-        const hasCrops = CROP_ORDER.every(
-          (cid) => prev.harvested[cid] >= (cfg.cropsCost[cid] ?? 0)
+        const innerCheck = checkPetUpgradeRequirements(
+          target.level,
+          prev.coins,
+          prev.harvested,
+          prev.fruitCount
         );
-        const hasFruits = prev.fruitCount >= cfg.fruitCost;
-
-        if (!hasCoins || !hasCrops || !hasFruits) {
-          farmSound.playSoftWarn();
-          setStatusMessage('เหรียญหรือผลผลิตฟาร์มยังไม่พอสำหรับอัปเกรดสัตว์เลี้ยง');
+        if (!innerCheck.nextUpgrade || !innerCheck.canUpgrade) {
           return prev;
         }
+        const innerCfg = innerCheck.nextUpgrade;
 
         const nextHarvested = { ...prev.harvested };
         CROP_ORDER.forEach((cid) => {
-          const req = cfg.cropsCost[cid] ?? 0;
-          if (req > 0) nextHarvested[cid] = Math.max(0, nextHarvested[cid] - req);
+          const req = Number(innerCfg.cropsCost[cid] ?? 0);
+          const curOwned = Number(nextHarvested[cid] ?? 0);
+          if (req > 0) nextHarvested[cid] = Math.max(0, curOwned - req);
         });
 
         const nextProdIntervalMs =
-          (PET_PRODUCTION_SECONDS_BY_LEVEL[cfg.targetLevel] ?? 6) * 1000;
+          (PET_PRODUCTION_SECONDS_BY_LEVEL[innerCfg.targetLevel] ?? 6) * 1000;
 
         const nextOffspring = prev.offspring.map((p) => {
           if (p.id !== petId) return p;
-          const nextMaxHp = p.maxHp + cfg.hpGain;
+          const nextMaxHp = Number(p.maxHp ?? 0) + Number(innerCfg.hpGain);
           const nextReadyAt =
             p.productReadyAt != null && p.productReadyAt > now
               ? Math.min(p.productReadyAt, now + nextProdIntervalMs)
@@ -1615,26 +1682,20 @@ export default function App() {
 
           return {
             ...p,
-            level: cfg.targetLevel,
+            level: innerCfg.targetLevel,
             maxHp: nextMaxHp,
             hp: nextMaxHp,
-            atk: p.atk + cfg.atkGain,
-            def: p.def + cfg.defGain,
+            atk: Number(p.atk ?? 0) + Number(innerCfg.atkGain),
+            def: Number(p.def ?? 0) + Number(innerCfg.defGain),
             productReadyAt: nextReadyAt,
           };
         });
 
-        farmSound.playBreedSuccess();
-        pushPopup(petId, `Lv.${cfg.targetLevel}!`, 'harvest');
-        setStatusMessage(
-          `อัปเกรด ${target.name} เป็น Lv.${cfg.targetLevel} แล้ว! HP +${cfg.hpGain} · ATK +${cfg.atkGain} และผลิตไอเทมเร็วขึ้น`
-        );
-
         return {
           ...prev,
-          coins: prev.coins - cfg.coinCost,
+          coins: Math.max(0, Number(prev.coins ?? 0) - Number(innerCfg.coinCost)),
           harvested: nextHarvested,
-          fruitCount: prev.fruitCount - cfg.fruitCost,
+          fruitCount: Math.max(0, Number(prev.fruitCount ?? 0) - Number(innerCfg.fruitCost)),
           offspring: nextOffspring,
         };
       });
@@ -2211,6 +2272,34 @@ export default function App() {
     });
   };
 
+  const handleEquipGear = useCallback((uid: string) => {
+    setGame((prev) => {
+      const target = prev.gearInventory.find((g) => g.uid === uid);
+      if (!target) return prev;
+      const def = EQUIPMENT_ITEMS[target.defId];
+      if (!def) return prev;
+      farmSound.playBuy();
+      setStatusMessage(`สวมใส่ ${def.nameTh} ให้ทีมสัตว์เลี้ยงเรียบร้อย!`);
+      return {
+        ...prev,
+        equippedGear: {
+          ...prev.equippedGear,
+          ...(def.slot === 'weapon' ? { weaponUid: uid } : { armorUid: uid }),
+        },
+      };
+    });
+  }, []);
+
+  const handleUnequipGear = useCallback((slot: GearSlot) => {
+    setGame((prev) => ({
+      ...prev,
+      equippedGear: {
+        ...prev.equippedGear,
+        ...(slot === 'weapon' ? { weaponUid: null } : { armorUid: null }),
+      },
+    }));
+  }, []);
+
   const handleBattleVictory = (
     boss: BossDef,
     participantIds: string[],
@@ -2225,6 +2314,26 @@ export default function App() {
         }
       });
 
+      const nextGearInventory: OwnedGearItem[] = [...prev.gearInventory];
+      const now = Date.now();
+      drops.gearDefIds.forEach((defId, idx) => {
+        if (!EQUIPMENT_ITEMS[defId]) return;
+        const existingIdx = nextGearInventory.findIndex((g) => g.defId === defId);
+        if (existingIdx >= 0) {
+          nextGearInventory[existingIdx] = {
+            ...nextGearInventory[existingIdx],
+            quantity: nextGearInventory[existingIdx].quantity + 1,
+          };
+        } else {
+          nextGearInventory.push({
+            uid: `gear-${defId}-${now}-${idx}`,
+            defId,
+            quantity: 1,
+            obtainedAt: now,
+          });
+        }
+      });
+
       return {
         ...prev,
         coins: prev.coins + boss.rewardCoins,
@@ -2232,6 +2341,7 @@ export default function App() {
         dragonPotions: prev.dragonPotions + drops.dragonPotions,
         sacredPotions: prev.sacredPotions + drops.sacredPotions,
         materials: nextMaterials,
+        gearInventory: nextGearInventory,
         totalEarnedCoins: prev.totalEarnedCoins + boss.rewardCoins,
         offspring: prev.offspring.map((child) =>
           participantIds.includes(child.id)
@@ -2284,16 +2394,21 @@ export default function App() {
       showResetConfirm
   );
 
+  const worldLayout = useMemo(
+    () => getWorldLayout(game.farmSize ?? game.unlockedSize),
+    [game.farmSize, game.unlockedSize]
+  );
+
   const currentZoneId: 'FARM' | 'RANCH' | 'DUNGEON' =
-    game.playerPos.col < 16
+    game.playerPos.col < worldLayout.ranchStartCol
       ? 'FARM'
-      : game.playerPos.col < 26
+      : game.playerPos.col < worldLayout.dungeonStartCol
       ? 'RANCH'
       : 'DUNGEON';
 
   const currentZoneLabel =
     currentZoneId === 'FARM'
-      ? 'โซนฟาร์มผัก'
+      ? `โซนฟาร์มผัก (${worldLayout.farmSize}×${worldLayout.farmSize})`
       : currentZoneId === 'RANCH'
       ? 'โซนคอกสัตว์'
       : 'โซนตลาด & ดันเจียน';
@@ -2301,16 +2416,18 @@ export default function App() {
   const modalTitleMap: Record<Exclude<ActiveModal, null>, string> = {
     SHOP: 'ร้านค้าและตลาดกลาง',
     RANCH: 'คอกสัตว์ & โรงผสมพันธุ์',
-    DUNGEON: 'ดันเจียนบอส 4 ระดับ',
+    DUNGEON: 'ดันเจียน & ล่าอุปกรณ์',
+    GEAR: 'อุปกรณ์สวมใส่ (Gear)',
     CHARACTER: 'ห้องแต่งตัวตัวละคร',
   };
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#527C3E] text-[#2B241D]">
-      {/* Fullscreen Interactive 3-Zone 2.5D Game World with Smooth Camera Follow */}
+      {/* Fullscreen Interactive 3-Zone 2.5D/3D Game World with Smooth Camera Follow */}
       <GridFarmMap
         character={game.character}
-        unlockedSize={game.unlockedSize}
+        farmSize={game.farmSize ?? game.unlockedSize}
+        expansionLevel={game.expansionLevel ?? 0}
         houseLevel={game.houseLevel}
         playerPos={game.playerPos}
         mapEntities={game.mapEntities}
@@ -2364,9 +2481,9 @@ export default function App() {
         onOpenDungeon={() => setActiveModal('DUNGEON')}
       />
 
-      {/* Floating Top HUD (Translucent Frosted Overlay, never pushes world down) */}
+      {/* Floating Top HUD (Translucent Overlay, never pushes world down) */}
       <header className="pointer-events-none fixed top-3 inset-x-3 z-30 flex flex-col items-center gap-2">
-        <div className="pointer-events-auto flex w-full max-w-[1400px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DFCBB0]/90 bg-[#FFFDF7]/86 backdrop-blur-md px-3.5 py-2 shadow-lg">
+        <div className="pointer-events-auto flex w-full max-w-[1400px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/94 px-3.5 py-2 shadow-lg">
           {/* Left: Brand + Live Zone Switcher (Walks camera across 3 zones) */}
           <div className="flex items-center gap-2.5 shrink-0">
             <span className="font-display text-base sm:text-lg font-bold tracking-tight text-[#3B2818] whitespace-nowrap">
@@ -2470,6 +2587,19 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setActiveModal(activeModal === 'GEAR' ? null : 'GEAR')}
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                activeModal === 'GEAR'
+                  ? 'bg-amber-600 text-white'
+                  : 'border border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+              }`}
+            >
+              <Shield className="h-3.5 w-3.5" />
+              <span>อุปกรณ์</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveModal(activeModal === 'CHARACTER' ? null : 'CHARACTER')}
               className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 activeModal === 'CHARACTER'
@@ -2548,7 +2678,7 @@ export default function App() {
         {/* Compact Floating Status / Sync Strip */}
         <div className="pointer-events-none flex flex-wrap items-center justify-center gap-2 max-w-[1100px]">
           {cloudError && (
-            <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50/95 backdrop-blur-md px-3 py-1 text-[11px] font-medium text-rose-900 shadow-md">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50/96 px-3 py-1 text-[11px] font-medium text-rose-900 shadow-md">
               <span>ซิงค์ข้อมูลไม่สำเร็จ: {cloudError}</span>
               {authUser && (
                 <button
@@ -2563,7 +2693,7 @@ export default function App() {
           )}
 
           {!cloudError && authReady && !authUser && (
-            <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-[#DFCBB0] bg-[#FFFDF7]/88 backdrop-blur-md px-3 py-1 text-[11px] text-[#5C4028] shadow-sm">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-[#DFCBB0] bg-[#FFFDF7]/94 px-3 py-1 text-[11px] text-[#5C4028] shadow-sm">
               <span>
                 {pendingAuthEmail
                   ? `รอยืนยันอีเมล ${pendingAuthEmail}`
@@ -2579,7 +2709,7 @@ export default function App() {
             </div>
           )}
 
-          <div className="rounded-xl bg-[#2B241D]/70 backdrop-blur-xs px-3 py-1 text-[11px] font-medium text-[#FFFDF7] shadow-sm">
+          <div className="rounded-xl bg-[#2B241D]/82 px-3 py-1 text-[11px] font-medium text-[#FFFDF7] shadow-sm">
             {statusMessage}
           </div>
         </div>
@@ -2588,7 +2718,7 @@ export default function App() {
       {/* Centered Popup Modal for Shop / Ranch Breeding / Dungeon / Character */}
       {activeModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-5"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-5"
           onClick={() => setActiveModal(null)}
         >
           <div
@@ -2683,6 +2813,10 @@ export default function App() {
                   offspring={game.offspring}
                   selectedPartyIds={game.selectedPartyIds}
                   bossClears={game.bossClears}
+                  gearInventory={game.gearInventory}
+                  equippedGear={game.equippedGear}
+                  onEquipGear={handleEquipGear}
+                  onUnequipGear={handleUnequipGear}
                   onTogglePartyMember={handleTogglePartyMember}
                   onGoToRanch={() => setActiveModal('RANCH')}
                   onBattleVictory={handleBattleVictory}
@@ -2690,6 +2824,16 @@ export default function App() {
                   onPlayHeal={() => farmSound.playHeal()}
                   onPlayVictory={() => farmSound.playBreedSuccess()}
                   onPlayFail={() => farmSound.playBreedFail()}
+                />
+              )}
+
+              {activeModal === 'GEAR' && (
+                <EquipmentGearPanel
+                  gearInventory={game.gearInventory}
+                  equippedGear={game.equippedGear}
+                  onEquipGear={handleEquipGear}
+                  onUnequipGear={handleUnequipGear}
+                  onGoToEquipmentDungeon={() => setActiveModal('DUNGEON')}
                 />
               )}
 
@@ -2779,7 +2923,7 @@ export default function App() {
           >
             <div className="flex items-center justify-between gap-4">
               <h2 id="help-title" className="font-display text-lg font-bold text-[#3B2818]">
-                วิธีเล่นฟาร์มตามใจฉัน 16×16 & ดันเจียน
+                วิธีเล่นฟาร์มตามใจฉัน (ขยายพื้นที่ไม่จำกัด) & ดันเจียน
               </h2>
               <button
                 type="button"
@@ -2793,8 +2937,8 @@ export default function App() {
 
             <ol className="mt-4 space-y-2.5 text-sm text-[#4A3525] leading-relaxed">
               <li>
-                <strong className="font-semibold text-[#3B2818]">1. ขยายพื้นที่ 16×16:</strong>{' '}
-                เริ่มต้นเดินและสร้างได้ 8×8 ช่อง · กดปุ่มขยายพื้นที่ (ไม้กระดาน 3 + หมุดปักเขต 3) เพื่อปลดล็อกเพิ่มทีละแถว
+                <strong className="font-semibold text-[#3B2818]">1. ขยายพื้นที่แบบไร้ขีดจำกัด:</strong>{' '}
+                เริ่มต้น 8×8 ช่อง · กดปุ่มขยายพื้นที่ (เพิ่มทีละ +2 ช่อง เป็น 10×10, 12×12, 14×14 ไปได้เรื่อยๆ ไม่จำกัด) ด้วยไม้กระดาน หมุดปักเขต และเงิน
               </li>
               <li>
                 <strong className="font-semibold text-[#3B2818]">2. โหมดก่อสร้าง & ต้นไม้ผล:</strong>{' '}

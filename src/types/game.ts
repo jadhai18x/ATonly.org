@@ -132,7 +132,39 @@ export interface OffspringAnimal {
   createdAt: number;
 }
 
-export type BossDifficulty = 'Easy' | 'Hard' | 'Hell' | 'Impossible';
+export type BossDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Hell' | 'Impossible';
+
+export type GearSlot = 'weapon' | 'armor';
+export type GearTier = 1 | 2 | 3 | 4;
+
+export interface GearItemDef {
+  id: string;
+  slot: GearSlot;
+  tier: GearTier;
+  rarity: AnimalRarity;
+  nameTh: string;
+  descriptionTh: string;
+  bonusAtk: number;
+  bonusHp: number;
+}
+
+export interface OwnedGearItem {
+  uid: string;
+  defId: string;
+  quantity: number;
+  obtainedAt: number;
+}
+
+export interface EquippedGearState {
+  weaponUid: string | null;
+  armorUid: string | null;
+}
+
+export type EquipmentBossMechanic =
+  | 'stun_charge'
+  | 'evade_double'
+  | 'aoe_def_break'
+  | 'enrage_lifesteal';
 
 export interface BossDef {
   id: string;
@@ -156,6 +188,13 @@ export interface BossDef {
   rewardMaterials?: Partial<Record<MaterialId, number>>;
   rareLandItemLabelTh?: string;
   recommendedAtk: number;
+  isEquipmentDungeon?: boolean;
+  mechanic?: EquipmentBossMechanic;
+  skillTitleTh?: string;
+  skillDescTh?: string;
+  dropGearTier?: GearTier;
+  dropWeaponId?: string;
+  dropArmorId?: string;
 }
 
 export interface CropDefinition {
@@ -261,7 +300,9 @@ export interface GameState {
   fruitCount: number;
   animalProducts: Record<AnimalProductId, number>;
   materials: Record<MaterialId, number>;
-  unlockedSize: number; // 8..16
+  unlockedSize: number; // Mirror of farmSize (starts at 8, grows by +2 infinitely)
+  farmSize: number; // Current farm grid dimension (8 -> 10 -> 12 -> 14 ...)
+  expansionLevel: number; // Number of expansions performed (0, 1, 2, ...)
   houseLevel: number; // 1..3
   playerPos: { row: number; col: number };
   mapEntities: MapEntity[];
@@ -276,9 +317,13 @@ export interface GameState {
   breedSuccessCount: number;
   breedFailCount: number;
   bossClears: Record<string, number>;
+  gearInventory: OwnedGearItem[];
+  equippedGear: EquippedGearState;
 }
 
-export const MAP_GRID_SIZE = 16;
+export const STARTER_FARM_SIZE = 8;
+export const EXPAND_STEP = 2;
+export const MAP_GRID_SIZE = 16; // Legacy baseline reference only (no longer caps expansion)
 export const WORLD_COLS = 36;
 export const WORLD_ROWS = 16;
 export const FRUIT_TREE_INTERVAL_SEC = 15;
@@ -286,6 +331,59 @@ export const FRUIT_SELL_PRICE = 35;
 
 export const EXPAND_COST_PLANK = 3;
 export const EXPAND_COST_PEG = 3;
+
+export interface ExpansionCost {
+  expansionLevel: number;
+  currentFarmSize: number;
+  nextFarmSize: number;
+  planks: number;
+  pegs: number;
+  coins: number;
+}
+
+export function normalizeExpansionNumbers(
+  farmSizeRaw: unknown,
+  expansionLevelRaw?: unknown
+): { farmSize: number; expansionLevel: number } {
+  const parsedSize = Number(farmSizeRaw);
+  const hasValidSize = Number.isFinite(parsedSize) && parsedSize >= STARTER_FARM_SIZE;
+  const parsedLevel = Number(expansionLevelRaw);
+  const hasValidLevel = Number.isFinite(parsedLevel) && parsedLevel >= 0;
+
+  if (hasValidLevel && !hasValidSize) {
+    const level = Math.floor(parsedLevel);
+    return {
+      expansionLevel: level,
+      farmSize: STARTER_FARM_SIZE + level * EXPAND_STEP,
+    };
+  }
+
+  const farmSize = hasValidSize ? Math.floor(parsedSize) : STARTER_FARM_SIZE;
+  const expansionLevel = hasValidLevel
+    ? Math.floor(parsedLevel)
+    : Math.max(0, Math.floor((farmSize - STARTER_FARM_SIZE) / EXPAND_STEP));
+
+  return { farmSize, expansionLevel };
+}
+
+export function getExpansionCost(
+  expansionLevel: number,
+  currentFarmSize?: number
+): ExpansionCost {
+  const safeLevel = Math.max(0, Math.floor(Number(expansionLevel) || 0));
+  const safeSize = Math.max(
+    STARTER_FARM_SIZE,
+    Math.floor(Number(currentFarmSize) || STARTER_FARM_SIZE + safeLevel * EXPAND_STEP)
+  );
+  return {
+    expansionLevel: safeLevel,
+    currentFarmSize: safeSize,
+    nextFarmSize: safeSize + EXPAND_STEP,
+    planks: 3 + safeLevel * 2,
+    pegs: 3 + safeLevel * 2,
+    coins: 500 * (safeLevel + 1),
+  };
+}
 
 export const BREEDING_POTION_PRICE = 40;
 export const BREEDING_POTION_PACK3_PRICE = 110;
@@ -565,33 +663,146 @@ export const HOUSE_UPGRADES: Record<2 | 3, HouseUpgradeConfig> = {
   },
 };
 
-export function getUnlockedBounds(unlockedSize: number): {
+export interface WorldLayout {
+  farmSize: number;
+  expansionLevel: number;
+  minRow: number;
+  maxRow: number;
+  minCol: number;
+  maxCol: number;
+  ranchStartCol: number;
+  ranchEndCol: number;
+  dungeonStartCol: number;
+  dungeonEndCol: number;
+  roadMinCol: number;
+  roadMaxCol: number;
+  worldMinRow: number;
+  worldMaxRow: number;
+  worldMinCol: number;
+  worldMaxCol: number;
+  worldCols: number;
+  worldRows: number;
+  ranchPavilion: { row: number; col: number; size: number };
+  marketStall: { row: number; col: number; size: number };
+  dungeonPortal: { row: number; col: number; size: number };
+  npcStartCol: number;
+}
+
+export function getUnlockedBounds(farmSize: number): {
   minRow: number;
   maxRow: number;
   minCol: number;
   maxCol: number;
 } {
-  const clamped = Math.max(8, Math.min(MAP_GRID_SIZE, unlockedSize));
-  const min = Math.floor((MAP_GRID_SIZE - clamped) / 2);
-  const max = min + clamped - 1;
-  return { minRow: min, maxRow: max, minCol: min, maxCol: max };
+  const safeSize = Math.max(STARTER_FARM_SIZE, Math.floor(Number(farmSize) || STARTER_FARM_SIZE));
+  const extra = safeSize - STARTER_FARM_SIZE;
+  const growBefore = Math.floor(extra / 2);
+  const growAfter = Math.ceil(extra / 2);
+  return {
+    minRow: 4 - growBefore,
+    maxRow: 11 + growAfter,
+    minCol: 4 - growBefore,
+    maxCol: 11 + growAfter,
+  };
 }
 
-export function isTileUnlocked(row: number, col: number, unlockedSize: number): boolean {
-  const b = getUnlockedBounds(unlockedSize);
+export function getWorldLayout(farmSize: number): WorldLayout {
+  const safeSize = Math.max(STARTER_FARM_SIZE, Math.floor(Number(farmSize) || STARTER_FARM_SIZE));
+  const expansionLevel = Math.max(0, Math.floor((safeSize - STARTER_FARM_SIZE) / EXPAND_STEP));
+  const { minRow, maxRow, minCol, maxCol } = getUnlockedBounds(safeSize);
+
+  // Keep Ranch & Dungeon at classic cols 16..35 until farm east edge approaches col 15, then shift smoothly east
+  const ranchStartCol = Math.max(16, maxCol + 2);
+  const ranchEndCol = ranchStartCol + 9;
+  const dungeonStartCol = ranchStartCol + 10;
+  const dungeonEndCol = dungeonStartCol + 9;
+
+  const worldMinRow = Math.min(0, minRow - 2);
+  const worldMaxRow = Math.max(15, maxRow + 2);
+  const worldMinCol = Math.min(0, minCol - 2);
+  const worldMaxCol = dungeonEndCol;
+
+  return {
+    farmSize: safeSize,
+    expansionLevel,
+    minRow,
+    maxRow,
+    minCol,
+    maxCol,
+    ranchStartCol,
+    ranchEndCol,
+    dungeonStartCol,
+    dungeonEndCol,
+    roadMinCol: 4,
+    roadMaxCol: dungeonEndCol - 2,
+    worldMinRow,
+    worldMaxRow,
+    worldMinCol,
+    worldMaxCol,
+    worldCols: worldMaxCol - worldMinCol + 1,
+    worldRows: worldMaxRow - worldMinRow + 1,
+    ranchPavilion: { row: 4, col: ranchStartCol + 4, size: 2 },
+    marketStall: { row: 5, col: dungeonStartCol + 1, size: 1 },
+    dungeonPortal: { row: 4, col: dungeonStartCol + 5, size: 2 },
+    npcStartCol: dungeonEndCol - 1,
+  };
+}
+
+export function isTileUnlocked(row: number, col: number, farmSize: number): boolean {
+  const b = getUnlockedBounds(farmSize);
   return row >= b.minRow && row <= b.maxRow && col >= b.minCol && col <= b.maxCol;
 }
 
-export function isTileWalkable(row: number, col: number, unlockedSize: number): boolean {
-  if (row < 0 || row >= WORLD_ROWS || col < 0 || col >= WORLD_COLS) return false;
-  // Left Zone (0..15): unlocked farm grid
-  if (col < MAP_GRID_SIZE && isTileUnlocked(row, col, unlockedSize)) return true;
+export function isFixedWorldLandmark(row: number, col: number, farmSize: number): boolean {
+  const layout = getWorldLayout(farmSize);
+  const inPavilion =
+    row >= layout.ranchPavilion.row &&
+    row < layout.ranchPavilion.row + layout.ranchPavilion.size &&
+    col >= layout.ranchPavilion.col &&
+    col < layout.ranchPavilion.col + layout.ranchPavilion.size;
+  const inStall = row === layout.marketStall.row && col === layout.marketStall.col;
+  const inPortal =
+    row >= layout.dungeonPortal.row &&
+    row < layout.dungeonPortal.row + layout.dungeonPortal.size &&
+    col >= layout.dungeonPortal.col &&
+    col < layout.dungeonPortal.col + layout.dungeonPortal.size;
+  return inPavilion || inStall || inPortal;
+}
+
+export function isTileWalkable(row: number, col: number, farmSize: number): boolean {
+  const layout = getWorldLayout(farmSize);
+  if (
+    row < layout.worldMinRow ||
+    row > layout.worldMaxRow ||
+    col < layout.worldMinCol ||
+    col > layout.worldMaxCol
+  ) {
+    return false;
+  }
+  // Left Zone: unlocked infinite farm grid
+  if (isTileUnlocked(row, col, farmSize)) return true;
   // Connecting scenic road from farm plaza through ranch to dungeon plaza
-  if (row >= 6 && row <= 8 && col >= 4 && col <= 33) return true;
-  // Middle Zone (16..25): Animal Ranch meadow
-  if (col >= 16 && col <= 25 && row >= 3 && row <= 12) return true;
-  // Right Zone (26..34): NPC Market & Dungeon entrance plaza
-  if (col >= 26 && col <= 34 && row >= 3 && row <= 12) return true;
+  if (row >= 6 && row <= 8 && col >= layout.roadMinCol && col <= layout.roadMaxCol) {
+    return true;
+  }
+  // Middle Zone: Animal Ranch meadow
+  if (
+    col >= layout.ranchStartCol &&
+    col <= layout.ranchEndCol &&
+    row >= 3 &&
+    row <= 12
+  ) {
+    return true;
+  }
+  // Right Zone: NPC Market & Dungeon entrance plaza
+  if (
+    col >= layout.dungeonStartCol &&
+    col <= layout.dungeonEndCol - 1 &&
+    row >= 3 &&
+    row <= 12
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -758,6 +969,113 @@ export const PET_UPGRADE_COSTS: Record<number, PetUpgradeCost> = {
     defGain: 18,
   },
 };
+
+export interface PetUpgradeRequirementIssue {
+  key: string;
+  labelTh: string;
+  required: number;
+  owned: number;
+  unitTh: string;
+  messageTh: string;
+}
+
+export function checkPetUpgradeRequirements(
+  currentLevelRaw: unknown,
+  coinsRaw: unknown,
+  harvestedRaw: Partial<Record<CropId, unknown>> | undefined,
+  fruitCountRaw: unknown
+): {
+  currentLevel: number;
+  nextUpgrade: PetUpgradeCost | null;
+  canUpgrade: boolean;
+  issues: PetUpgradeRequirementIssue[];
+  summaryMessageTh: string;
+} {
+  const parsedLevel = Number(currentLevelRaw ?? 1);
+  const currentLevel = Math.max(
+    1,
+    Math.min(PET_MAX_LEVEL, Number.isFinite(parsedLevel) ? Math.floor(parsedLevel) : 1)
+  );
+
+  if (currentLevel >= PET_MAX_LEVEL) {
+    return {
+      currentLevel,
+      nextUpgrade: null,
+      canUpgrade: false,
+      issues: [],
+      summaryMessageTh: `สัตว์เลี้ยงอยู่ระดับสูงสุด (Lv.${PET_MAX_LEVEL}) แล้ว`,
+    };
+  }
+
+  const nextUpgrade = PET_UPGRADE_COSTS[currentLevel + 1] ?? null;
+  if (!nextUpgrade) {
+    return {
+      currentLevel,
+      nextUpgrade: null,
+      canUpgrade: false,
+      issues: [],
+      summaryMessageTh: `ไม่พบข้อมูลอัปเกรดสำหรับ Lv.${currentLevel + 1}`,
+    };
+  }
+
+  const issues: PetUpgradeRequirementIssue[] = [];
+
+  const ownedCoins = Number(coinsRaw ?? 0);
+  const safeCoins = Number.isFinite(ownedCoins) ? ownedCoins : 0;
+  const reqCoins = Number(nextUpgrade.coinCost ?? 0);
+  if (safeCoins < reqCoins) {
+    issues.push({
+      key: 'coins',
+      labelTh: 'เหรียญทอง',
+      required: reqCoins,
+      owned: safeCoins,
+      unitTh: 'บาท',
+      messageTh: `ต้องการ เหรียญทอง ${reqCoins.toLocaleString('th-TH')} บาท (คุณมี ${safeCoins.toLocaleString('th-TH')} บาท)`,
+    });
+  }
+
+  CROP_ORDER.forEach((cid) => {
+    const req = Number(nextUpgrade.cropsCost?.[cid] ?? 0);
+    if (req <= 0) return;
+    const rawOwned = Number(harvestedRaw?.[cid] ?? 0);
+    const owned = Number.isFinite(rawOwned) ? rawOwned : 0;
+    if (owned < req) {
+      const nameTh = CROPS[cid].nameTh;
+      issues.push({
+        key: `harvested.${cid}`,
+        labelTh: nameTh,
+        required: req,
+        owned,
+        unitTh: 'ชิ้น',
+        messageTh: `ต้องการ ${nameTh} [${cid}] ${req} ชิ้น (คุณมี ${owned} ชิ้น)`,
+      });
+    }
+  });
+
+  const reqFruit = Number(nextUpgrade.fruitCost ?? 0);
+  if (reqFruit > 0) {
+    const rawFruit = Number(fruitCountRaw ?? 0);
+    const ownedFruit = Number.isFinite(rawFruit) ? rawFruit : 0;
+    if (ownedFruit < reqFruit) {
+      issues.push({
+        key: 'fruitCount',
+        labelTh: 'ผลไม้สด',
+        required: reqFruit,
+        owned: ownedFruit,
+        unitTh: 'ชิ้น',
+        messageTh: `ต้องการ ผลไม้สด [fruitCount] ${reqFruit} ชิ้น (คุณมี ${ownedFruit} ชิ้น)`,
+      });
+    }
+  }
+
+  return {
+    currentLevel,
+    nextUpgrade,
+    canUpgrade: issues.length === 0,
+    issues,
+    summaryMessageTh: issues.map((i) => i.messageTh).join(' · '),
+  };
+}
 
 export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   pig: {
@@ -985,6 +1303,186 @@ export const DUNGEON_BOSSES: BossDef[] = [
   },
 ];
 
+export const DAILY_DUNGEON_MAX_ENTRIES = 5;
+
+export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
+  eq_weapon_1: {
+    id: 'eq_weapon_1',
+    slot: 'weapon',
+    tier: 1,
+    rarity: 'Common',
+    nameTh: 'ไม้ตีหมาฟาร์มบ้าน',
+    descriptionTh: 'อาวุธระดับ 1 (Common) เพิ่ม ATK +50 ให้สัตว์เลี้ยงทั้งทีม',
+    bonusAtk: 50,
+    bonusHp: 0,
+  },
+  eq_armor_1: {
+    id: 'eq_armor_1',
+    slot: 'armor',
+    tier: 1,
+    rarity: 'Common',
+    nameTh: 'เสื้อผ้าฝ้ายกันเขี้ยว',
+    descriptionTh: 'ชุดเกราะระดับ 1 (Common) เพิ่ม HP +200 ให้สัตว์เลี้ยงทั้งทีม',
+    bonusAtk: 0,
+    bonusHp: 200,
+  },
+  eq_weapon_2: {
+    id: 'eq_weapon_2',
+    slot: 'weapon',
+    tier: 2,
+    rarity: 'Rare',
+    nameTh: 'ดาบสายลมล่านก',
+    descriptionTh: 'อาวุธระดับ 2 (Rare) เพิ่ม ATK +250 ให้สัตว์เลี้ยงทั้งทีม',
+    bonusAtk: 250,
+    bonusHp: 0,
+  },
+  eq_armor_2: {
+    id: 'eq_armor_2',
+    slot: 'armor',
+    tier: 2,
+    rarity: 'Rare',
+    nameTh: 'เกราะหนังเบาปราดเปรียว',
+    descriptionTh: 'ชุดเกราะระดับ 2 (Rare) เพิ่ม HP +1,000 ให้สัตว์เลี้ยงทั้งทีม',
+    bonusAtk: 0,
+    bonusHp: 1000,
+  },
+  eq_weapon_3: {
+    id: 'eq_weapon_3',
+    slot: 'weapon',
+    tier: 3,
+    rarity: 'Legendary',
+    nameTh: 'หอกทองคำทะลวงปฐพี',
+    descriptionTh: 'อาวุธระดับ 3 (Legendary) เพิ่ม ATK +1,200 ให้สัตว์เลี้ยงทั้งทีม',
+    bonusAtk: 1200,
+    bonusHp: 0,
+  },
+  eq_armor_3: {
+    id: 'eq_armor_3',
+    slot: 'armor',
+    tier: 3,
+    rarity: 'Legendary',
+    nameTh: 'ชุดเกราะราชินีแม่บ้านเหล็ก',
+    descriptionTh: 'ชุดเกราะระดับ 3 (Legendary) เพิ่ม HP +5,000 ให้สัตว์เลี้ยงทั้งทีม',
+    bonusAtk: 0,
+    bonusHp: 5000,
+  },
+  eq_weapon_4: {
+    id: 'eq_weapon_4',
+    slot: 'weapon',
+    tier: 4,
+    rarity: 'God',
+    nameTh: 'ดาบเพลิงอเวจีเทพเจ้า',
+    descriptionTh: 'อาวุธระดับ 4 (God) เพิ่ม ATK +5,000 ให้สัตว์เลี้ยงทั้งทีม',
+    bonusAtk: 5000,
+    bonusHp: 0,
+  },
+  eq_armor_4: {
+    id: 'eq_armor_4',
+    slot: 'armor',
+    tier: 4,
+    rarity: 'God',
+    nameTh: 'เกราะอมตะสุริยเทพ',
+    descriptionTh: 'ชุดเกราะระดับ 4 (God) เพิ่ม HP +25,000 ให้สัตว์เลี้ยงทั้งทีม',
+    bonusAtk: 0,
+    bonusHp: 25000,
+  },
+};
+
+export const EQUIPMENT_DUNGEON_BOSSES: BossDef[] = [
+  {
+    id: 'fat_hound_chase',
+    stage: 1,
+    difficulty: 'Easy',
+    dungeonNameTh: 'ลานหมาอ้วน (ระดับ 1)',
+    nameTh: 'หมาอ้วนไล่ล่า',
+    subtitleTh: 'ระดับที่ 1 (ง่าย - Easy) · ดรอปอาวุธ & เกราะ Common',
+    maxHp: 3000,
+    atk: 150,
+    hasArmor: false,
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 1.8,
+    rewardCoins: 300,
+    rewardPotions: 1,
+    recommendedAtk: 120,
+    isEquipmentDungeon: true,
+    mechanic: 'stun_charge',
+    skillTitleTh: 'พุ่งชนมึนงง',
+    skillDescTh: 'พุ่งชนเป้าหมาย ทำให้สัตว์ตัวนั้นติดมึนงง 1 เทิร์น',
+    dropGearTier: 1,
+    dropWeaponId: 'eq_weapon_1',
+    dropArmorId: 'eq_armor_1',
+  },
+  {
+    id: 'skinny_flying_dog',
+    stage: 2,
+    difficulty: 'Normal',
+    dungeonNameTh: 'หุบเขาลมกรด (ระดับ 2)',
+    nameTh: 'หมาผอมบินเลี่ยน',
+    subtitleTh: 'ระดับที่ 2 (ปานกลาง - Normal) · ดรอปอาวุธ & เกราะ Rare',
+    maxHp: 15000,
+    atk: 800,
+    hasArmor: false,
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 2.0,
+    rewardCoins: 1200,
+    rewardPotions: 1,
+    recommendedAtk: 650,
+    isEquipmentDungeon: true,
+    mechanic: 'evade_double',
+    skillTitleTh: 'บินหลบ & กัดซ้ำ 2 ครั้ง',
+    skillDescTh: 'บินหลบหลีกการโจมตี 30% และโจมตี 2 ครั้งต่อเทิร์น',
+    dropGearTier: 2,
+    dropWeaponId: 'eq_weapon_2',
+    dropArmorId: 'eq_armor_2',
+  },
+  {
+    id: 'chubby_housekeeper',
+    stage: 3,
+    difficulty: 'Hard',
+    dungeonNameTh: 'คฤหาสน์ปัดกวาด (ระดับ 3)',
+    nameTh: 'แม่บ้านจอมอ้วน',
+    subtitleTh: 'ระดับที่ 3 (ยากมาก - Hard) · ดรอปอาวุธ & เกราะ Legendary',
+    maxHp: 60000,
+    atk: 3000,
+    hasArmor: false,
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 2.0,
+    rewardCoins: 5000,
+    rewardPotions: 2,
+    recommendedAtk: 2800,
+    isEquipmentDungeon: true,
+    mechanic: 'aoe_def_break',
+    skillTitleTh: 'ฟาดไม้กวาดหมู่ & ลดเกราะ',
+    skillDescTh: 'ฟาดไม้กวาดโดนสัตว์เลี้ยงทุกตัวพร้อมกัน และลดพลังป้องกันทีมเรา',
+    dropGearTier: 3,
+    dropWeaponId: 'eq_weapon_3',
+    dropArmorId: 'eq_armor_3',
+  },
+  {
+    id: 'hell_ex_wife',
+    stage: 4,
+    difficulty: 'Hell',
+    dungeonNameTh: 'ขุมนรกอเวจี (ระดับ 4)',
+    nameTh: 'เมียเก่านรกแตก',
+    subtitleTh: 'ระดับที่ 4 (นรกแตก - Hell) · ดรอปอาวุธ & เกราะ God',
+    maxHp: 250000,
+    atk: 12000,
+    hasArmor: false,
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 2.2,
+    rewardCoins: 20000,
+    rewardPotions: 3,
+    recommendedAtk: 9500,
+    isEquipmentDungeon: true,
+    mechanic: 'enrage_lifesteal',
+    skillTitleTh: 'โหมดคลั่ง ×3 & ดูดเลือด',
+    skillDescTh: 'เลือดต่ำกว่า 50% ตีแรงขึ้น 3 เท่า และดูดเลือดทุกครั้งที่โจมตี',
+    dropGearTier: 4,
+    dropWeaponId: 'eq_weapon_4',
+    dropArmorId: 'eq_armor_4',
+  },
+];
+
 export const INITIAL_CHARACTER: CharacterConfig = {
   name: 'น้องมิ้นท์',
   gender: 'female',
@@ -1054,6 +1552,8 @@ export const INITIAL_GAME_STATE: GameState = {
     hammer: 0,
   },
   unlockedSize: 8,
+  farmSize: 8,
+  expansionLevel: 0,
   houseLevel: 1,
   playerPos: { row: 7, col: 5 },
   mapEntities: INITIAL_MAP_ENTITIES,
@@ -1068,4 +1568,9 @@ export const INITIAL_GAME_STATE: GameState = {
   breedSuccessCount: 0,
   breedFailCount: 0,
   bossClears: {},
+  gearInventory: [],
+  equippedGear: {
+    weaponUid: null,
+    armorUid: null,
+  },
 };

@@ -401,6 +401,115 @@ export const BossSprite: React.FC<{ bossId: string; size?: number; className?: s
     );
   }
 
+  if (bossId === 'fat_hound_chase') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
+        <ellipse cx="60" cy="104" rx="44" ry="10" fill="#78350F" opacity="0.26" />
+        {/* Chubby Hound Body */}
+        <ellipse cx="60" cy="70" rx="38" ry="29" fill="#D97706" stroke="#78350F" strokeWidth="3" />
+        <ellipse cx="60" cy="77" rx="25" ry="19" fill="#FDE68A" />
+        {/* Floppy Ears */}
+        <ellipse cx="26" cy="48" rx="9" ry="16" transform="rotate(-18 26 48)" fill="#92400E" stroke="#78350F" strokeWidth="2.5" />
+        <ellipse cx="94" cy="48" rx="9" ry="16" transform="rotate(18 94 48)" fill="#92400E" stroke="#78350F" strokeWidth="2.5" />
+        {/* Big Round Head */}
+        <circle cx="60" cy="52" r="26" fill="#F59E0B" stroke="#78350F" strokeWidth="3" />
+        {/* Spiked Collar */}
+        <path d="M35 72Q60 80 85 72" stroke="#DC2626" strokeWidth="6" strokeLinecap="round" />
+        <polygon points="46,75 49,81 43,81" fill="#E2E8F0" />
+        <polygon points="60,77 63,83 57,83" fill="#E2E8F0" />
+        <polygon points="74,75 77,81 71,81" fill="#E2E8F0" />
+        {/* Angry Brows & Eyes */}
+        <path d="M40 42L53 47" stroke="#451A03" strokeWidth="3" strokeLinecap="round" />
+        <path d="M80 42L67 47" stroke="#451A03" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="48" cy="49" r="3.6" fill="#1C1917" />
+        <circle cx="72" cy="49" r="3.6" fill="#1C1917" />
+        {/* Snout & Fangs */}
+        <ellipse cx="60" cy="60" rx="13" ry="9" fill="#FEF3C7" stroke="#78350F" strokeWidth="2" />
+        <ellipse cx="60" cy="56" rx="5.5" ry="3.8" fill="#1C1917" />
+        <polygon points="52,66 55,61 58,66" fill="#FFFFFF" />
+        <polygon points="62,66 65,61 68,66" fill="#FFFFFF" />
+      </svg>
+    );
+  }
+
+  if (bossId === 'skinny_flying_dog') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
+        <ellipse cx="60" cy="108" rx="30" ry="6" fill="#0369A1" opacity="0.22" />
+        {/* Bat/Sky Wings */}
+        <path d="M40 56L8 30L16 54L6 66L36 66Z" fill="#38BDF8" stroke="#0C4A6E" strokeWidth="2.5" strokeLinejoin="round" />
+        <path d="M80 56L112 30L104 54L114 66L84 66Z" fill="#38BDF8" stroke="#0C4A6E" strokeWidth="2.5" strokeLinejoin="round" />
+        {/* Lean Agile Body */}
+        <ellipse cx="60" cy="66" rx="16" ry="26" fill="#0284C7" stroke="#0C4A6E" strokeWidth="2.8" />
+        <ellipse cx="60" cy="69" rx="9" ry="17" fill="#BAE6FD" />
+        {/* Pointed Ears & Narrow Snout */}
+        <polygon points="44,35 38,14 55,28" fill="#0369A1" stroke="#0C4A6E" strokeWidth="2.3" strokeLinejoin="round" />
+        <polygon points="76,35 82,14 65,28" fill="#0369A1" stroke="#0C4A6E" strokeWidth="2.3" strokeLinejoin="round" />
+        <ellipse cx="60" cy="42" rx="18" ry="15" fill="#0EA5E9" stroke="#0C4A6E" strokeWidth="2.8" />
+        <circle cx="52" cy="40" r="3.4" fill="#FEF08A" stroke="#0C4A6E" strokeWidth="1.4" />
+        <circle cx="68" cy="40" r="3.4" fill="#FEF08A" stroke="#0C4A6E" strokeWidth="1.4" />
+        <ellipse cx="60" cy="49" rx="7" ry="4.5" fill="#E0F2FE" />
+        <circle cx="60" cy="47" r="2.8" fill="#0F172A" />
+        {/* Wind Swirls */}
+        <path d="M18 82Q34 76 44 84" stroke="#7DD3FC" strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M76 84Q88 76 102 82" stroke="#7DD3FC" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (bossId === 'chubby_housekeeper') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
+        <ellipse cx="60" cy="105" rx="42" ry="9" fill="#78350F" opacity="0.28" />
+        {/* Giant Broom */}
+        <line x1="20" y1="22" x2="98" y2="94" stroke="#92400E" strokeWidth="5" strokeLinecap="round" />
+        <path d="M84 78L108 92L94 106L74 90Z" fill="#FBBF24" stroke="#78350F" strokeWidth="2.5" strokeLinejoin="round" />
+        {/* Round Apron Dress */}
+        <path d="M26 96C24 66 36 52 60 52C84 52 96 66 94 96Z" fill="#7C3AED" stroke="#4C1D95" strokeWidth="3" />
+        <path d="M38 96C38 74 46 60 60 60C74 60 82 74 82 96Z" fill="#FFFFFF" stroke="#DDD6FE" strokeWidth="2" />
+        {/* Hair Bun & Head */}
+        <circle cx="60" cy="20" r="10" fill="#451A03" stroke="#292524" strokeWidth="2" />
+        <circle cx="60" cy="42" r="21" fill="#FED7AA" stroke="#7C2D12" strokeWidth="2.8" />
+        {/* Kerchief Headband */}
+        <path d="M39 36Q60 22 81 36" fill="#EC4899" stroke="#9D174D" strokeWidth="2.2" />
+        {/* Fierce Brows & Eyes */}
+        <path d="M46 39L56 42" stroke="#451A03" strokeWidth="2.8" strokeLinecap="round" />
+        <path d="M74 39L64 42" stroke="#451A03" strokeWidth="2.8" strokeLinecap="round" />
+        <circle cx="51" cy="44" r="3" fill="#1C1917" />
+        <circle cx="69" cy="44" r="3" fill="#1C1917" />
+        <path d="M52 53Q60 49 68 53" stroke="#9A3412" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (bossId === 'hell_ex_wife') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
+        <circle cx="60" cy="60" r="55" fill="#DC2626" opacity="0.22" />
+        <circle cx="60" cy="60" r="48" stroke="#FACC15" strokeWidth="2.5" strokeDasharray="6 4" opacity="0.8" />
+        <ellipse cx="60" cy="105" rx="40" ry="8" fill="#450A0A" opacity="0.45" />
+        {/* Devil Horns & Flame Hair */}
+        <path d="M38 34L22 10L48 24Z" fill="#991B1B" stroke="#FDE047" strokeWidth="2" strokeLinejoin="round" />
+        <path d="M82 34L98 10L72 24Z" fill="#991B1B" stroke="#FDE047" strokeWidth="2" strokeLinejoin="round" />
+        <path d="M28 60C22 34 38 22 60 22C82 22 98 34 92 60Z" fill="#450A0A" stroke="#EF4444" strokeWidth="2.5" />
+        {/* Crimson Gown */}
+        <path d="M34 98L42 62H78L86 98Z" fill="#7F1D1D" stroke="#FDE047" strokeWidth="2.5" strokeLinejoin="round" />
+        {/* Face */}
+        <circle cx="60" cy="47" r="19" fill="#FEE2E2" stroke="#7F1D1D" strokeWidth="2.8" />
+        {/* Glowing Crimson Eyes */}
+        <path d="M45 41L56 45" stroke="#7F1D1D" strokeWidth="2.8" strokeLinecap="round" />
+        <path d="M75 41L64 45" stroke="#7F1D1D" strokeWidth="2.8" strokeLinecap="round" />
+        <circle cx="51" cy="47" r="3.5" fill="#DC2626" stroke="#FEF08A" strokeWidth="1.2" />
+        <circle cx="69" cy="47" r="3.5" fill="#DC2626" stroke="#FEF08A" strokeWidth="1.2" />
+        {/* Wicked Grin */}
+        <path d="M51 55Q60 61 69 55" stroke="#991B1B" strokeWidth="2.6" strokeLinecap="round" />
+        {/* Aura Sparks */}
+        <polygon points="20,48 24,54 20,60 16,54" fill="#FDE047" />
+        <polygon points="100,48 104,54 100,60 96,54" fill="#FDE047" />
+      </svg>
+    );
+  }
+
   if (bossId === 'abyss_hell') {
     return (
       <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
@@ -450,3 +559,86 @@ export const BossSprite: React.FC<{ bossId: string; size?: number; className?: s
     </svg>
   );
 };
+
+interface GearSpriteProps {
+  defId: string;
+  size?: number;
+  className?: string;
+}
+
+export const GearSprite: React.FC<GearSpriteProps> = ({
+  defId,
+  size = 44,
+  className = '',
+}) => {
+  const isWeapon = defId.includes('weapon');
+  const tier = defId.endsWith('_4') ? 4 : defId.endsWith('_3') ? 3 : defId.endsWith('_2') ? 2 : 1;
+
+  const palette =
+    tier === 4
+      ? { primary: '#EF4444', secondary: '#FACC15', stroke: '#7F1D1D', aura: '#FEE2E2' }
+      : tier === 3
+      ? { primary: '#F59E0B', secondary: '#FEF08A', stroke: '#78350F', aura: '#FEF3C7' }
+      : tier === 2
+      ? { primary: '#0EA5E9', secondary: '#BAE6FD', stroke: '#0C4A6E', aura: '#E0F2FE' }
+      : { primary: '#94A3B8', secondary: '#E2E8F0', stroke: '#334155', aura: '#F1F5F9' };
+
+  if (isWeapon) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <circle cx="32" cy="32" r="28" fill={palette.aura} />
+        {/* Diagonal Sword / Spear */}
+        <path
+          d="M46 12L52 18L28 42L22 36Z"
+          fill={palette.primary}
+          stroke={palette.stroke}
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M46 12L52 12L52 18L30 40L24 34Z"
+          fill={palette.secondary}
+          opacity="0.7"
+        />
+        {/* Crossguard */}
+        <path d="M18 32L32 46" stroke={palette.stroke} strokeWidth="5" strokeLinecap="round" />
+        <path d="M18 32L32 46" stroke={palette.secondary} strokeWidth="2.5" strokeLinecap="round" />
+        {/* Hilt */}
+        <line x1="23" y1="41" x2="14" y2="50" stroke={palette.stroke} strokeWidth="4.5" strokeLinecap="round" />
+        <circle cx="13" cy="51" r="3.5" fill={palette.secondary} stroke={palette.stroke} strokeWidth="1.8" />
+        {tier >= 3 && (
+          <polygon points="18,16 20,21 25,23 20,25 18,30 16,25 11,23 16,21" fill={palette.secondary} />
+        )}
+      </svg>
+    );
+  }
+
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <circle cx="32" cy="32" r="28" fill={palette.aura} />
+      {/* Armor / Shield */}
+      <path
+        d="M18 16H46V31C46 43 32 51 32 51C32 51 18 43 18 31V16Z"
+        fill={palette.primary}
+        stroke={palette.stroke}
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M23 21H41V31C41 39 32 45 32 45C32 45 23 39 23 31V21Z"
+        fill={palette.secondary}
+        opacity="0.85"
+      />
+      <polygon
+        points="32,24 37,31 32,38 27,31"
+        fill={palette.primary}
+        stroke={palette.stroke}
+        strokeWidth="1.6"
+      />
+      {tier >= 3 && (
+        <circle cx="48" cy="18" r="3.5" fill={palette.secondary} stroke={palette.stroke} strokeWidth="1.2" />
+      )}
+    </svg>
+  );
+};
+

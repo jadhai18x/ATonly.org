@@ -2,6 +2,8 @@ import { User } from '@supabase/supabase-js';
 import {
   AnimalProductId,
   CropId,
+  EQUIPMENT_ITEMS,
+  EquippedGearState,
   GameState,
   INITIAL_CHARACTER,
   INITIAL_GAME_STATE,
@@ -10,11 +12,12 @@ import {
   MapEntity,
   MaterialId,
   OffspringAnimal,
+  OwnedGearItem,
   PET_MAX_LEVEL,
   PET_PRODUCTION_SECONDS_BY_LEVEL,
   PlotData,
-  WORLD_COLS,
-  WORLD_ROWS,
+  getWorldLayout,
+  normalizeExpansionNumbers,
   normalizeRarity,
 } from '../types/game';
 import { ADMIN_EMAIL, requireSupabase } from './supabase';
@@ -29,6 +32,8 @@ export interface PlayerInventoryPayload {
   fruitCount?: number;
   animalProducts?: Record<AnimalProductId, number>;
   unlockedSize?: number;
+  farmSize?: number;
+  expansionLevel?: number;
   houseLevel?: number;
   playerPos?: { row: number; col: number };
   materials?: Record<MaterialId, number>;
@@ -45,6 +50,8 @@ export interface PlayerInventoryPayload {
   breedSuccessCount?: number;
   breedFailCount?: number;
   bossClears?: Record<string, number>;
+  gearInventory?: OwnedGearItem[];
+  equippedGear?: EquippedGearState;
 }
 
 export interface PlayerProgressRow {
@@ -66,7 +73,13 @@ export interface AdminPlayerSummary {
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback = 0): number {
-  const n = typeof value === 'number' && Number.isFinite(value) ? Math.floor(value) : fallback;
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+      ? Number(value)
+      : NaN;
+  const n = Number.isFinite(parsed) ? Math.floor(parsed) : fallback;
   return Math.max(min, Math.min(max, n));
 }
 
@@ -122,6 +135,38 @@ function sanitizeOffspringList(raw?: OffspringAnimal[]): OffspringAnimal[] {
   });
 }
 
+function sanitizeGearInventory(raw?: OwnedGearItem[]): OwnedGearItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: OwnedGearItem[] = [];
+  for (const item of raw.slice(0, 100)) {
+    if (!item || typeof item.defId !== 'string' || !EQUIPMENT_ITEMS[item.defId]) continue;
+    const uid = String(item.uid || `gear-${item.defId}`);
+    if (seen.has(uid)) continue;
+    seen.add(uid);
+    out.push({
+      uid,
+      defId: item.defId,
+      quantity: clampInt(item.quantity, 1, 9999, 1),
+      obtainedAt: typeof item.obtainedAt === 'number' ? item.obtainedAt : Date.now(),
+    });
+  }
+  return out;
+}
+
+function sanitizeEquippedGear(
+  raw: EquippedGearState | undefined,
+  gearInventory: OwnedGearItem[]
+): EquippedGearState {
+  const validUids = new Set(gearInventory.map((g) => g.uid));
+  return {
+    weaponUid:
+      raw?.weaponUid && validUids.has(raw.weaponUid) ? raw.weaponUid : null,
+    armorUid:
+      raw?.armorUid && validUids.has(raw.armorUid) ? raw.armorUid : null,
+  };
+}
+
 function sanitizeMapEntities(
   entities?: MapEntity[],
   fallbackPlots?: PlotData[]
@@ -146,11 +191,11 @@ function sanitizeMapEntities(
     return INITIAL_MAP_ENTITIES.map((e) => ({ ...e }));
   }
 
-  return entities.slice(0, 256).map((e, idx) => ({
+  return entities.slice(0, 5000).map((e, idx) => ({
     id: String(e.id || `ent-${idx + 1}`),
     kind: e.kind ?? 'plot',
-    row: clampInt(e.row, 0, 15, 0),
-    col: clampInt(e.col, 0, 15, 0),
+    row: clampInt(e.row, -1000, 1000, 0),
+    col: clampInt(e.col, -1000, 1000, 0),
     size: e.size === 2 ? 2 : 1,
     plotStatus: e.plotStatus ?? 'EMPTY',
     cropId: e.cropId ?? null,
@@ -195,9 +240,14 @@ function buildPlayerProgressPayload(
   email?: string
 ): Omit<PlayerProgressRow, 'updated_at'> {
   const cleanEntities = sanitizeMapEntities(state.mapEntities);
+  const { farmSize, expansionLevel } = normalizeExpansionNumbers(
+    state.farmSize ?? state.unlockedSize,
+    state.expansionLevel
+  );
+  const layout = getWorldLayout(farmSize);
   return {
     user_id: uid,
-    gold: clampInt(state.coins, 0, 100000000, 100),
+    gold: clampInt(state.coins, 0, 1000000000, 100),
     inventory: {
       ...(email ? { email: email.slice(0, 254) } : {}),
       potions: clampInt(state.potions, 0, 1000000, 2),
@@ -205,11 +255,13 @@ function buildPlayerProgressPayload(
       sacredPotions: clampInt(state.sacredPotions, 0, 1000000, 0),
       fruitCount: clampInt(state.fruitCount, 0, 1000000, 0),
       animalProducts: sanitizeAnimalProducts(state.animalProducts),
-      unlockedSize: clampInt(state.unlockedSize, 8, 16, 8),
+      unlockedSize: farmSize,
+      farmSize,
+      expansionLevel,
       houseLevel: clampInt(state.houseLevel, 1, 3, 1),
       playerPos: {
-        row: clampInt(state.playerPos?.row, 0, WORLD_ROWS - 1, 7),
-        col: clampInt(state.playerPos?.col, 0, WORLD_COLS - 1, 5),
+        row: clampInt(state.playerPos?.row, layout.worldMinRow, layout.worldMaxRow, 7),
+        col: clampInt(state.playerPos?.col, layout.worldMinCol, layout.worldMaxCol, 5),
       },
       materials: sanitizeMaterials(state.materials),
       seeds: sanitizeCropCounts(state.seeds, INITIAL_GAME_STATE.seeds),
@@ -225,6 +277,8 @@ function buildPlayerProgressPayload(
       breedSuccessCount: clampInt(state.breedSuccessCount, 0, 1000000, 0),
       breedFailCount: clampInt(state.breedFailCount, 0, 1000000, 0),
       bossClears: state.bossClears ?? {},
+      gearInventory: sanitizeGearInventory(state.gearInventory),
+      equippedGear: sanitizeEquippedGear(state.equippedGear, sanitizeGearInventory(state.gearInventory)),
     },
     plots: derivePlotsFromEntities(cleanEntities),
   };
@@ -297,19 +351,26 @@ export async function syncUserAndLoadFarm(
   const cloud = existingProgress as PlayerProgressRow;
   const inv = (cloud.inventory ?? {}) as PlayerInventoryPayload;
   const cleanEntities = sanitizeMapEntities(inv.mapEntities, cloud.plots);
+  const { farmSize, expansionLevel } = normalizeExpansionNumbers(
+    inv.farmSize ?? inv.unlockedSize,
+    inv.expansionLevel
+  );
+  const layout = getWorldLayout(farmSize);
 
   const loadedState: GameState = {
-    coins: clampInt(cloud.gold, 0, 100000000, 100),
+    coins: clampInt(cloud.gold, 0, 1000000000, 100),
     potions: clampInt(inv.potions, 0, 1000000, INITIAL_GAME_STATE.potions),
     dragonPotions: clampInt(inv.dragonPotions, 0, 1000000, 0),
     sacredPotions: clampInt(inv.sacredPotions, 0, 1000000, 0),
     fruitCount: clampInt(inv.fruitCount, 0, 1000000, 0),
     animalProducts: sanitizeAnimalProducts(inv.animalProducts),
-    unlockedSize: clampInt(inv.unlockedSize, 8, 16, 8),
+    unlockedSize: farmSize,
+    farmSize,
+    expansionLevel,
     houseLevel: clampInt(inv.houseLevel, 1, 3, 1),
     playerPos: {
-      row: clampInt(inv.playerPos?.row, 0, WORLD_ROWS - 1, 7),
-      col: clampInt(inv.playerPos?.col, 0, WORLD_COLS - 1, 5),
+      row: clampInt(inv.playerPos?.row, layout.worldMinRow, layout.worldMaxRow, 7),
+      col: clampInt(inv.playerPos?.col, layout.worldMinCol, layout.worldMaxCol, 5),
     },
     materials: sanitizeMaterials(inv.materials),
     seeds: sanitizeCropCounts(inv.seeds, INITIAL_GAME_STATE.seeds),
@@ -328,6 +389,11 @@ export async function syncUserAndLoadFarm(
     breedSuccessCount: clampInt(inv.breedSuccessCount, 0, 1000000, 0),
     breedFailCount: clampInt(inv.breedFailCount, 0, 1000000, 0),
     bossClears: inv.bossClears ?? {},
+    gearInventory: sanitizeGearInventory(inv.gearInventory),
+    equippedGear: sanitizeEquippedGear(
+      inv.equippedGear,
+      sanitizeGearInventory(inv.gearInventory)
+    ),
   };
 
   return {

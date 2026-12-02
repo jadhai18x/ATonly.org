@@ -377,7 +377,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
           <div className="divide-y divide-[#EFE3D2]">
             <div className="py-3 text-xs text-[#6F553C]">
               <strong className="font-semibold text-[#3B2818]">ร้านลุงไม้ (NPC ช่างไม้):</strong>{' '}
-              จำหน่ายไอเทมสำหรับขยายพื้นที่ 16×16 และอัปเกรดบ้านฟาร์ม
+              จำหน่ายไอเทมสำหรับขยายพื้นที่ฟาร์มแบบไม่จำกัดและอัปเกรดบ้านฟาร์ม
             </div>
 
             {MATERIAL_ORDER.map((matId) => {
