@@ -1,0 +1,404 @@
+import React from 'react';
+import { AnimalProductId, MaterialId, NpcPersona } from '../types/game';
+
+export const AnimalProductIcon: React.FC<{
+  id: AnimalProductId;
+  size?: number;
+  className?: string;
+}> = ({ id, size = 28, className = '' }) => {
+  if (id === 'egg') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <path
+          d="M32 10C21 10 14 25 14 38C14 49 22 55 32 55C42 55 50 49 50 38C50 25 43 10 32 10Z"
+          fill="#FEF3C7"
+          stroke="#B45309"
+          strokeWidth="2.6"
+        />
+        <ellipse cx="25" cy="27" rx="3.5" ry="6" transform="rotate(-18 25 27)" fill="#FFFFFF" opacity="0.85" />
+      </svg>
+    );
+  }
+  if (id === 'milk') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <rect x="23" y="10" width="18" height="7" rx="2.5" fill="#38BDF8" stroke="#0369A1" strokeWidth="2.2" />
+        <path
+          d="M24 17H40L45 27V51C45 53.5 43 55 40.5 55H23.5C21 55 19 53.5 19 51V27L24 17Z"
+          fill="#F8FAFC"
+          stroke="#334155"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+        <rect x="21" y="32" width="22" height="14" fill="#E0F2FE" />
+        <circle cx="32" cy="39" r="4" fill="#38BDF8" />
+      </svg>
+    );
+  }
+  if (id === 'wool') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <circle cx="24" cy="34" r="11" fill="#FFFDF7" stroke="#64748B" strokeWidth="2.3" />
+        <circle cx="40" cy="34" r="11" fill="#FFFDF7" stroke="#64748B" strokeWidth="2.3" />
+        <circle cx="32" cy="24" r="11" fill="#FFFDF7" stroke="#64748B" strokeWidth="2.3" />
+        <circle cx="32" cy="40" r="11" fill="#FFFDF7" stroke="#64748B" strokeWidth="2.3" />
+        <circle cx="32" cy="32" r="10" fill="#FFFDF7" />
+        <path d="M26 30Q32 26 38 30" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === 'truffle') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <path
+          d="M32 14C19 14 13 24 14 36C15 47 23 52 32 52C41 52 49 47 50 36C51 24 45 14 32 14Z"
+          fill="#78350F"
+          stroke="#451A03"
+          strokeWidth="2.5"
+        />
+        <circle cx="25" cy="28" r="2.5" fill="#B45309" />
+        <circle cx="38" cy="34" r="3" fill="#B45309" />
+        <circle cx="29" cy="42" r="2" fill="#B45309" />
+      </svg>
+    );
+  }
+  // fluff
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <circle cx="32" cy="34" r="16" fill="#F3E8FF" stroke="#7E22CE" strokeWidth="2.5" />
+      <circle cx="24" cy="26" r="8" fill="#FAF5FF" stroke="#7E22CE" strokeWidth="2" />
+      <circle cx="40" cy="26" r="8" fill="#FAF5FF" stroke="#7E22CE" strokeWidth="2" />
+      <path d="M27 36L32 30L37 36" stroke="#A855F7" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+
+export const FruitIcon: React.FC<{ size?: number; className?: string }> = ({
+  size = 32,
+  className = '',
+}) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+    <path d="M32 14C32 10 35 7 39 8" stroke="#78350F" strokeWidth="3" strokeLinecap="round" />
+    <path d="M33 13C38 9 45 11 45 16C42 19 36 17 33 13Z" fill="#22C55E" stroke="#15803D" strokeWidth="2" />
+    <path
+      d="M32 18C20 18 13 26 13 37C13 48 21 55 30 55C32 55 32 53 34 55C43 55 51 48 51 37C51 26 44 18 32 18Z"
+      fill="#F97316"
+      stroke="#9A3412"
+      strokeWidth="2.5"
+    />
+    <ellipse cx="23" cy="29" rx="4" ry="6.5" transform="rotate(-22 23 29)" fill="#FED7AA" opacity="0.75" />
+  </svg>
+);
+
+export const MaterialIcon: React.FC<{ id: MaterialId; size?: number; className?: string }> = ({
+  id,
+  size = 32,
+  className = '',
+}) => {
+  if (id === 'plank') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <rect x="8" y="18" width="48" height="14" rx="4" fill="#D99B66" stroke="#78350F" strokeWidth="2.5" />
+        <rect x="8" y="34" width="48" height="14" rx="4" fill="#B77944" stroke="#78350F" strokeWidth="2.5" />
+        <path d="M16 25H34M38 41H50" stroke="#78350F" strokeWidth="2" strokeLinecap="round" opacity="0.45" />
+        <circle cx="13" cy="25" r="1.8" fill="#5C4033" />
+        <circle cx="51" cy="25" r="1.8" fill="#5C4033" />
+      </svg>
+    );
+  }
+  if (id === 'peg') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <path d="M24 16H40L37 46L32 56L27 46L24 16Z" fill="#C48B58" stroke="#78350F" strokeWidth="2.5" strokeLinejoin="round" />
+        <rect x="21" y="12" width="22" height="8" rx="3" fill="#EF4444" stroke="#991B1B" strokeWidth="2.3" />
+        <path d="M26 28H38" stroke="#FACC15" strokeWidth="3.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === 'nail') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <path d="M18 18L44 44" stroke="#475569" strokeWidth="5.5" strokeLinecap="round" />
+        <path d="M18 18L44 44" stroke="#CBD5E1" strokeWidth="2" strokeLinecap="round" />
+        <rect x="12" y="13" width="12" height="5" rx="2.5" transform="rotate(-45 12 13)" fill="#64748B" stroke="#334155" strokeWidth="1.8" />
+        <path d="M28 14L50 36" stroke="#475569" strokeWidth="5" strokeLinecap="round" />
+        <path d="M28 14L50 36" stroke="#E2E8F0" strokeWidth="1.8" strokeLinecap="round" />
+        <rect x="22" y="9" width="12" height="5" rx="2.5" transform="rotate(-45 22 9)" fill="#94A3B8" stroke="#334155" strokeWidth="1.8" />
+      </svg>
+    );
+  }
+  if (id === 'stone') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <path
+          d="M14 44L18 22L36 16L50 26L48 46L28 50L14 44Z"
+          fill="#94A3B8"
+          stroke="#334155"
+          strokeWidth="2.6"
+          strokeLinejoin="round"
+        />
+        <path d="M18 22L32 30L50 26M32 30L28 50" stroke="#475569" strokeWidth="2" />
+        <path d="M22 25L34 21" stroke="#E2E8F0" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <path d="M18 48L42 24" stroke="#92400E" strokeWidth="6" strokeLinecap="round" />
+      <rect x="30" y="12" width="22" height="14" rx="4" transform="rotate(45 30 12)" fill="#FACC15" stroke="#854D0E" strokeWidth="2.5" />
+      <path d="M40 16L48 24" stroke="#FEF08A" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
+  );
+};
+
+export const FruitTreeSprite: React.FC<{ isReady: boolean; progress: number }> = ({
+  isReady,
+  progress,
+}) => {
+  return (
+    <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible" aria-hidden="true">
+      {/* Ground shadow */}
+      <ellipse cx="50" cy="84" rx="28" ry="9" fill="#234114" opacity="0.28" />
+      {/* Trunk */}
+      <path
+        d="M42 82C43 68 44 58 43 50H57C56 58 57 68 58 82C54 85 46 85 42 82Z"
+        fill="#8B5A33"
+        stroke="#4A2C16"
+        strokeWidth="2.6"
+      />
+      {/* Lush 2.5D canopy */}
+      <g className="animate-sway">
+        <circle cx="32" cy="48" r="18" fill="#22C55E" stroke="#15803D" strokeWidth="2.5" />
+        <circle cx="68" cy="48" r="18" fill="#16A34A" stroke="#15803D" strokeWidth="2.5" />
+        <circle cx="50" cy="32" r="21" fill="#4ADE80" stroke="#15803D" strokeWidth="2.5" />
+        <circle cx="50" cy="46" r="20" fill="#22C55E" />
+        <circle cx="42" cy="27" r="7" fill="#86EFAC" opacity="0.6" />
+
+        {/* Growing small buds or Ripe juicy fruits */}
+        {isReady ? (
+          <g className="animate-ripe">
+            <circle cx="33" cy="46" r="6.5" fill="#F97316" stroke="#9A3412" strokeWidth="2" />
+            <circle cx="31" cy="44" r="1.8" fill="#FED7AA" />
+
+            <circle cx="52" cy="30" r="7" fill="#EF4444" stroke="#991B1B" strokeWidth="2" />
+            <circle cx="50" cy="28" r="2" fill="#FECACA" />
+
+            <circle cx="66" cy="47" r="6.5" fill="#F97316" stroke="#9A3412" strokeWidth="2" />
+            <circle cx="64" cy="45" r="1.8" fill="#FED7AA" />
+
+            <circle cx="48" cy="52" r="6" fill="#FACC15" stroke="#854D0E" strokeWidth="2" />
+          </g>
+        ) : progress > 0.45 ? (
+          <g opacity="0.8">
+            <circle cx="34" cy="46" r="3" fill="#BEF264" />
+            <circle cx="52" cy="31" r="3.2" fill="#FEF08A" />
+            <circle cx="66" cy="48" r="3" fill="#BEF264" />
+          </g>
+        ) : null}
+      </g>
+    </svg>
+  );
+};
+
+export const AnimalPenSprite: React.FC<{ index: number }> = ({ index }) => {
+  return (
+    <svg viewBox="0 0 180 180" className="w-full h-full overflow-visible" aria-hidden="true">
+      {/* Ground pad */}
+      <rect x="6" y="10" width="168" height="160" rx="18" fill="#D9B98A" stroke="#78350F" strokeWidth="3.5" />
+      <rect x="14" y="18" width="152" height="144" rx="12" fill={index % 2 === 0 ? '#C9A26D' : '#C39B64'} opacity="0.65" />
+
+      {/* Top fence rail */}
+      <path d="M10 20H170" stroke="#92400E" strokeWidth="7" strokeLinecap="round" />
+      <path d="M10 14H170" stroke="#B45309" strokeWidth="4" strokeLinecap="round" />
+
+      {/* Fence posts */}
+      {[14, 58, 122, 166].map((x) => (
+        <g key={x}>
+          <rect x={x - 5} y="4" width="10" height="22" rx="3" fill="#B45309" stroke="#78350F" strokeWidth="2.2" />
+          <rect x={x - 5} y="154" width="10" height="22" rx="3" fill="#B45309" stroke="#78350F" strokeWidth="2.2" />
+        </g>
+      ))}
+
+      {/* Hay bale */}
+      <rect x="22" y="30" width="36" height="22" rx="5" fill="#FACC15" stroke="#854D0E" strokeWidth="2.2" />
+      <path d="M32 30V52M48 30V52" stroke="#A16207" strokeWidth="2" />
+
+      {/* Water trough */}
+      <rect x="118" y="32" width="40" height="18" rx="6" fill="#78350F" stroke="#451A03" strokeWidth="2" />
+      <rect x="123" y="36" width="30" height="10" rx="4" fill="#38BDF8" />
+
+      {/* Bottom fence rail */}
+      <path d="M10 164H170" stroke="#92400E" strokeWidth="7" strokeLinecap="round" />
+    </svg>
+  );
+};
+
+export const FarmHouseSprite: React.FC<{ level: number }> = ({ level }) => {
+  if (level >= 3) {
+    // Level 3: Grand Emerald & Gold Farm Manor
+    return (
+      <svg viewBox="0 0 180 180" className="w-full h-full overflow-visible" aria-hidden="true">
+        <ellipse cx="90" cy="158" rx="76" ry="16" fill="#234114" opacity="0.3" />
+        {/* Side wings + Manor body */}
+        <rect x="16" y="74" width="148" height="82" rx="12" fill="#FFFBEB" stroke="#78350F" strokeWidth="3.2" />
+        <rect x="22" y="138" width="136" height="18" rx="6" fill="#CBD5E1" stroke="#475569" strokeWidth="2.4" />
+        {/* Grand Emerald Roof with Gold Trim */}
+        <path
+          d="M6 82L90 12L174 82H6Z"
+          fill="#059669"
+          stroke="#064E3B"
+          strokeWidth="3.4"
+          strokeLinejoin="round"
+        />
+        <path d="M16 78L90 18L164 78" stroke="#FACC15" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+        {/* Golden Roof Crown / Spire */}
+        <circle cx="90" cy="14" r="7" fill="#FACC15" stroke="#854D0E" strokeWidth="2.4" />
+        {/* Double Arched Door */}
+        <path d="M72 154V112C72 101 108 101 108 112V154H72Z" fill="#78350F" stroke="#451A03" strokeWidth="2.8" />
+        <circle cx="84" cy="132" r="2.8" fill="#FACC15" />
+        <circle cx="96" cy="132" r="2.8" fill="#FACC15" />
+        {/* Windows & Flower boxes */}
+        <rect x="28" y="96" width="28" height="26" rx="5" fill="#BAE6FD" stroke="#78350F" strokeWidth="2.5" />
+        <rect x="124" y="96" width="28" height="26" rx="5" fill="#BAE6FD" stroke="#78350F" strokeWidth="2.5" />
+        <rect x="25" y="120" width="34" height="8" rx="3" fill="#22C55E" stroke="#15803D" strokeWidth="1.8" />
+        <rect x="121" y="120" width="34" height="8" rx="3" fill="#22C55E" stroke="#15803D" strokeWidth="1.8" />
+        <circle cx="34" cy="120" r="3" fill="#FB7185" />
+        <circle cx="48" cy="120" r="3" fill="#FACC15" />
+        <circle cx="132" cy="120" r="3" fill="#FB7185" />
+        <circle cx="144" cy="120" r="3" fill="#FACC15" />
+      </svg>
+    );
+  }
+
+  if (level === 2) {
+    // Level 2: Larger Two-Story Blue & Terracotta Farmhouse
+    return (
+      <svg viewBox="0 0 180 180" className="w-full h-full overflow-visible" aria-hidden="true">
+        <ellipse cx="90" cy="156" rx="70" ry="14" fill="#234114" opacity="0.28" />
+        {/* Chimney */}
+        <rect x="126" y="24" width="18" height="36" rx="3" fill="#9A3412" stroke="#431407" strokeWidth="2.5" />
+        {/* Main 2-story walls */}
+        <rect x="22" y="72" width="136" height="82" rx="10" fill="#EFF6FF" stroke="#1E3A8A" strokeWidth="3" />
+        {/* Warm Terracotta Roof */}
+        <path
+          d="M12 78L90 22L168 78H12Z"
+          fill="#EA580C"
+          stroke="#7C2D12"
+          strokeWidth="3.2"
+          strokeLinejoin="round"
+        />
+        {/* Attic window */}
+        <circle cx="90" cy="54" r="10" fill="#BAE6FD" stroke="#7C2D12" strokeWidth="2.4" />
+        {/* Door */}
+        <rect x="75" y="110" width="30" height="44" rx="6" fill="#92400E" stroke="#451A03" strokeWidth="2.6" />
+        <circle cx="99" cy="134" r="2.6" fill="#FACC15" />
+        {/* Side windows */}
+        <rect x="34" y="98" width="24" height="24" rx="4" fill="#BAE6FD" stroke="#1E3A8A" strokeWidth="2.4" />
+        <rect x="122" y="98" width="24" height="24" rx="4" fill="#BAE6FD" stroke="#1E3A8A" strokeWidth="2.4" />
+      </svg>
+    );
+  }
+
+  // Level 1: Cozy Timber Starter Cottage
+  return (
+    <svg viewBox="0 0 180 180" className="w-full h-full overflow-visible" aria-hidden="true">
+      <ellipse cx="90" cy="152" rx="58" ry="12" fill="#234114" opacity="0.26" />
+      {/* Cottage wall */}
+      <rect x="34" y="84" width="112" height="66" rx="10" fill="#FEF3C7" stroke="#78350F" strokeWidth="3" />
+      {/* Warm wooden roof */}
+      <path
+        d="M24 90L90 38L156 90H24Z"
+        fill="#D97706"
+        stroke="#78350F"
+        strokeWidth="3.2"
+        strokeLinejoin="round"
+      />
+      {/* Door */}
+      <rect x="77" y="110" width="26" height="40" rx="5" fill="#92400E" stroke="#451A03" strokeWidth="2.6" />
+      <circle cx="97" cy="132" r="2.2" fill="#FACC15" />
+      {/* Window */}
+      <rect x="46" y="106" width="20" height="20" rx="4" fill="#BAE6FD" stroke="#78350F" strokeWidth="2.4" />
+      <rect x="114" y="106" width="20" height="20" rx="4" fill="#BAE6FD" stroke="#78350F" strokeWidth="2.4" />
+    </svg>
+  );
+};
+
+export const FarmStallSprite: React.FC<{ size?: number; className?: string }> = ({
+  size = 44,
+  className = '',
+}) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+    <ellipse cx="32" cy="56" rx="22" ry="5" fill="#234114" opacity="0.25" />
+    {/* Wooden legs */}
+    <rect x="12" y="28" width="5" height="25" rx="2" fill="#78350F" />
+    <rect x="47" y="28" width="5" height="25" rx="2" fill="#78350F" />
+    {/* Counter */}
+    <rect x="8" y="36" width="48" height="14" rx="4" fill="#B45309" stroke="#78350F" strokeWidth="2.2" />
+    <rect x="12" y="39" width="40" height="5" rx="2" fill="#FDE68A" opacity="0.55" />
+    {/* Striped Canopy */}
+    <path d="M6 26L12 12H52L58 26H6Z" fill="#EF4444" stroke="#7F1D1D" strokeWidth="2.2" strokeLinejoin="round" />
+    <path d="M18 12L15 26H26L28 12H18Z" fill="#FFFDF7" />
+    <path d="M36 12L38 26H49L46 12H36Z" fill="#FFFDF7" />
+    {/* Small crates on counter */}
+    <circle cx="24" cy="34" r="4" fill="#F97316" stroke="#9A3412" strokeWidth="1.5" />
+    <circle cx="38" cy="34" r="4" fill="#22C55E" stroke="#15803D" strokeWidth="1.5" />
+  </svg>
+);
+
+export const NpcCustomerSprite: React.FC<{
+  persona: NpcPersona;
+  size?: number;
+  className?: string;
+}> = ({ persona, size = 46, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+    <ellipse cx="32" cy="58" rx="14" ry="4.5" fill="#1F3B12" opacity="0.28" />
+    {/* Legs */}
+    <rect x="24" y="46" width="6" height="10" rx="3" fill="#475569" />
+    <rect x="34" y="46" width="6" height="10" rx="3" fill="#475569" />
+    {/* Body / Apron */}
+    <path
+      d="M19 36C19 30 24 27 32 27C40 27 45 30 45 36L43 49H21L19 36Z"
+      fill={persona.outfitColor}
+      stroke="#3B2818"
+      strokeWidth="2.2"
+    />
+    {/* Cute shopping basket */}
+    <rect x="40" y="37" width="12" height="10" rx="3" fill="#D97706" stroke="#78350F" strokeWidth="1.8" />
+    <path d="M42 37C42 33 50 33 50 37" stroke="#78350F" strokeWidth="1.8" />
+
+    {/* Head */}
+    <circle cx="32" cy="21" r="11" fill="#FDE2C8" stroke="#4A321F" strokeWidth="2.2" />
+    {/* Hair */}
+    <path
+      d="M21 20C21 12 26 9 32 9C38 9 43 12 43 20C40 16 36 15 32 15C28 15 24 16 21 20Z"
+      fill={persona.hairColor}
+    />
+    {/* Eyes & blush */}
+    <circle cx="28" cy="22" r="1.6" fill="#2B241D" />
+    <circle cx="36" cy="22" r="1.6" fill="#2B241D" />
+    <ellipse cx="24.5" cy="24.5" rx="2" ry="1.2" fill="#FB7185" opacity="0.6" />
+    <ellipse cx="39.5" cy="24.5" rx="2" ry="1.2" fill="#FB7185" opacity="0.6" />
+    <path d="M29.5 26Q32 28.5 34.5 26" stroke="#78350F" strokeWidth="1.6" strokeLinecap="round" />
+
+    {/* Hat */}
+    {persona.hat === 'straw' && (
+      <g>
+        <ellipse cx="32" cy="12" rx="14" ry="3.5" fill="#FACC15" stroke="#854D0E" strokeWidth="1.8" />
+        <path d="M24 11C24 6 40 6 40 11Z" fill="#FDE047" stroke="#854D0E" strokeWidth="1.8" />
+      </g>
+    )}
+    {persona.hat === 'flower' && (
+      <g>
+        <circle cx="40" cy="13" r="4" fill="#FB7185" stroke="#9F1239" strokeWidth="1.5" />
+        <circle cx="40" cy="13" r="1.6" fill="#FACC15" />
+      </g>
+    )}
+    {persona.hat === 'cat' && (
+      <g>
+        <path d="M22 14L20 6L28 11Z" fill="#F472B6" stroke="#831843" strokeWidth="1.6" />
+        <path d="M42 14L44 6L36 11Z" fill="#F472B6" stroke="#831843" strokeWidth="1.6" />
+      </g>
+    )}
+  </svg>
+);
+

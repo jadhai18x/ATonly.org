@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Prompt', 'Noto Sans Thai', system-ui, sans-serif;
+    --font-body: 'Noto Sans Thai', system-ui, sans-serif;
+  }
+
+  body {
+    font-family: var(--font-body);
+    color: #2b241d;
+    background-color: #f4f8ec;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Gentle 2.5D top-down animations (compositor-only: transform & opacity) */
+@keyframes gentleSway {
+  0%, 100% {
+    transform: rotate(-1.5deg) scale(1);
+  }
+  50% {
+    transform: rotate(1.5deg) scale(1.02);
+  }
+}
+
+@keyframes ripeBounce {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.03);
+  }
+}
+
+@keyframes floatUpFade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 4px) scale(0.9);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -8px) scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -34px) scale(1);
+  }
+}
+
+@keyframes waterSplash {
+  0% {
+    opacity: 0.95;
+    transform: translateY(-16px) scale(0.7);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.6);
+  }
+}
+
+@keyframes bobSoft {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.animate-sway {
+  animation: gentleSway 3.4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-ripe {
+  animation: ripeBounce 1.8s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-float-up {
+  animation: floatUpFade 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-water-splash {
+  animation: waterSplash 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-bob-soft {
+  animation: bobSoft 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sway,
+  .animate-ripe,
+  .animate-bob-soft {
+    animation: none;
+  }
+}

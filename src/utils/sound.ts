@@ -1,0 +1,104 @@
+// Lightweight Web Audio API sound effects for tactile cozy farming, breeding & dungeon combat
+
+class FarmSoundEngine {
+  private ctx: AudioContext | null = null;
+  public muted = false;
+
+  private getContext(): AudioContext | null {
+    if (this.muted || typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  private playTone(
+    freqStart: number,
+    freqEnd: number,
+    durationSec: number,
+    type: OscillatorType = 'sine',
+    gainPeak = 0.08,
+    delaySec = 0
+  ): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime + delaySec;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + durationSec);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + durationSec + 0.02);
+  }
+
+  playPlant(): void {
+    this.playTone(240, 390, 0.11, 'triangle', 0.09);
+  }
+
+  playWater(): void {
+    this.playTone(520, 740, 0.09, 'sine', 0.06, 0);
+    this.playTone(680, 920, 0.1, 'sine', 0.055, 0.065);
+    this.playTone(790, 1080, 0.12, 'sine', 0.045, 0.13);
+  }
+
+  playHarvest(): void {
+    this.playTone(523.25, 523.25, 0.12, 'triangle', 0.08, 0);
+    this.playTone(659.25, 659.25, 0.12, 'triangle', 0.08, 0.07);
+    this.playTone(783.99, 880, 0.18, 'triangle', 0.09, 0.14);
+  }
+
+  playCoin(): void {
+    this.playTone(987.77, 987.77, 0.08, 'sine', 0.07, 0);
+    this.playTone(1318.51, 1318.51, 0.22, 'sine', 0.08, 0.065);
+  }
+
+  playBuy(): void {
+    this.playTone(440, 554.37, 0.1, 'triangle', 0.065, 0);
+    this.playTone(587.33, 659.25, 0.14, 'triangle', 0.065, 0.07);
+  }
+
+  playBreedSuccess(): void {
+    this.playTone(523.25, 523.25, 0.12, 'triangle', 0.08, 0);
+    this.playTone(659.25, 659.25, 0.12, 'triangle', 0.08, 0.08);
+    this.playTone(783.99, 783.99, 0.14, 'triangle', 0.08, 0.16);
+    this.playTone(1046.5, 1046.5, 0.28, 'sine', 0.09, 0.24);
+  }
+
+  playBreedFail(): void {
+    this.playTone(330, 260, 0.14, 'triangle', 0.07, 0);
+    this.playTone(250, 175, 0.24, 'sine', 0.07, 0.12);
+  }
+
+  playHit(): void {
+    this.playTone(180, 75, 0.12, 'sawtooth', 0.06, 0);
+  }
+
+  playHeal(): void {
+    this.playTone(440, 660, 0.14, 'sine', 0.06, 0);
+    this.playTone(660, 880, 0.16, 'sine', 0.06, 0.09);
+  }
+
+  playSoftWarn(): void {
+    this.playTone(260, 190, 0.13, 'sine', 0.05, 0);
+  }
+}
+
+export const farmSound = new FarmSoundEngine();
