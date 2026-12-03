@@ -26,7 +26,9 @@ import {
   BuildItemKind,
   CROPS,
   CROP_ORDER,
+  CharacterAuraId,
   CharacterConfig,
+  CosmicTitleId,
   CropId,
   FRUIT_TREE_INTERVAL_SEC,
   FloatingPopup,
@@ -45,7 +47,7 @@ import {
   normalizeRarity,
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
-import { CharacterAvatar } from './CharacterArtwork';
+import { CharacterWithCosmetics } from './CharacterAuraOverlay';
 import { CropIcon, CropStageVisual, SeedPacketIcon } from './CropArtwork';
 import { FarmThreeGround, FarmThreeGroundHandle } from './FarmThreeGround';
 import {
@@ -69,6 +71,8 @@ import {
 
 interface GridFarmMapProps {
   character: CharacterConfig;
+  equippedAura?: CharacterAuraId | null;
+  equippedTitle?: CosmicTitleId | null;
   farmSize: number;
   expansionLevel: number;
   houseLevel: number;
@@ -126,6 +130,8 @@ interface RoamPoint {
 
 export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   character,
+  equippedAura = null,
+  equippedTitle = null,
   farmSize,
   expansionLevel,
   houseLevel,
@@ -182,6 +188,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   });
   const playerPosRef = useRef(playerPos);
   playerPosRef.current = playerPos;
+  const hasSpeedAura = Boolean(equippedAura);
+  const camSpeedRef = useRef(hasSpeedAura ? 0.22 : 0.14);
+  camSpeedRef.current = hasSpeedAura ? 0.22 : 0.14;
 
   const layout = useMemo(() => getWorldLayout(farmSize), [farmSize]);
   const layoutRef = useRef(layout);
@@ -236,8 +245,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         } else {
           const dx = targetX - cam.x;
           const dy = targetY - cam.y;
-          cam.x = Math.abs(dx) < 0.35 ? targetX : cam.x + dx * 0.14;
-          cam.y = Math.abs(dy) < 0.35 ? targetY : cam.y + dy * 0.14;
+          const lerp = camSpeedRef.current;
+          cam.x = Math.abs(dx) < 0.35 ? targetX : cam.x + dx * lerp;
+          cam.y = Math.abs(dy) < 0.35 ? targetY : cam.y + dy * lerp;
         }
 
         worldEl.style.transform = `translate3d(${-cam.x.toFixed(2)}px, ${-cam.y.toFixed(2)}px, 0)`;
@@ -485,18 +495,18 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   const readyPetPayout = useMemo(
     () =>
       readyPets.reduce(
-        (sum, p) => sum + getPetProductReward(p, houseLevel).coinPayout,
+        (sum, p) => sum + getPetProductReward(p, houseLevel, equippedTitle).coinPayout,
         0
       ),
-    [readyPets, houseLevel]
+    [readyPets, houseLevel, equippedTitle]
   );
 
   const selectedPlantCrop = CROPS[plantAllCropId];
   const totalPlantCost = emptyPlotsCount * selectedPlantCrop.seedPrice;
 
   const buildingBuffs = useMemo(
-    () => getFarmBuildingBuffs(mapEntities, houseLevel, pets),
-    [mapEntities, houseLevel, pets]
+    () => getFarmBuildingBuffs(mapEntities, houseLevel, pets, equippedTitle),
+    [mapEntities, houseLevel, pets, equippedTitle]
   );
   const cropPriceMultiplier = buildingBuffs.cropSellMultiplier;
 
@@ -1068,7 +1078,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
           if (item.pet) {
             const pet = item.pet;
-            const petReward = getPetProductReward(pet, houseLevel);
+            const petReward = getPetProductReward(pet, houseLevel, equippedTitle);
             const petLvl = pet.level ?? 1;
             const normRarity = normalizeRarity(pet.rarity);
             const spriteSize =
@@ -1374,7 +1384,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
         {/* Player Character Sprite rendered cleanly IN FRONT of all buildings/structures */}
         <div
-          className="pointer-events-none absolute z-40 transition-all duration-150 ease-out"
+          className={`pointer-events-none absolute z-40 transition-all ease-out ${
+            hasSpeedAura ? 'duration-[95ms]' : 'duration-150'
+          }`}
           style={{
             left: playerPos.col * TILE_PX - 4,
             top: playerPos.row * TILE_PX - 12,
@@ -1387,7 +1399,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             .map((p) => (
               <div
                 key={p.id}
-                className={`pointer-events-none absolute left-1/2 -top-6 -translate-x-1/2 z-50 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs font-extrabold shadow-lg animate-float-up ${
+                className={`pointer-events-none absolute left-1/2 -top-14 -translate-x-1/2 z-50 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs font-extrabold shadow-lg animate-float-up ${
                   p.tone === 'coin'
                     ? 'bg-amber-400 text-amber-950 border border-amber-200'
                     : p.tone === 'warn'
@@ -1403,7 +1415,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             className="pointer-events-none absolute bottom-0.5 left-1/2 h-3 w-8 -translate-x-1/2 rounded-full bg-black/25 ring-2 ring-white/65"
           />
           <div className="relative drop-shadow-[0_4px_6px_rgba(0,0,0,0.38)]">
-            <CharacterAvatar character={character} size={TILE_PX + 8} />
+            <CharacterWithCosmetics
+              character={character}
+              size={TILE_PX + 8}
+              equippedAura={equippedAura}
+              equippedTitle={equippedTitle}
+              showNameplate
+            />
           </div>
         </div>
       </div>

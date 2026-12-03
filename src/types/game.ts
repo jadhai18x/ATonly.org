@@ -259,6 +259,7 @@ export interface GearItemDef {
   nameTh: string;
   descriptionTh: string;
   bonusAtk: number;
+  bonusDef: number;
   bonusHp: number;
 }
 
@@ -275,9 +276,9 @@ export interface EquippedGearState {
   armorUid: string | null;
 }
 
-export const MAX_GEAR_ENHANCE_LEVEL = 999;
-export const ENHANCE_STONE_PRICE = 500;
-export const ADV_ENHANCE_STONE_PRICE = 15000;
+export const MAX_GEAR_ENHANCE_LEVEL = 20;
+export const ENHANCE_STONE_PRICE = 10000;
+export const ADV_ENHANCE_STONE_PRICE = 10000;
 
 export type EquipmentBossMechanic =
   | 'stun_charge'
@@ -327,86 +328,86 @@ export const DUNGEON_TIERS: Record<DungeonTier, DungeonTierMeta> = {
     id: 'low',
     labelTh: 'ระดับล่าง (Low)',
     shortLabelTh: 'ระดับล่าง',
-    badgeText: '1× มาตรฐาน',
+    badgeText: '1× เริ่มต้น',
     statMult: 1,
     coinMult: 1,
-    summaryTh: 'ค่าพลังและรางวัลมาตรฐาน (1×) · เหมาะสำหรับทีมสัตว์เลี้ยงเริ่มต้นถึงกลาง',
-    requirementHintTh: 'ทีม Common / Rare / Legendary เริ่มต้น',
+    summaryTh: 'ค่าพลังสมดุล 1–999 · เหมาะสำหรับสัตว์เลี้ยง Common ถึง Rare และอุปกรณ์เริ่มต้น',
+    requirementHintTh: 'ทีม Common / Rare พร้อมเกราะพื้นฐาน',
   },
   mid: {
     id: 'mid',
     labelTh: 'ระดับกลาง (Mid)',
     shortLabelTh: 'ระดับกลาง',
-    badgeText: '5× โหดขึ้น',
-    statMult: 5,
-    coinMult: 5,
-    summaryTh: 'บอส HP & ATK ×5 · เงินรางวัล ×5 · ดรอปไอเทม Legendary, หินตีบวก & อุปกรณ์ระดับกลาง!',
-    requirementHintTh: 'แนะนำสัตว์ Legendary+ พร้อมอุปกรณ์ตีบวก',
+    badgeText: 'ATK/DEF 100–350',
+    statMult: 1.8,
+    coinMult: 1.8,
+    summaryTh: 'บอส ATK & DEF ระดับกลาง · ดรอปไอเทม Legendary, หินตีบวก (โอกาสต่ำ) & อุปกรณ์ระดับกลาง',
+    requirementHintTh: 'ทีม Rare / Legendary + อุปกรณ์ตีบวก +1 ถึง +7',
   },
   high: {
     id: 'high',
     labelTh: 'ระดับสูง (High)',
     shortLabelTh: 'ระดับสูง',
-    badgeText: '25× ท้าทายสุดขีด',
-    statMult: 25,
-    coinMult: 25,
-    summaryTh: 'บอส HP & ATK ×25 · เงินรางวัล ×25 · ดรอปไอเทม God, หินตีบวกขั้นสูง & อุปกรณ์ God!',
-    requirementHintTh: 'สำหรับทีมสัตว์เทพเจ้า (God/godS) & อุปกรณ์ตีบวกสูง',
+    badgeText: 'ATK/DEF 250–520',
+    statMult: 2.8,
+    coinMult: 2.8,
+    summaryTh: 'บอส ATK & DEF สูง · ดรอปไอเทม God, หินตีบวก (โอกาสต่ำ) & อุปกรณ์ระดับสูง',
+    requirementHintTh: 'ทีม Legendary / God + อุปกรณ์ตีบวก +5 ถึง +10',
   },
   abyssal: {
     id: 'abyssal',
     labelTh: 'ระดับอเวจี (Abyssal)',
     shortLabelTh: 'ระดับอเวจี',
-    badgeText: '100M HP',
-    statMult: 1000,
-    coinMult: 250,
+    badgeText: 'DEF 550–700',
+    statMult: 4.5,
+    coinMult: 4,
     summaryTh:
-      'บอส HP 100M · ลดดาเมจ 85% · ATK 50K–150K + สกิลลบล้างเทพเจ้า, คำสาปพิษ 15% & สะท้อน 20% · ดรอปหินขั้นสูง & อุปกรณ์ Mythic-God!',
-    requirementHintTh: 'ทีม godSS / godSSS เจาะเกราะ พร้อมอาวุธ-เกราะตีบวก +20 ขึ้นไป',
+      'บอส ATK 550–700 · DEF 550–700 · สกิลลด ATK/DEF ทีม + พิษคำสาป · ดรอปอุปกรณ์ Mythic-God!',
+    requirementHintTh: 'ทีม godS / godSS พร้อมอาวุธ-เกราะตีบวก +8 ถึง +12',
   },
   destroyer: {
     id: 'destroyer',
     labelTh: 'ผู้ทำลายล้าง (Destroyer)',
     shortLabelTh: 'ผู้ทำลายล้าง',
-    badgeText: '500M · ลด 90%',
-    statMult: 5000,
-    coinMult: 800,
+    badgeText: 'DEF 730',
+    statMult: 6,
+    coinMult: 5,
     summaryTh:
-      'End-Game ขั้น 1 · บอส HP 500M | ATK 300K | ลดดาเมจที่ได้รับ 90% · ดรอปหินตีบวกจำนวนมาก & อุปกรณ์ Tier 5 Mythic-God!',
-    requirementHintTh: 'ทีม godSS / godSSS + อาวุธเกราะตีบวก +35 ขึ้นไป',
+      'End-Game ขั้น 1 · บอส ATK 740 | DEF 730 | ดาเมจหักลบ DEF ตรงตัว · ดรอปอุปกรณ์ Tier 5 Mythic-God!',
+    requirementHintTh: 'ทีม godSS / godSSS + อาวุธเกราะตีบวก +10 ถึง +13',
   },
   primordial: {
     id: 'primordial',
     labelTh: 'จอมมารบรรพกาล (Primordial)',
     shortLabelTh: 'จอมมารบรรพกาล',
-    badgeText: '1B · ลด 93%',
-    statMult: 10000,
-    coinMult: 1600,
+    badgeText: 'DEF 810',
+    statMult: 8,
+    coinMult: 6,
     summaryTh:
-      'End-Game ขั้น 2 · บอส HP 1B | ATK 800K | ลดดาเมจ 93% + สกิลดูดเลือด 10% ทุกเทิร์นที่โจมตี!',
-    requirementHintTh: 'ทีม godSSS + อาวุธเกราะตีบวก +50 ขึ้นไป',
+      'End-Game ขั้น 2 · บอส ATK 820 | DEF 810 + สกิลดูดเลือด 10% ทุกเทิร์นที่โจมตี!',
+    requirementHintTh: 'ทีม godSSS + อาวุธเกราะตีบวก +13 ขึ้นไป',
   },
   void_monarch: {
     id: 'void_monarch',
     labelTh: 'ราชันย์ความว่างเปล่า (Void Monarch)',
     shortLabelTh: 'ราชันย์ว่างเปล่า',
-    badgeText: '5B · ลด 95%',
-    statMult: 50000,
-    coinMult: 3500,
+    badgeText: 'DEF 880',
+    statMult: 10,
+    coinMult: 7,
     summaryTh:
-      'End-Game ขั้น 3 · บอส HP 5B | ATK 2.5M | ลดดาเมจ 95% + สกิลลบล้างบัฟและลดพลังโจมตีทีม 60%!',
-    requirementHintTh: 'ทีม godSSS ×3 + อาวุธเกราะตีบวก +75 ขึ้นไป',
+      'End-Game ขั้น 3 · บอส ATK 900 | DEF 880 + สกิลลดพลังโจมตีและเกราะทีม!',
+    requirementHintTh: 'ทีม godSSS + อาวุธเกราะตีบวก +15 ขึ้นไป',
   },
   cosmic_creator: {
     id: 'cosmic_creator',
     labelTh: 'พระเจ้าผู้สร้างโลก (Cosmic Creator)',
     shortLabelTh: 'พระเจ้าสร้างโลก',
-    badgeText: '10B · ลด 97%',
-    statMult: 100000,
-    coinMult: 8000,
+    badgeText: 'DEF 945',
+    statMult: 12,
+    coinMult: 8,
     summaryTh:
-      'End-Game ขั้น 4 สูงสุด · บอส HP 10B | ATK 8M | ลดดาเมจ 97% + พิษเผาผลาญเลือด 20%/เทิร์น & ฟื้นฟูเลือดตัวเอง 100M ทุก 3 เทิร์น!',
-    requirementHintTh: 'ระดับตำนานสูงสุด! ทีม godSSS เต็มขั้น + อุปกรณ์ตีบวก +100 ขึ้นไป',
+      'End-Game ขั้น 4 สูงสุด · บอส ATK 960 | DEF 945 + พิษ & ฟื้นฟูเลือดต่อเนื่อง!',
+    requirementHintTh: 'ทีม godSSS + อุปกรณ์ตีบวก +16 ถึง +20 เพื่อเจาะ DEF 945',
   },
 };
 
@@ -423,19 +424,24 @@ export interface BossDef {
   subtitleTh: string;
   maxHp: number;
   atk: number;
+  def: number;
   hasArmor?: boolean;
   armorReductionPct?: number;
   abyssalArmorPct?: number;
   damageReductionPct?: number;
   lifestealPct?: number;
   dispelAtkDebuffPct?: number;
+  defDebuffSkillPct?: number;
   poisonMaxHpPct?: number;
   selfHealEveryTurns?: number;
   selfHealAmount?: number;
   hasAbyssalDebuffs?: boolean;
+  isExtremeAbyss?: boolean;
   ultimateEveryTurns: number;
   ultimateMultiplier: number;
   rewardCoins: number;
+  rewardCoinsMin?: number;
+  rewardCoinsMax?: number;
   rewardPotions: number;
   rewardDragonPotions?: number;
   dragonPotionChance?: number;
@@ -579,6 +585,52 @@ export interface AscensionPityState {
   godSSS: number;
 }
 
+export type CosmicTitleId = 'farm_deity' | 'god_slayer' | 'immortal_king';
+export type CharacterAuraId = 'heavenly_wings' | 'solar_halo' | 'dark_lightning';
+
+export interface CosmicTitleDef {
+  id: CosmicTitleId;
+  nameTh: string;
+  tagTh: string;
+  descriptionTh: string;
+  statSummaryTh: string;
+  incomeBonusPct: number;
+  petAtkBonusPct: number;
+  petHpBonusPct: number;
+  bossArmorPiercePct: number;
+  turnRegenPct: number;
+  themeColors: [string, string, string];
+}
+
+export interface CharacterAuraDef {
+  id: CharacterAuraId;
+  nameTh: string;
+  subtitleTh: string;
+  descriptionTh: string;
+  statSummaryTh: string;
+  allStatsBonusPct: number;
+  moveSpeedBonusPct: number;
+  accentHex: string;
+  glowHex: string;
+}
+
+export interface DivineGachaPullEntry {
+  pullNumber: number;
+  isJackpot: boolean;
+  isPityTriggered: boolean;
+  rewardKind:
+    | 'aura'
+    | 'title'
+    | 'duplicate_jackpot'
+    | 'advEnhanceStones'
+    | 'sacredPotions'
+    | 'cosmicHearts';
+  auraId?: CharacterAuraId;
+  titleId?: CosmicTitleId;
+  amount?: number;
+  labelTh: string;
+}
+
 export interface GameState {
   coins: number;
   potions: number;
@@ -590,6 +642,12 @@ export interface GameState {
   enhanceStones: number;
   advEnhanceStones: number;
   towerPetBoxes?: number;
+  unlockedTitles?: CosmicTitleId[];
+  unlockedAuras?: CharacterAuraId[];
+  equippedTitle?: CosmicTitleId | null;
+  equippedAura?: CharacterAuraId | null;
+  divineGachaPity?: number;
+  divineGachaTotalPulls?: number;
   ascensionPity: AscensionPityState;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
@@ -752,8 +810,8 @@ export const RARITY_META: Record<AnimalRarity, RarityMeta> = {
     id: 'Common',
     labelTh: 'Common (ทั่วไป)',
     shortLabel: 'Common',
-    atkRangeLabel: 'ATK 10-50',
-    hpRangeLabel: 'HP 50-150',
+    atkRangeLabel: 'ATK 10-50 · DEF 10-35',
+    hpRangeLabel: 'HP 100-250',
     badgeClass: 'border border-stone-300 bg-white text-stone-700',
     cardClass: 'border-[#E6DAC8] bg-white',
     textClass: 'text-stone-700',
@@ -762,8 +820,8 @@ export const RARITY_META: Record<AnimalRarity, RarityMeta> = {
     id: 'Rare',
     labelTh: 'Rare (กลายพันธุ์)',
     shortLabel: 'Rare',
-    atkRangeLabel: 'ATK 60-150',
-    hpRangeLabel: 'HP 200-500',
+    atkRangeLabel: 'ATK 50-120 · DEF 45-100',
+    hpRangeLabel: 'HP 300-750',
     badgeClass: 'border border-sky-300 bg-sky-100 text-sky-900',
     cardClass: 'border-sky-300 bg-sky-50/70',
     textClass: 'text-sky-700',
@@ -772,8 +830,8 @@ export const RARITY_META: Record<AnimalRarity, RarityMeta> = {
     id: 'Legendary',
     labelTh: 'Legendary (ตำนาน)',
     shortLabel: 'Legendary',
-    atkRangeLabel: 'ATK 300-800',
-    hpRangeLabel: 'HP 1,000-3,000',
+    atkRangeLabel: 'ATK 120-250 · DEF 110-220',
+    hpRangeLabel: 'HP 850-1,800',
     badgeClass:
       'border border-amber-400 bg-gradient-to-r from-amber-100 via-yellow-100 to-amber-200 text-amber-950 shadow-xs',
     cardClass:
@@ -784,8 +842,8 @@ export const RARITY_META: Record<AnimalRarity, RarityMeta> = {
     id: 'God',
     labelTh: 'God (เทพเจ้า)',
     shortLabel: 'God',
-    atkRangeLabel: 'ATK 1,500-5,000',
-    hpRangeLabel: 'HP 8,000-20,000',
+    atkRangeLabel: 'ATK 300-500 · DEF 260-440',
+    hpRangeLabel: 'HP 2,000-3,800',
     badgeClass:
       'border border-rose-500 bg-gradient-to-r from-rose-600 via-amber-500 to-fuchsia-600 text-white shadow-sm',
     cardClass:
@@ -796,8 +854,8 @@ export const RARITY_META: Record<AnimalRarity, RarityMeta> = {
     id: 'godS',
     labelTh: 'godS (เทพสายฟ้าทองคำ)',
     shortLabel: 'godS',
-    atkRangeLabel: 'ATK 10,000-25,000',
-    hpRangeLabel: 'HP 50,000-120,000',
+    atkRangeLabel: 'ATK 500-700 · DEF 460-650',
+    hpRangeLabel: 'HP 4,000-5,800',
     badgeClass:
       'border border-yellow-300 bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 text-amber-950 shadow-sm font-extrabold',
     cardClass:
@@ -808,8 +866,8 @@ export const RARITY_META: Record<AnimalRarity, RarityMeta> = {
     id: 'godSS',
     labelTh: 'godSS (เทพม่วงจักรวาล)',
     shortLabel: 'godSS',
-    atkRangeLabel: 'ATK 60,000-150,000',
-    hpRangeLabel: 'HP 300,000-800,000',
+    atkRangeLabel: 'ATK 700-850 · DEF 660-820',
+    hpRangeLabel: 'HP 6,000-7,800',
     badgeClass:
       'border border-violet-300 bg-gradient-to-r from-violet-700 via-purple-600 to-indigo-700 text-white shadow-sm font-extrabold',
     cardClass:
@@ -820,8 +878,8 @@ export const RARITY_META: Record<AnimalRarity, RarityMeta> = {
     id: 'godSSS',
     labelTh: 'godSSS (มหาเทพคอสมิกรุ้ง)',
     shortLabel: 'godSSS',
-    atkRangeLabel: 'ATK 500,000-1,200,000',
-    hpRangeLabel: 'HP 3,000,000-8,000,000',
+    atkRangeLabel: 'ATK 850-999 · DEF 830-999',
+    hpRangeLabel: 'HP 8,000-9,999',
     badgeClass:
       'border border-white/80 bg-gradient-to-r from-rose-500 via-amber-400 via-emerald-400 to-violet-600 text-white shadow-md font-extrabold',
     cardClass:
@@ -834,7 +892,7 @@ export const PASSIVE_SKILLS: Record<PassiveSkillId, PassiveSkillDef> = {
   crit_double: {
     id: 'crit_double',
     nameTh: 'คมเขี้ยวคริติคอล',
-    descriptionTh: 'โอกาส 35% โจมตีติดคริติคอลแรง 2 เท่า (×2.0)',
+    descriptionTh: 'โอกาส 35% โจมตีติดคริติคอลแรง 1.75 เท่า (หลังหัก DEF)',
     tier: 'Legendary',
   },
   regen_turn: {
@@ -846,37 +904,37 @@ export const PASSIVE_SKILLS: Record<PassiveSkillId, PassiveSkillDef> = {
   ember_thorns: {
     id: 'ember_thorns',
     nameTh: 'เกราะเปลวเพลิง',
-    descriptionTh: 'ลดดาเมจที่โดน 20% และสะท้อนไฟ 15% ATK กลับใส่บอส',
+    descriptionTh: 'เพิ่มความต้านทานดาเมจ +15% และสะท้อนไฟ 15% ATK กลับใส่ศัตรู',
     tier: 'Legendary',
   },
   god_crit_fury: {
     id: 'god_crit_fury',
     nameTh: 'พิพากษาสุริยัน',
-    descriptionTh: 'โอกาส 50% คริติคอล 2.5 เท่า และเพิ่มพลังโจมตีให้ทีม +15%',
+    descriptionTh: 'โอกาส 45% คริติคอล 2.0 เท่า และเพิ่มพลังโจมตีให้ทีม +10%',
     tier: 'God',
   },
   god_immortal_regen: {
     id: 'god_immortal_regen',
     nameTh: 'พรแห่งนิรันดร์',
-    descriptionTh: 'ฟื้นฟูเลือดตัวเอง +15% และฟื้นฟูเพื่อนร่วมทีม +5% ทุกเทิร์น',
+    descriptionTh: 'ฟื้นฟูเลือดตัวเอง +12% และฟื้นฟูเพื่อนร่วมทีม +5% ทุกเทิร์น',
     tier: 'God',
   },
   gods_thunder_pierce: {
     id: 'gods_thunder_pierce',
     nameTh: 'สายฟ้าทลายเกราะ',
-    descriptionTh: 'โจมตีทะลุเกราะบอส 50% (ตีบอสมีเกราะแรง +50%) และมีโอกาสติดคริติคอล 3 เท่า (×3.0)',
+    descriptionTh: 'เจาะเกราะ DEF ศัตรู 20% และมีโอกาสติดคริติคอล 2.2 เท่า',
     tier: 'godS',
   },
   godss_cosmic_drain: {
     id: 'godss_cosmic_drain',
     nameTh: 'คลื่นจักรวาลดูดพลัง',
-    descriptionTh: 'โจมตีหมู่โดนบอสพร้อมลดพลังโจมตีบอส -20% และฟื้นฟูเลือดทั้งทีม +10% ทุกเทิร์น',
+    descriptionTh: 'ลดพลังโจมตีศัตรู -15% และฟื้นฟูเลือดทั้งทีม +8% ทุกเทิร์น',
     tier: 'godSS',
   },
   godsss_omni_double: {
     id: 'godsss_omni_double',
     nameTh: 'พิพากษาคอสมิกอนันต์',
-    descriptionTh: 'โจมตีเบิ้ล 2 ครั้งรวดทุกเทิร์น เจาะเกราะบอส 100% และเพิ่มเงินรางวัลดันเจียน +100%',
+    descriptionTh: 'โจมตีเบิ้ล 2 ครั้งรวดทุกเทิร์น เจาะ DEF ศัตรู 25% และเพิ่มเงินรางวัลดันเจียน (เพดาน 10,000 บาท)',
     tier: 'godSSS',
   },
 };
@@ -1433,6 +1491,66 @@ export function getSpeciesPoolForTier(tier: AnimalRarity): AnimalSpeciesId[] {
 
 const FUSION_PREFIXES = ['น้อง', 'จิ๋ว', 'สายฟ้า', 'ดาวน้อย', 'ออร่า'];
 
+export interface PetStatBounds {
+  minHp: number;
+  maxHp: number;
+  minAtk: number;
+  maxAtk: number;
+  minDef: number;
+  maxDef: number;
+}
+
+export const PET_STAT_BOUNDS_BY_RARITY: Record<AnimalRarity, PetStatBounds> = {
+  Common: { minHp: 100, maxHp: 280, minAtk: 10, maxAtk: 50, minDef: 10, maxDef: 40 },
+  Rare: { minHp: 300, maxHp: 780, minAtk: 50, maxAtk: 120, minDef: 45, maxDef: 110 },
+  Legendary: { minHp: 850, maxHp: 1850, minAtk: 120, maxAtk: 250, minDef: 110, maxDef: 230 },
+  God: { minHp: 2000, maxHp: 3800, minAtk: 300, maxAtk: 500, minDef: 260, maxDef: 450 },
+  godS: { minHp: 4000, maxHp: 5800, minAtk: 500, maxAtk: 700, minDef: 460, maxDef: 660 },
+  godSS: { minHp: 6000, maxHp: 7800, minAtk: 700, maxAtk: 850, minDef: 660, maxDef: 830 },
+  godSSS: { minHp: 8000, maxHp: 9999, minAtk: 850, maxAtk: 999, minDef: 830, maxDef: 999 },
+};
+
+export function clampPetStatsToRebalance(
+  rarityRaw: AnimalRarity | string | undefined,
+  raw: { hp?: number; maxHp?: number; atk?: number; def?: number; level?: number },
+  enforceTierMax: boolean = false
+): { hp: number; maxHp: number; atk: number; def: number } {
+  const rarity = normalizeRarity(rarityRaw);
+  const bounds = PET_STAT_BOUNDS_BY_RARITY[rarity];
+  const level = Math.max(1, Math.min(12, Math.floor(Number(raw.level ?? 1) || 1)));
+  const lvRatio = (level - 1) / 11;
+
+  const rawMaxHp = Number(raw.maxHp ?? bounds.minHp) || bounds.minHp;
+  const rawAtk = Number(raw.atk ?? bounds.minAtk) || bounds.minAtk;
+  const rawDef = Number(raw.def ?? bounds.minDef) || bounds.minDef;
+
+  // If loading legacy inflated save stats (> 999 ATK/DEF or > 9999 HP), map smoothly by tier & level
+  const needsRescale = rawAtk > 999 || rawDef > 999 || rawMaxHp > 9999;
+
+  let maxHp: number;
+  let atk: number;
+  let def: number;
+
+  if (needsRescale) {
+    maxHp = Math.round(bounds.minHp + (bounds.maxHp - bounds.minHp) * (0.25 + lvRatio * 0.72));
+    atk = Math.round(bounds.minAtk + (bounds.maxAtk - bounds.minAtk) * (0.25 + lvRatio * 0.72));
+    def = Math.round(bounds.minDef + (bounds.maxDef - bounds.minDef) * (0.25 + lvRatio * 0.72));
+  } else {
+    const capHp = enforceTierMax ? bounds.maxHp : 9999;
+    const capAtk = enforceTierMax ? bounds.maxAtk : 999;
+    const capDef = enforceTierMax ? bounds.maxDef : 999;
+    maxHp = Math.max(100, Math.min(capHp, Math.round(rawMaxHp)));
+    atk = Math.max(1, Math.min(capAtk, Math.round(rawAtk)));
+    def = Math.max(1, Math.min(capDef, Math.round(rawDef)));
+  }
+
+  const rawHp = Number(raw.hp ?? maxHp);
+  const hpRatio = rawMaxHp > 0 ? Math.max(0, Math.min(1, rawHp / rawMaxHp)) : 1;
+  const hp = needsRescale ? Math.max(1, Math.round(maxHp * hpRatio)) : Math.max(1, Math.min(maxHp, Math.round(rawHp)));
+
+  return { hp, maxHp, atk, def };
+}
+
 export function createFusedPetForTier(
   targetTier: AnimalRarity,
   petNumber: number,
@@ -1447,49 +1565,49 @@ export function createFusedPetForTier(
   const rollRange = (min: number, max: number) =>
     Math.round(min + Math.random() * (max - min));
 
-  let maxHp = 100;
+  let maxHp = 140;
   let atk = 30;
-  let def = 8;
+  let def = 18;
   let passiveSkill: PassiveSkillId | undefined = sDef.defaultPassive;
 
   if (targetTier === 'Rare') {
-    maxHp = rollRange(220, 500);
-    atk = rollRange(65, 150);
-    def = rollRange(14, 24);
+    maxHp = rollRange(340, 560);
+    atk = rollRange(60, 105);
+    def = rollRange(50, 90);
     passiveSkill = undefined;
   } else if (targetTier === 'Legendary') {
-    maxHp = rollRange(1000, 3000);
-    atk = rollRange(300, 800);
-    def = rollRange(32, 52);
+    maxHp = rollRange(920, 1450);
+    atk = rollRange(145, 225);
+    def = rollRange(125, 195);
     const legPassives: PassiveSkillId[] = ['crit_double', 'regen_turn', 'ember_thorns'];
     passiveSkill =
       sDef.defaultPassive ?? legPassives[Math.floor(Math.random() * legPassives.length)];
   } else if (targetTier === 'God') {
-    maxHp = rollRange(8000, 20000);
-    atk = rollRange(1500, 5000);
-    def = rollRange(110, 150);
+    maxHp = rollRange(2200, 3200);
+    atk = rollRange(330, 460);
+    def = rollRange(280, 410);
     const godPassives: PassiveSkillId[] = ['god_crit_fury', 'god_immortal_regen'];
     passiveSkill =
       sDef.defaultPassive ?? godPassives[Math.floor(Math.random() * godPassives.length)];
   } else if (targetTier === 'godS') {
-    maxHp = rollRange(50000, 120000);
-    atk = rollRange(10000, 25000);
-    def = rollRange(280, 360);
+    maxHp = rollRange(4200, 5200);
+    atk = rollRange(520, 660);
+    def = rollRange(480, 610);
     passiveSkill = sDef.defaultPassive ?? 'gods_thunder_pierce';
   } else if (targetTier === 'godSS') {
-    maxHp = rollRange(300000, 800000);
-    atk = rollRange(60000, 150000);
-    def = rollRange(850, 1150);
+    maxHp = rollRange(6200, 7200);
+    atk = rollRange(720, 820);
+    def = rollRange(680, 790);
     passiveSkill = sDef.defaultPassive ?? 'godss_cosmic_drain';
   } else if (targetTier === 'godSSS') {
-    maxHp = rollRange(3000000, 8000000);
-    atk = rollRange(500000, 1200000);
-    def = rollRange(2800, 3800);
+    maxHp = rollRange(8200, 9200);
+    atk = rollRange(870, 960);
+    def = rollRange(850, 955);
     passiveSkill = sDef.defaultPassive ?? 'godsss_omni_double';
   } else {
-    maxHp = rollRange(60, 150);
-    atk = rollRange(15, 50);
-    def = rollRange(5, 12);
+    maxHp = rollRange(110, 190);
+    atk = rollRange(18, 42);
+    def = rollRange(12, 30);
     passiveSkill = undefined;
   }
 
@@ -1520,13 +1638,150 @@ export function createFusedPetForTier(
   };
 }
 
+export const DIVINE_ASCENSION_BOX_PRICE = 100_000_000;
+export const DIVINE_ASCENSION_JACKPOT_RATE = 0.001; // 0.1%
+export const DIVINE_ASCENSION_PITY_MAX = 1000;
+
+export const COSMIC_TITLE_ORDER: CosmicTitleId[] = [
+  'farm_deity',
+  'god_slayer',
+  'immortal_king',
+];
+
+export const COSMIC_TITLES: Record<CosmicTitleId, CosmicTitleDef> = {
+  farm_deity: {
+    id: 'farm_deity',
+    nameTh: 'มหาเทพแห่งฟาร์ม',
+    tagTh: '[มหาเทพแห่งฟาร์ม]',
+    descriptionTh: 'ฉายาเรืองแสงระดับจักรวาล เพิ่มรายได้การขายผัก ผลไม้ และผลผลิตสัตว์ทั้งหมด',
+    statSummaryTh: 'รายได้ขายผัก & ผลผลิตสัตว์ทั้งหมด +500%',
+    incomeBonusPct: 500,
+    petAtkBonusPct: 0,
+    petHpBonusPct: 0,
+    bossArmorPiercePct: 0,
+    turnRegenPct: 0,
+    themeColors: ['#FDE047', '#34D399', '#F472B6'],
+  },
+  god_slayer: {
+    id: 'god_slayer',
+    nameTh: 'ผู้พิชิตพระเจ้า',
+    tagTh: '[ผู้พิชิตพระเจ้า]',
+    descriptionTh: 'ฉายาผู้สังหารทวยเทพ ปลดปล่อยพลังทำลายล้างและทะลวงเกราะบอสระดับสูง',
+    statSummaryTh: 'ATK สัตว์เลี้ยงทุกตัว +15% · เจาะ DEF บอส +10%',
+    incomeBonusPct: 0,
+    petAtkBonusPct: 15,
+    petHpBonusPct: 0,
+    bossArmorPiercePct: 10,
+    turnRegenPct: 0,
+    themeColors: ['#F97316', '#FACC15', '#EC4899'],
+  },
+  immortal_king: {
+    id: 'immortal_king',
+    nameTh: 'ราชันย์อมตะ',
+    tagTh: '[ราชันย์อมตะ]',
+    descriptionTh: 'ฉายาจักรพรรดิผู้เป็นนิรันดร์ มอบพลังชีวิตและฟื้นฟูทีมต่อเนื่อง',
+    statSummaryTh: 'HP สัตว์เลี้ยงทุกตัว +25% · ฟื้นฟูเลือด 10% ทุกเทิร์น',
+    incomeBonusPct: 0,
+    petAtkBonusPct: 0,
+    petHpBonusPct: 25,
+    bossArmorPiercePct: 0,
+    turnRegenPct: 10,
+    themeColors: ['#38BDF8', '#C084FC', '#FDE047'],
+  },
+};
+
+export const CHARACTER_AURA_ORDER: CharacterAuraId[] = [
+  'heavenly_wings',
+  'solar_halo',
+  'dark_lightning',
+];
+
+export const CHARACTER_AURAS: Record<CharacterAuraId, CharacterAuraDef> = {
+  heavenly_wings: {
+    id: 'heavenly_wings',
+    nameTh: 'ปีกแสงสวรรค์',
+    subtitleTh: 'Heavenly Light Wings',
+    descriptionTh: 'ปีกเทพสวรรค์สีทองขาวประกายรุ้ง กางสยายและกระพือรอบตัวตลอดเวลา',
+    statSummaryTh: 'All Stats (ATK & HP) +15% · เดินไวขึ้น +50%',
+    allStatsBonusPct: 15,
+    moveSpeedBonusPct: 50,
+    accentHex: '#FDE047',
+    glowHex: 'rgba(250, 204, 21, 0.78)',
+  },
+  solar_halo: {
+    id: 'solar_halo',
+    nameTh: 'วงแหวนสุริยเทพ',
+    subtitleTh: 'Solar Deity Halo',
+    descriptionTh: 'วงแหวนสุริยะ 3 มิติพร้อมอักขระแสงหมุนวนรอบตัวละครผู้เล่นตลอดเวลา',
+    statSummaryTh: 'All Stats (ATK & HP) +15% · เดินไวขึ้น +50%',
+    allStatsBonusPct: 15,
+    moveSpeedBonusPct: 50,
+    accentHex: '#FB923C',
+    glowHex: 'rgba(249, 115, 22, 0.78)',
+  },
+  dark_lightning: {
+    id: 'dark_lightning',
+    nameTh: 'ออร่าสายฟ้าทมิฬ',
+    subtitleTh: 'Abyssal Dark Lightning Aura',
+    descriptionTh: 'คลื่นสายฟ้าสีม่วงดำและอนุภาคพลังงานมืดหมุนวนปะทุรอบตัวละคร',
+    statSummaryTh: 'All Stats (ATK & HP) +15% · เดินไวขึ้น +50%',
+    allStatsBonusPct: 15,
+    moveSpeedBonusPct: 50,
+    accentHex: '#A855F7',
+    glowHex: 'rgba(168, 85, 247, 0.85)',
+  },
+};
+
+export interface CosmeticBuffSummary {
+  equippedTitle: CosmicTitleId | null;
+  equippedAura: CharacterAuraId | null;
+  farmIncomeBonusPct: number;
+  petAtkBonusPct: number;
+  petHpBonusPct: number;
+  petAtkMultiplier: number;
+  petHpMultiplier: number;
+  bossArmorPierceBonusPct: number;
+  turnRegenPct: number;
+  moveSpeedBonusPct: number;
+}
+
+export function getCosmeticBuffs(
+  equippedTitle?: CosmicTitleId | null,
+  equippedAura?: CharacterAuraId | null
+): CosmeticBuffSummary {
+  const titleDef = equippedTitle ? COSMIC_TITLES[equippedTitle] ?? null : null;
+  const auraDef = equippedAura ? CHARACTER_AURAS[equippedAura] ?? null : null;
+
+  const farmIncomeBonusPct = titleDef?.incomeBonusPct ?? 0;
+  const petAtkBonusPct = (titleDef?.petAtkBonusPct ?? 0) + (auraDef?.allStatsBonusPct ?? 0);
+  const petHpBonusPct = (titleDef?.petHpBonusPct ?? 0) + (auraDef?.allStatsBonusPct ?? 0);
+  const bossArmorPierceBonusPct = titleDef?.bossArmorPiercePct ?? 0;
+  const turnRegenPct = titleDef?.turnRegenPct ?? 0;
+  const moveSpeedBonusPct = auraDef?.moveSpeedBonusPct ?? 0;
+
+  return {
+    equippedTitle: titleDef?.id ?? null,
+    equippedAura: auraDef?.id ?? null,
+    farmIncomeBonusPct,
+    petAtkBonusPct,
+    petHpBonusPct,
+    petAtkMultiplier: Math.round((1 + petAtkBonusPct / 100) * 100) / 100,
+    petHpMultiplier: Math.round((1 + petHpBonusPct / 100) * 100) / 100,
+    bossArmorPierceBonusPct,
+    turnRegenPct,
+    moveSpeedBonusPct,
+  };
+}
+
 export interface FarmBuildingBuffs {
   windmillCount: number;
   fountainCount: number;
   shrineCount: number;
   warehouseCount: number;
   houseIncomePct: number;
+  titleIncomePct: number;
   houseIncomeMultiplier: number;
+  farmIncomeMultiplier: number;
   windmillBonusPct: number;
   petGodMultiplier: number;
   cropSellMultiplier: number;
@@ -1540,7 +1795,8 @@ export interface FarmBuildingBuffs {
 export function getFarmBuildingBuffs(
   mapEntities: MapEntity[] = [],
   houseLevel: number = 1,
-  offspring: OffspringAnimal[] = []
+  offspring: OffspringAnimal[] = [],
+  equippedTitle: CosmicTitleId | null = null
 ): FarmBuildingBuffs {
   let windmillCount = 0;
   let fountainCount = 0;
@@ -1563,15 +1819,23 @@ export function getFarmBuildingBuffs(
   }
 
   const houseIncomePct = getHouseIncomeBonusPct(houseLevel);
+  const titleIncomePct =
+    equippedTitle && COSMIC_TITLES[equippedTitle]
+      ? COSMIC_TITLES[equippedTitle].incomeBonusPct
+      : 0;
   const houseIncomeMultiplier = Math.round((1 + houseIncomePct / 100) * 100) / 100;
+  const farmIncomeMultiplier =
+    Math.round((1 + (houseIncomePct + titleIncomePct) / 100) * 100) / 100;
   const windmillBonusPct = windmillCount * 20;
   const cropSellMultiplier =
-    Math.round((1 + petGodBonus + windmillCount * 0.2 + houseIncomePct / 100) * 100) / 100;
+    Math.round(
+      (1 + petGodBonus + windmillCount * 0.2 + (houseIncomePct + titleIncomePct) / 100) * 100
+    ) / 100;
   const growthTimeMultiplier =
     fountainCount > 0 ? Math.max(0.25, Math.pow(0.75, fountainCount)) : 1;
   const growthReductionPct = Math.round((1 - growthTimeMultiplier) * 100);
-  const petStatBonusPct = shrineCount * 15;
-  const petStatMultiplier = Math.round((1 + shrineCount * 0.15) * 100) / 100;
+  const petStatBonusPct = Math.min(25, shrineCount * 5);
+  const petStatMultiplier = Math.round((1 + petStatBonusPct / 100) * 100) / 100;
   const npcBonusMultiplier = warehouseCount > 0 ? 2 : 1;
 
   return {
@@ -1580,7 +1844,9 @@ export function getFarmBuildingBuffs(
     shrineCount,
     warehouseCount,
     houseIncomePct,
+    titleIncomePct,
     houseIncomeMultiplier,
+    farmIncomeMultiplier,
     windmillBonusPct,
     petGodMultiplier: Math.round((1 + petGodBonus) * 100) / 100,
     cropSellMultiplier,
@@ -1595,9 +1861,10 @@ export function getFarmBuildingBuffs(
 export function getFarmCropSellMultiplier(
   offspring: OffspringAnimal[],
   mapEntities: MapEntity[] = [],
-  houseLevel: number = 1
+  houseLevel: number = 1,
+  equippedTitle: CosmicTitleId | null = null
 ): number {
-  return getFarmBuildingBuffs(mapEntities, houseLevel, offspring).cropSellMultiplier;
+  return getFarmBuildingBuffs(mapEntities, houseLevel, offspring, equippedTitle).cropSellMultiplier;
 }
 
 export function getCropSellPriceWithBonus(
@@ -1664,7 +1931,8 @@ export const ANIMAL_PRODUCTS: Record<AnimalProductId, AnimalProductDef> = {
 
 export function getPetProductReward(
   pet: OffspringAnimal,
-  houseLevel: number = 1
+  houseLevel: number = 1,
+  equippedTitle: CosmicTitleId | null = null
 ): {
   productId: AnimalProductId;
   productNameTh: string;
@@ -1696,7 +1964,12 @@ export function getPetProductReward(
   }
 
   const prod = ANIMAL_PRODUCTS[productId];
-  const incomeMult = getHouseIncomeMultiplier(houseLevel);
+  const houseIncomePct = getHouseIncomeBonusPct(houseLevel);
+  const titleIncomePct =
+    equippedTitle && COSMIC_TITLES[equippedTitle]
+      ? COSMIC_TITLES[equippedTitle].incomeBonusPct
+      : 0;
+  const incomeMult = Math.round((1 + (houseIncomePct + titleIncomePct) / 100) * 100) / 100;
   const coinPayout = Math.max(prod.sellPrice, Math.round(quantity * prod.sellPrice * incomeMult));
 
   return {
@@ -1730,99 +2003,99 @@ export const PET_UPGRADE_COSTS: Record<number, PetUpgradeCost> = {
     coinCost: 30,
     cropsCost: { carrot: 2 },
     fruitCost: 0,
-    hpGain: 18,
-    atkGain: 6,
-    defGain: 2,
+    hpGain: 10,
+    atkGain: 1,
+    defGain: 1,
   },
   3: {
     targetLevel: 3,
     coinCost: 55,
     cropsCost: { carrot: 2, corn: 1 },
     fruitCost: 0,
-    hpGain: 22,
-    atkGain: 7,
-    defGain: 2,
+    hpGain: 12,
+    atkGain: 2,
+    defGain: 1,
   },
   4: {
     targetLevel: 4,
     coinCost: 85,
     cropsCost: { corn: 2 },
     fruitCost: 1,
-    hpGain: 26,
-    atkGain: 8,
-    defGain: 3,
+    hpGain: 14,
+    atkGain: 2,
+    defGain: 1,
   },
   5: {
     targetLevel: 5,
     coinCost: 120,
     cropsCost: { tomato: 2 },
     fruitCost: 1,
-    hpGain: 34,
-    atkGain: 10,
-    defGain: 4,
+    hpGain: 16,
+    atkGain: 2,
+    defGain: 2,
   },
   6: {
     targetLevel: 6,
     coinCost: 180,
     cropsCost: { carrot: 3, tomato: 2 },
     fruitCost: 2,
-    hpGain: 120,
-    atkGain: 35,
-    defGain: 6,
+    hpGain: 18,
+    atkGain: 2,
+    defGain: 2,
   },
   7: {
     targetLevel: 7,
     coinCost: 250,
     cropsCost: { corn: 3, tomato: 2 },
     fruitCost: 2,
-    hpGain: 150,
-    atkGain: 45,
-    defGain: 7,
+    hpGain: 20,
+    atkGain: 3,
+    defGain: 2,
   },
   8: {
     targetLevel: 8,
     coinCost: 340,
     cropsCost: { tomato: 3 },
     fruitCost: 3,
-    hpGain: 180,
-    atkGain: 55,
-    defGain: 8,
+    hpGain: 24,
+    atkGain: 3,
+    defGain: 2,
   },
   9: {
     targetLevel: 9,
     coinCost: 460,
     cropsCost: { tomato: 4 },
     fruitCost: 3,
-    hpGain: 220,
-    atkGain: 70,
-    defGain: 10,
+    hpGain: 28,
+    atkGain: 3,
+    defGain: 2,
   },
   10: {
     targetLevel: 10,
     coinCost: 600,
     cropsCost: { corn: 4, tomato: 4 },
     fruitCost: 4,
-    hpGain: 280,
-    atkGain: 90,
-    defGain: 12,
+    hpGain: 32,
+    atkGain: 4,
+    defGain: 3,
   },
   11: {
     targetLevel: 11,
     coinCost: 850,
     cropsCost: { tomato: 5 },
     fruitCost: 5,
-    hpGain: 360,
-    atkGain: 120,
-    defGain: 15,
+    hpGain: 36,
+    atkGain: 4,
+    defGain: 3,
   },
   12: {
     targetLevel: 12,
     coinCost: 1200,
     cropsCost: { tomato: 6 },
     fruitCost: 6,
-    hpGain: 480,
-    atkGain: 160,
-    defGain: 18,
+    hpGain: 45,
+    atkGain: 5,
+    defGain: 4,
   },
 };
 
@@ -1831,34 +2104,38 @@ export function getPetUpgradeStatGains(
   cost: PetUpgradeCost
 ): { hpGain: number; atkGain: number; defGain: number } {
   const r = normalizeRarity(rarity);
-  const mult =
+  const hpMult =
     r === 'godSSS'
-      ? 6000
-      : r === 'godSS'
-      ? 900
-      : r === 'godS'
-      ? 150
-      : r === 'God'
-      ? 25
-      : r === 'Legendary'
       ? 5
-      : 1;
-  const defMult =
-    r === 'godSSS'
-      ? 30
       : r === 'godSS'
-      ? 16
+      ? 4.2
       : r === 'godS'
-      ? 8
+      ? 3.5
       : r === 'God'
-      ? 4
+      ? 2.8
       : r === 'Legendary'
-      ? 2
+      ? 2.0
+      : r === 'Rare'
+      ? 1.4
+      : 1;
+  const statMult =
+    r === 'godSSS'
+      ? 2.2
+      : r === 'godSS'
+      ? 2.0
+      : r === 'godS'
+      ? 1.8
+      : r === 'God'
+      ? 1.6
+      : r === 'Legendary'
+      ? 1.4
+      : r === 'Rare'
+      ? 1.2
       : 1;
   return {
-    hpGain: cost.hpGain * mult,
-    atkGain: cost.atkGain * mult,
-    defGain: cost.defGain * defMult,
+    hpGain: Math.round(cost.hpGain * hpMult),
+    atkGain: Math.max(1, Math.round(cost.atkGain * statMult)),
+    defGain: Math.max(1, Math.round(cost.defGain * statMult)),
   };
 }
 
@@ -1975,9 +2252,9 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
     nameTh: 'หมูชมพู',
     traitTh: 'Common · HP สูง · ผลิตเห็ดทรัฟเฟิล',
     tier: 'Common',
-    baseHp: 115,
-    baseAtk: 22,
-    baseDef: 8,
+    baseHp: 150,
+    baseAtk: 24,
+    baseDef: 16,
     buyPrice: 100,
     buyable: true,
     productId: 'truffle',
@@ -1989,9 +2266,9 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
     nameTh: 'แกะขนปุย',
     traitTh: 'Common · ป้องกันเหนียวแน่น · ผลิตขนแกะนุ่ม',
     tier: 'Common',
-    baseHp: 125,
-    baseAtk: 18,
-    baseDef: 11,
+    baseHp: 165,
+    baseAtk: 20,
+    baseDef: 22,
     buyPrice: 110,
     buyable: true,
     productId: 'wool',
@@ -2003,9 +2280,9 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
     nameTh: 'ไก่น้อยทอง',
     traitTh: 'Common · โจมตีไว · ผลิตไข่ไก่สด',
     tier: 'Common',
-    baseHp: 85,
+    baseHp: 115,
     baseAtk: 34,
-    baseDef: 5,
+    baseDef: 12,
     buyPrice: 80,
     buyable: true,
     productId: 'egg',
@@ -2017,9 +2294,9 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
     nameTh: 'วัวนมจอมพลัง',
     traitTh: 'Common · ถึกทน · ผลิตนมวัวสด',
     tier: 'Common',
-    baseHp: 140,
-    baseAtk: 26,
-    baseDef: 9,
+    baseHp: 180,
+    baseAtk: 28,
+    baseDef: 19,
     buyPrice: 140,
     buyable: true,
     productId: 'milk',
@@ -2029,11 +2306,11 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   bunny: {
     id: 'bunny',
     nameTh: 'กระต่ายสายฟ้า',
-    traitTh: 'Common · คริติคอลสูง · ผลิตขนปุยนำโชค',
+    traitTh: 'Common · คล่องแคล่ว · ผลิตขนปุยนำโชค',
     tier: 'Common',
-    baseHp: 95,
-    baseAtk: 30,
-    baseDef: 6,
+    baseHp: 125,
+    baseAtk: 31,
+    baseDef: 14,
     buyPrice: 120,
     buyable: true,
     productId: 'fluff',
@@ -2043,11 +2320,11 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   fire_dragon: {
     id: 'fire_dragon',
     nameTh: 'มังกรเพลิง',
-    traitTh: 'Legendary · ออร่าทอง · คริติคอลไฟ 2 เท่า',
+    traitTh: 'Legendary · ออร่าทอง · คริติคอลไฟ',
     tier: 'Legendary',
-    baseHp: 2100,
-    baseAtk: 560,
-    baseDef: 36,
+    baseHp: 1150,
+    baseAtk: 205,
+    baseDef: 155,
     buyPrice: 0,
     buyable: false,
     productId: 'truffle',
@@ -2060,9 +2337,9 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
     nameTh: 'ฟีนิกซ์',
     traitTh: 'Legendary · ออร่าทอง · ฟื้นฟูเลือดทุกเทิร์น',
     tier: 'Legendary',
-    baseHp: 1850,
-    baseAtk: 480,
-    baseDef: 32,
+    baseHp: 1050,
+    baseAtk: 175,
+    baseDef: 145,
     buyPrice: 0,
     buyable: false,
     productId: 'egg',
@@ -2075,9 +2352,9 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
     nameTh: 'กิเลน',
     traitTh: 'Legendary · ออร่าทอง · เกราะเปลวเพลิงสะท้อนดาเมจ',
     tier: 'Legendary',
-    baseHp: 2450,
-    baseAtk: 440,
-    baseDef: 45,
+    baseHp: 1320,
+    baseAtk: 165,
+    baseDef: 185,
     buyPrice: 0,
     buyable: false,
     productId: 'fluff',
@@ -2088,11 +2365,11 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   sun_god: {
     id: 'sun_god',
     nameTh: 'เทพเจ้าสุริยัน',
-    traitTh: 'God · ออร่าแดงทอง · คริติคอลสุริยัน 2.5 เท่า & บัฟทีม',
+    traitTh: 'God · ออร่าแดงทอง · คริติคอลสุริยัน & บัฟทีม',
     tier: 'God',
-    baseHp: 12500,
-    baseAtk: 3400,
-    baseDef: 110,
+    baseHp: 2550,
+    baseAtk: 410,
+    baseDef: 330,
     buyPrice: 0,
     buyable: false,
     productId: 'fluff',
@@ -2103,11 +2380,11 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   primal_beast: {
     id: 'primal_beast',
     nameTh: 'อสูรบรรพกาล',
-    traitTh: 'God · ออร่าแดงทอง · ฟื้นฟูอมตะ +15% ทั้งตัวและทีม',
+    traitTh: 'God · ออร่าแดงทอง · ฟื้นฟูอมตะทั้งตัวและทีม',
     tier: 'God',
-    baseHp: 16500,
-    baseAtk: 2800,
-    baseDef: 135,
+    baseHp: 2950,
+    baseAtk: 355,
+    baseDef: 375,
     buyPrice: 0,
     buyable: false,
     productId: 'truffle',
@@ -2118,11 +2395,11 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   lightning_sovereign: {
     id: 'lightning_sovereign',
     nameTh: 'ราชันย์สายฟ้าทองคำ',
-    traitTh: 'godS · ทองอร่ามประกายสายฟ้า · ทะลุเกราะ 50% & คริต 3 เท่า · เพิ่มราคาผัก +50%',
+    traitTh: 'godS · ทองอร่ามประกายสายฟ้า · เจาะ DEF 20% · เพิ่มราคาผัก +50%',
     tier: 'godS',
-    baseHp: 85000,
-    baseAtk: 17500,
-    baseDef: 320,
+    baseHp: 4650,
+    baseAtk: 590,
+    baseDef: 545,
     buyPrice: 0,
     buyable: false,
     productId: 'fluff',
@@ -2133,11 +2410,11 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   cosmic_emperor: {
     id: 'cosmic_emperor',
     nameTh: 'จักรพรรดิจักรวาล',
-    traitTh: 'godSS · สีม่วงจักรวาล · ลด ATK บอส 20% & ฮีลทีม 10% · เพิ่มราคาผัก +200%',
+    traitTh: 'godSS · สีม่วงจักรวาล · ลด ATK ศัตรู -15% & ฮีลทีม 8% · เพิ่มราคาผัก +200%',
     tier: 'godSS',
-    baseHp: 550000,
-    baseAtk: 105000,
-    baseDef: 950,
+    baseHp: 6600,
+    baseAtk: 775,
+    baseDef: 735,
     buyPrice: 0,
     buyable: false,
     productId: 'truffle',
@@ -2148,11 +2425,11 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   astral_deity: {
     id: 'astral_deity',
     nameTh: 'มหาเทพคอสมิกรุ้ง',
-    traitTh: 'godSSS · สีรุ้งคอสมิกขนาดใหญ่ · ตีเบิ้ล ×2 ทะลุเกราะ 100% & เงินดันเจียน +100% · เพิ่มราคาผัก +500%',
+    traitTh: 'godSSS · สีรุ้งคอสมิกขนาดใหญ่ · ตีเบิ้ล ×2 เจาะ DEF 25% · เพิ่มราคาผัก +500%',
     tier: 'godSSS',
-    baseHp: 5500000,
-    baseAtk: 850000,
-    baseDef: 3200,
+    baseHp: 8700,
+    baseAtk: 915,
+    baseDef: 895,
     buyPrice: 0,
     buyable: false,
     productId: 'egg',
@@ -2162,6 +2439,19 @@ export const ANIMAL_SPECIES: Record<AnimalSpeciesId, AnimalSpeciesDef> = {
   },
 };
 
+export const BOSS_MAX_COIN_CAP = 10_000;
+
+export function rollCappedBossCoins(
+  minCoins: number,
+  maxCoins: number,
+  multiplier: number = 1
+): number {
+  const safeMin = Math.max(1, Math.round(Math.min(minCoins, maxCoins)));
+  const safeMax = Math.max(safeMin, Math.round(Math.max(minCoins, maxCoins)));
+  const rolled = safeMin + Math.floor(Math.random() * (safeMax - safeMin + 1));
+  return Math.min(BOSS_MAX_COIN_CAP, Math.max(1, Math.round(rolled * Math.max(1, multiplier))));
+}
+
 export const DUNGEON_BOSSES: BossDef[] = [
   {
     id: 'deadly_forest',
@@ -2169,15 +2459,18 @@ export const DUNGEON_BOSSES: BossDef[] = [
     difficulty: 'Easy',
     dungeonNameTh: 'ป่ามรณะ',
     nameTh: 'ราชาอสูรป่ามรณะ',
-    subtitleTh: 'ชั้นที่ 1 · ป่ามรณะ (Easy)',
-    maxHp: 500,
-    atk: 30,
+    subtitleTh: 'ชั้นที่ 1 · ป่ามรณะ (ATK 38 · DEF 10)',
+    maxHp: 450,
+    atk: 38,
+    def: 10,
     hasArmor: false,
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 2.5,
-    rewardCoins: 200,
+    ultimateMultiplier: 1.8,
+    rewardCoins: 350,
+    rewardCoinsMin: 180,
+    rewardCoinsMax: 420,
     rewardPotions: 1,
-    recommendedAtk: 60,
+    recommendedAtk: 40,
   },
   {
     id: 'dragon_nest',
@@ -2185,16 +2478,19 @@ export const DUNGEON_BOSSES: BossDef[] = [
     difficulty: 'Hard',
     dungeonNameTh: 'รังมังกร',
     nameTh: 'ราชันย์มังกรเพลิง',
-    subtitleTh: 'ชั้นที่ 2 · รังมังกร (Hard)',
-    maxHp: 5000,
-    atk: 250,
+    subtitleTh: 'ชั้นที่ 2 · รังมังกร (ATK 95 · DEF 50)',
+    maxHp: 1200,
+    atk: 95,
+    def: 50,
     hasArmor: false,
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 2.5,
-    rewardCoins: 1500,
+    ultimateMultiplier: 2.0,
+    rewardCoins: 900,
+    rewardCoinsMin: 500,
+    rewardCoinsMax: 1100,
     rewardPotions: 2,
     rewardDragonPotions: 1,
-    recommendedAtk: 500,
+    recommendedAtk: 100,
   },
   {
     id: 'abyss_hell',
@@ -2202,17 +2498,21 @@ export const DUNGEON_BOSSES: BossDef[] = [
     difficulty: 'Hell',
     dungeonNameTh: 'หุบเหวอเวจี',
     nameTh: 'บอสจอมมารอเวจี',
-    subtitleTh: 'ชั้นที่ 3 · หุบเหวอเวจี (Hell - โหดมาก)',
-    maxHp: 25000,
-    atk: 1200,
-    hasArmor: true,
-    armorReductionPct: 90,
+    subtitleTh: 'ชั้นที่ 3 · หุบเหวอเวจี (ATK 195 · DEF 110)',
+    maxHp: 2800,
+    atk: 195,
+    def: 110,
+    hasArmor: false,
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 2.5,
-    rewardCoins: 10000,
+    ultimateMultiplier: 2.1,
+    rewardCoins: 1800,
+    rewardCoinsMin: 1100,
+    rewardCoinsMax: 2200,
     rewardPotions: 3,
     rewardSacredPotions: 1,
-    recommendedAtk: 2500,
+    enhanceStoneChance: 0.08,
+    rewardEnhanceStones: 1,
+    recommendedAtk: 210,
   },
   {
     id: 'god_temple',
@@ -2220,15 +2520,19 @@ export const DUNGEON_BOSSES: BossDef[] = [
     difficulty: 'Impossible',
     dungeonNameTh: 'วิหารเทพเจ้า',
     nameTh: 'บอสมหาเทพสุริยจักร',
-    subtitleTh: 'ชั้นที่ 4 · วิหารเทพเจ้า (Impossible - แทบสู้ไม่ได้)',
-    maxHp: 100000,
-    atk: 4500,
-    hasArmor: true,
-    armorReductionPct: 90,
+    subtitleTh: 'ชั้นที่ 4 · วิหารเทพเจ้า (ATK 320 · DEF 185)',
+    maxHp: 5800,
+    atk: 320,
+    def: 185,
+    hasArmor: false,
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 2.5,
-    rewardCoins: 50000,
+    ultimateMultiplier: 2.2,
+    rewardCoins: 3000,
+    rewardCoinsMin: 1800,
+    rewardCoinsMax: 3500,
     rewardPotions: 5,
+    enhanceStoneChance: 0.12,
+    rewardEnhanceStones: 1,
     rewardMaterials: {
       plank: 6,
       peg: 6,
@@ -2236,7 +2540,7 @@ export const DUNGEON_BOSSES: BossDef[] = [
       hammer: 1,
     },
     rareLandItemLabelTh: 'ไอเทมขยายพื้นที่หายาก (ไม้กระดาน +6, หมุด +6, หิน +3, ค้อนทอง +1)',
-    recommendedAtk: 8500,
+    recommendedAtk: 340,
   },
 ];
 
@@ -2249,9 +2553,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 1,
     rarity: 'Common',
     nameTh: 'ไม้ตีหมาฟาร์มบ้าน',
-    descriptionTh: 'อาวุธระดับ 1 (Common) เพิ่ม ATK +50 ให้สัตว์เลี้ยงทั้งทีม',
-    bonusAtk: 50,
-    bonusHp: 0,
+    descriptionTh: 'อาวุธระดับ 1 (Common) เพิ่ม ATK & เจาะเกราะให้สัตว์เลี้ยงทั้งทีม (ตีบวกสูงสุด +20)',
+    bonusAtk: 15,
+    bonusDef: 0,
+    bonusHp: 25,
   },
   eq_armor_1: {
     id: 'eq_armor_1',
@@ -2259,9 +2564,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 1,
     rarity: 'Common',
     nameTh: 'เสื้อผ้าฝ้ายกันเขี้ยว',
-    descriptionTh: 'ชุดเกราะระดับ 1 (Common) เพิ่ม HP +200 ให้สัตว์เลี้ยงทั้งทีม',
+    descriptionTh: 'ชุดเกราะระดับ 1 (Common) เพิ่ม DEF & HP ให้สัตว์เลี้ยงทั้งทีม (ตีบวกสูงสุด +20)',
     bonusAtk: 0,
-    bonusHp: 200,
+    bonusDef: 15,
+    bonusHp: 120,
   },
   eq_weapon_2: {
     id: 'eq_weapon_2',
@@ -2269,9 +2575,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 2,
     rarity: 'Rare',
     nameTh: 'ดาบสายลมล่านก',
-    descriptionTh: 'อาวุธระดับ 2 (Rare) เพิ่ม ATK +250 ให้สัตว์เลี้ยงทั้งทีม',
-    bonusAtk: 250,
-    bonusHp: 0,
+    descriptionTh: 'อาวุธระดับ 2 (Rare) เพิ่ม ATK & DEF ให้สัตว์เลี้ยงทั้งทีม (ตีบวกสูงสุด +20)',
+    bonusAtk: 35,
+    bonusDef: 5,
+    bonusHp: 60,
   },
   eq_armor_2: {
     id: 'eq_armor_2',
@@ -2279,9 +2586,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 2,
     rarity: 'Rare',
     nameTh: 'เกราะหนังเบาปราดเปรียว',
-    descriptionTh: 'ชุดเกราะระดับ 2 (Rare) เพิ่ม HP +1,000 ให้สัตว์เลี้ยงทั้งทีม',
+    descriptionTh: 'ชุดเกราะระดับ 2 (Rare) เพิ่ม DEF & HP ให้สัตว์เลี้ยงทั้งทีม (ตีบวกสูงสุด +20)',
     bonusAtk: 0,
-    bonusHp: 1000,
+    bonusDef: 35,
+    bonusHp: 300,
   },
   eq_weapon_3: {
     id: 'eq_weapon_3',
@@ -2289,9 +2597,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 3,
     rarity: 'Legendary',
     nameTh: 'หอกทองคำทะลวงปฐพี',
-    descriptionTh: 'อาวุธระดับ 3 (Legendary) เพิ่ม ATK +1,200 ให้สัตว์เลี้ยงทั้งทีม',
-    bonusAtk: 1200,
-    bonusHp: 0,
+    descriptionTh: 'อาวุธระดับ 3 (Legendary) เพิ่ม ATK แรงขึ้นสำหรับเจาะ DEF บอส (ตีบวก +13..+20 ทะลุขีดจำกัด)',
+    bonusAtk: 70,
+    bonusDef: 15,
+    bonusHp: 140,
   },
   eq_armor_3: {
     id: 'eq_armor_3',
@@ -2299,9 +2608,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 3,
     rarity: 'Legendary',
     nameTh: 'ชุดเกราะราชินีแม่บ้านเหล็ก',
-    descriptionTh: 'ชุดเกราะระดับ 3 (Legendary) เพิ่ม HP +5,000 ให้สัตว์เลี้ยงทั้งทีม',
+    descriptionTh: 'ชุดเกราะระดับ 3 (Legendary) เพิ่ม DEF & HP สูงสุดสำหรับดันเจียนโหด (ตีบวกสูงสุด +20)',
     bonusAtk: 0,
-    bonusHp: 5000,
+    bonusDef: 70,
+    bonusHp: 650,
   },
   eq_weapon_4: {
     id: 'eq_weapon_4',
@@ -2309,9 +2619,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 4,
     rarity: 'God',
     nameTh: 'ดาบเพลิงอเวจีเทพเจ้า',
-    descriptionTh: 'อาวุธระดับ 4 (God) เพิ่ม ATK +5,000 ให้สัตว์เลี้ยงทั้งทีม',
-    bonusAtk: 5000,
-    bonusHp: 0,
+    descriptionTh: 'อาวุธระดับ 4 (God) ตีบวก +13 ถึง +20 เพิ่มพลังโจมตีทะลุเกราะ DEF 999!',
+    bonusAtk: 120,
+    bonusDef: 30,
+    bonusHp: 280,
   },
   eq_armor_4: {
     id: 'eq_armor_4',
@@ -2319,9 +2630,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 4,
     rarity: 'God',
     nameTh: 'เกราะอมตะสุริยเทพ',
-    descriptionTh: 'ชุดเกราะระดับ 4 (God) เพิ่ม HP +25,000 ให้สัตว์เลี้ยงทั้งทีม',
+    descriptionTh: 'ชุดเกราะระดับ 4 (God) ตีบวก +13 ถึง +20 เพิ่ม DEF มหาศาลกันดาเมจบอสอเวจี!',
     bonusAtk: 0,
-    bonusHp: 25000,
+    bonusDef: 120,
+    bonusHp: 1400,
   },
   eq_weapon_5: {
     id: 'eq_weapon_5',
@@ -2329,9 +2641,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 5,
     rarity: 'Mythic-God',
     nameTh: 'ศาสตราวุธเอกภพทลายอเวจี',
-    descriptionTh: 'อาวุธระดับ 5 (Mythic-God) ดรอปจากดันเจียนอเวจี · เพิ่ม ATK +35,000 (ตีบวกทวีคูณได้ถึงหลักล้าน+)',
-    bonusAtk: 35000,
-    bonusHp: 0,
+    descriptionTh: 'อาวุธระดับ 5 (Mythic-God) สูงสุด · ตีบวก +13..+20 เพิ่ม ATK +150 ถึง +650+ เจาะเกราะบอส DEF 999!',
+    bonusAtk: 180,
+    bonusDef: 45,
+    bonusHp: 450,
   },
   eq_armor_5: {
     id: 'eq_armor_5',
@@ -2339,9 +2652,10 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
     tier: 5,
     rarity: 'Mythic-God',
     nameTh: 'เกราะมหาจักรวาลอมตะนิรันดร์',
-    descriptionTh: 'ชุดเกราะระดับ 5 (Mythic-God) ดรอปจากดันเจียนอเวจี · เพิ่ม HP +200,000 (ตีบวกทวีคูณได้ถึงหลักล้าน+)',
+    descriptionTh: 'ชุดเกราะระดับ 5 (Mythic-God) สูงสุด · ตีบวก +13..+20 เพิ่ม DEF +150 ถึง +650+ ต้านทานบอสอเวจี!',
     bonusAtk: 0,
-    bonusHp: 200000,
+    bonusDef: 180,
+    bonusHp: 2400,
   },
 };
 
@@ -2351,25 +2665,55 @@ export function getGearEffectiveStats(
 ): {
   enhanceLevel: number;
   multiplier: number;
+  breakthroughAtk: number;
+  breakthroughDef: number;
   bonusAtk: number;
+  bonusDef: number;
   bonusHp: number;
 } {
   const enhanceLevel = Math.max(
     0,
     Math.min(MAX_GEAR_ENHANCE_LEVEL, Math.floor(Number(enhanceLevelRaw) || 0))
   );
-  const rawMult = Math.pow(1.25, enhanceLevel);
-  const multiplier = Number.isFinite(rawMult) ? rawMult : Number.MAX_SAFE_INTEGER;
-  const safeClamp = (val: number) =>
-    Number.isFinite(val) ? Math.min(Number.MAX_SAFE_INTEGER, Math.round(val)) : Number.MAX_SAFE_INTEGER;
+
+  // Base scaling +1..+12 (+12% per level), then huge Breakthrough scaling at +13..+20
+  const baseSteps = Math.min(enhanceLevel, 12);
+  const breakthroughSteps = Math.max(0, enhanceLevel - 12); // 1..8 (+13..+20)
+  const multiplier = Math.round((1 + baseSteps * 0.14 + breakthroughSteps * 0.42) * 100) / 100;
+
+  // Flat breakthrough bonus from +13 to +20 (+50 up to +450+ depending on tier & level)
+  const tierWeight = 0.55 + def.tier * 0.22; // Tier1: 0.77, Tier3: 1.21, Tier5: 1.65
+  const breakthroughFlat =
+    breakthroughSteps > 0
+      ? Math.round((45 * breakthroughSteps + Math.pow(breakthroughSteps, 1.55) * 18) * tierWeight)
+      : 0;
+
+  const breakthroughAtk = def.slot === 'weapon' ? breakthroughFlat : 0;
+  const breakthroughDef = def.slot === 'armor' ? breakthroughFlat : Math.round(breakthroughFlat * 0.2);
+
+  const bonusAtk =
+    def.bonusAtk > 0 ? Math.round(def.bonusAtk * multiplier + breakthroughAtk) : 0;
+  const bonusDef =
+    def.bonusDef > 0 || breakthroughDef > 0
+      ? Math.round(def.bonusDef * multiplier + breakthroughDef)
+      : 0;
+  const bonusHp =
+    def.bonusHp > 0
+      ? Math.round(def.bonusHp * multiplier + breakthroughFlat * (def.slot === 'armor' ? 4 : 1))
+      : 0;
 
   return {
     enhanceLevel,
     multiplier,
-    bonusAtk: def.bonusAtk > 0 ? safeClamp(def.bonusAtk * multiplier) : 0,
-    bonusHp: def.bonusHp > 0 ? safeClamp(def.bonusHp * multiplier) : 0,
+    breakthroughAtk,
+    breakthroughDef,
+    bonusAtk,
+    bonusDef,
+    bonusHp,
   };
 }
+
+export type EnhanceFailOutcome = 'none' | 'keep' | 'downgrade' | 'destroy';
 
 export interface GearEnhanceRequirement {
   currentLevel: number;
@@ -2379,6 +2723,10 @@ export interface GearEnhanceRequirement {
   advStoneCost: number;
   baseSuccessRate: number;
   successRate: number;
+  failOutcome: EnhanceFailOutcome;
+  downgradeLevels: number;
+  isDangerZone: boolean;
+  riskLabelTh: string;
   duplicateBonusPct: number;
   canUseDuplicate: boolean;
 }
@@ -2395,26 +2743,53 @@ export function getGearEnhanceRequirement(
   );
   const targetLevel = Math.min(MAX_GEAR_ENHANCE_LEVEL, currentLevel + 1);
   const tierFactor = def.tier;
-  const expStep = Math.min(targetLevel - 1, 55);
-  const extraLinear = Math.max(0, targetLevel - 56) * 250000 * tierFactor;
-  const coinCost = Math.round(
-    150 * tierFactor * Math.pow(1.18, expStep) + targetLevel * 120 * tierFactor + extraLinear
-  );
 
-  const rawStone = Math.max(1, 1 + Math.floor(currentLevel / 3));
-  const rawAdvStone = targetLevel >= 15 ? Math.max(1, Math.floor((targetLevel - 12) / 3)) : 0;
+  // Coins & Stones scaling across +1..+20 (using standard Enhance Stones at 10,000 baht each)
+  const coinCost = Math.round(
+    (500 * targetLevel + Math.pow(targetLevel, 2.35) * 280) * (0.65 + tierFactor * 0.25)
+  );
+  const rawStone =
+    targetLevel <= 7
+      ? 1 + Math.floor((targetLevel - 1) / 3)
+      : targetLevel <= 12
+      ? 3 + (targetLevel - 7)
+      : targetLevel <= 17
+      ? 8 + (targetLevel - 12) * 2
+      : 18 + (targetLevel - 17) * 4;
 
   const canUseDuplicate = ownedQuantity > 1;
   const applyDup = canUseDuplicate && useDuplicate;
-
   const stoneCost = applyDup ? Math.max(1, Math.floor(rawStone * 0.5)) : rawStone;
-  const advStoneCost =
-    rawAdvStone > 0 ? (applyDup ? Math.max(1, Math.floor(rawAdvStone * 0.5)) : rawAdvStone) : 0;
+  const advStoneCost = 0;
 
-  const baseSuccessRate =
-    targetLevel <= 10 ? 100 : Math.max(15, 100 - (targetLevel - 10) * 4);
-  const duplicateBonusPct = applyDup ? 15 : 0;
-  const successRate = Math.min(100, baseSuccessRate + duplicateBonusPct);
+  let baseSuccessRate = 100;
+  let failOutcome: EnhanceFailOutcome = 'none';
+  let downgradeLevels = 0;
+  let isDangerZone = false;
+  let riskLabelTh = 'ปลอดภัย 100% (ไม่มีวันพลาด)';
+
+  if (targetLevel <= 7) {
+    baseSuccessRate = 100;
+    failOutcome = 'none';
+    riskLabelTh = 'ปลอดภัย 100% (สำเร็จแน่นอน)';
+  } else if (targetLevel <= 12) {
+    const midRates: Record<number, number> = { 8: 70, 9: 60, 10: 50, 11: 40, 12: 30 };
+    baseSuccessRate = midRates[targetLevel] ?? 30;
+    failOutcome = 'keep';
+    riskLabelTh = 'ล้มเหลวระดับคงเดิม (ไม่ลดขั้น)';
+  } else if (targetLevel <= 17) {
+    const highRates: Record<number, number> = { 13: 25, 14: 22, 15: 20, 16: 17, 17: 15 };
+    baseSuccessRate = highRates[targetLevel] ?? 15;
+    failOutcome = 'downgrade';
+    downgradeLevels = 1;
+    riskLabelTh = 'เตือน! หากตีพลาดระดับจะลดลง -1 ขั้น';
+  } else {
+    const dangerRates: Record<number, number> = { 18: 10, 19: 7, 20: 5 };
+    baseSuccessRate = dangerRates[targetLevel] ?? 5;
+    failOutcome = 'destroy';
+    isDangerZone = true;
+    riskLabelTh = 'อันตรายสูงสุด! หากตีพลาดอุปกรณ์มีโอกาสแตกสลายหายไปจากคลัง';
+  }
 
   return {
     currentLevel,
@@ -2423,8 +2798,12 @@ export function getGearEnhanceRequirement(
     stoneCost,
     advStoneCost,
     baseSuccessRate,
-    successRate,
-    duplicateBonusPct,
+    successRate: baseSuccessRate,
+    failOutcome,
+    downgradeLevels,
+    isDangerZone,
+    riskLabelTh,
+    duplicateBonusPct: 0,
     canUseDuplicate,
   };
 }
@@ -2436,15 +2815,18 @@ export const EQUIPMENT_DUNGEON_BOSSES: BossDef[] = [
     difficulty: 'Easy',
     dungeonNameTh: 'ลานหมาอ้วน (ระดับ 1)',
     nameTh: 'หมาอ้วนไล่ล่า',
-    subtitleTh: 'ระดับที่ 1 (ง่าย - Easy) · ดรอปอาวุธ & เกราะ Common',
-    maxHp: 3000,
-    atk: 150,
+    subtitleTh: 'ระดับที่ 1 (ATK 42 · DEF 14) · ดรอปอาวุธ & เกราะ Common',
+    maxHp: 520,
+    atk: 42,
+    def: 14,
     hasArmor: false,
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 1.8,
+    ultimateMultiplier: 1.6,
     rewardCoins: 300,
+    rewardCoinsMin: 180,
+    rewardCoinsMax: 420,
     rewardPotions: 1,
-    recommendedAtk: 120,
+    recommendedAtk: 45,
     isEquipmentDungeon: true,
     mechanic: 'stun_charge',
     skillTitleTh: 'พุ่งชนมึนงง',
@@ -2459,19 +2841,22 @@ export const EQUIPMENT_DUNGEON_BOSSES: BossDef[] = [
     difficulty: 'Normal',
     dungeonNameTh: 'หุบเขาลมกรด (ระดับ 2)',
     nameTh: 'หมาผอมบินเลี่ยน',
-    subtitleTh: 'ระดับที่ 2 (ปานกลาง - Normal) · ดรอปอาวุธ & เกราะ Rare',
-    maxHp: 15000,
-    atk: 800,
+    subtitleTh: 'ระดับที่ 2 (ATK 110 · DEF 58) · ดรอปอาวุธ & เกราะ Rare',
+    maxHp: 1450,
+    atk: 110,
+    def: 58,
     hasArmor: false,
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 2.0,
-    rewardCoins: 1200,
+    ultimateMultiplier: 1.75,
+    rewardCoins: 850,
+    rewardCoinsMin: 500,
+    rewardCoinsMax: 1150,
     rewardPotions: 1,
-    recommendedAtk: 650,
+    recommendedAtk: 115,
     isEquipmentDungeon: true,
     mechanic: 'evade_double',
     skillTitleTh: 'บินหลบ & กัดซ้ำ 2 ครั้ง',
-    skillDescTh: 'บินหลบหลีกการโจมตี 30% และโจมตี 2 ครั้งต่อเทิร์น',
+    skillDescTh: 'บินหลบหลีกการโจมตี 25% และโจมตี 2 ครั้งต่อเทิร์น',
     dropGearTier: 2,
     dropWeaponId: 'eq_weapon_2',
     dropArmorId: 'eq_armor_2',
@@ -2482,19 +2867,24 @@ export const EQUIPMENT_DUNGEON_BOSSES: BossDef[] = [
     difficulty: 'Hard',
     dungeonNameTh: 'คฤหาสน์ปัดกวาด (ระดับ 3)',
     nameTh: 'แม่บ้านจอมอ้วน',
-    subtitleTh: 'ระดับที่ 3 (ยากมาก - Hard) · ดรอปอาวุธ & เกราะ Legendary',
-    maxHp: 60000,
-    atk: 3000,
+    subtitleTh: 'ระดับที่ 3 (ATK 225 · DEF 125) · ดรอปอาวุธ & เกราะ Legendary',
+    maxHp: 3400,
+    atk: 225,
+    def: 125,
     hasArmor: false,
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 2.0,
-    rewardCoins: 5000,
+    ultimateMultiplier: 1.85,
+    rewardCoins: 1700,
+    rewardCoinsMin: 1000,
+    rewardCoinsMax: 2300,
     rewardPotions: 2,
-    recommendedAtk: 2800,
+    enhanceStoneChance: 0.08,
+    rewardEnhanceStones: 1,
+    recommendedAtk: 240,
     isEquipmentDungeon: true,
     mechanic: 'aoe_def_break',
     skillTitleTh: 'ฟาดไม้กวาดหมู่ & ลดเกราะ',
-    skillDescTh: 'ฟาดไม้กวาดโดนสัตว์เลี้ยงทุกตัวพร้อมกัน และลดพลังป้องกันทีมเรา',
+    skillDescTh: 'ฟาดไม้กวาดโดนสัตว์เลี้ยงทุกตัวพร้อมกัน และลด DEF ทีมเรา -20%',
     dropGearTier: 3,
     dropWeaponId: 'eq_weapon_3',
     dropArmorId: 'eq_armor_3',
@@ -2505,22 +2895,219 @@ export const EQUIPMENT_DUNGEON_BOSSES: BossDef[] = [
     difficulty: 'Hell',
     dungeonNameTh: 'ขุมนรกอเวจี (ระดับ 4)',
     nameTh: 'เมียเก่านรกแตก',
-    subtitleTh: 'ระดับที่ 4 (นรกแตก - Hell) · ดรอปอาวุธ & เกราะ God',
-    maxHp: 250000,
-    atk: 12000,
+    subtitleTh: 'ระดับที่ 4 (ATK 380 · DEF 220) · ดรอปอาวุธ & เกราะ God',
+    maxHp: 7200,
+    atk: 380,
+    def: 220,
     hasArmor: false,
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 2.2,
-    rewardCoins: 20000,
+    ultimateMultiplier: 2.0,
+    rewardCoins: 3200,
+    rewardCoinsMin: 2000,
+    rewardCoinsMax: 4200,
     rewardPotions: 3,
-    recommendedAtk: 9500,
+    enhanceStoneChance: 0.14,
+    rewardEnhanceStones: 1,
+    recommendedAtk: 400,
     isEquipmentDungeon: true,
     mechanic: 'enrage_lifesteal',
-    skillTitleTh: 'โหมดคลั่ง ×3 & ดูดเลือด',
-    skillDescTh: 'เลือดต่ำกว่า 50% ตีแรงขึ้น 3 เท่า และดูดเลือดทุกครั้งที่โจมตี',
+    skillTitleTh: 'โหมดคลั่ง ×2 & ดูดเลือด',
+    skillDescTh: 'เลือดต่ำกว่า 50% ตีแรงขึ้น 2 เท่า และดูดเลือดทุกครั้งที่โจมตี',
     dropGearTier: 4,
     dropWeaponId: 'eq_weapon_4',
     dropArmorId: 'eq_armor_4',
+  },
+];
+
+export const EXTREME_ABYSS_BOSSES: BossDef[] = [
+  {
+    id: 'extreme_abyss_1',
+    stage: 1,
+    difficulty: 'Abyssal',
+    dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · ขั้น 1',
+    nameTh: 'ขุนพลอสูรเถ้าถ่านอเวจี',
+    subtitleTh: 'นรกอเวจีขั้นต้น · ATK 760 | DEF 680 | ลด ATK/DEF ทีม -15%',
+    maxHp: 28000,
+    atk: 760,
+    def: 680,
+    hasArmor: false,
+    dispelAtkDebuffPct: 15,
+    defDebuffSkillPct: 15,
+    hasAbyssalDebuffs: true,
+    isExtremeAbyss: true,
+    mechanic: 'abyssal_nightmare',
+    skillTitleTh: 'คำสาปเถ้าถ่านอเวจี (-15% ATK/DEF)',
+    skillDescTh: 'บอส DEF 680 · ทุก 2 เทิร์นลด ATK & DEF ทีมเรา -15% ต้องอาศัยสัตว์ God+ และเกราะตีบวก!',
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 1.65,
+    rewardCoins: 4500,
+    rewardCoinsMin: 3000,
+    rewardCoinsMax: 5500,
+    rewardPotions: 4,
+    rewardDragonPotions: 1,
+    rewardGodEssence: 1,
+    godEssenceChance: 0.45,
+    rewardEnhanceStones: 1,
+    enhanceStoneChance: 0.15,
+    recommendedAtk: 850,
+    dropGearTier: 4,
+    dropWeaponId: 'eq_weapon_4',
+    dropArmorId: 'eq_armor_4',
+    mythicGearChance: 0.45,
+  },
+  {
+    id: 'extreme_abyss_2',
+    stage: 2,
+    difficulty: 'Destroyer',
+    dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · ขั้น 2',
+    nameTh: 'แม่ทัพเพลิงกาฬโลหิตเดือด',
+    subtitleTh: 'นรกอเวจีขั้น 2 · ATK 840 | DEF 790 | ลด ATK/DEF ทีม -20%',
+    maxHp: 46000,
+    atk: 840,
+    def: 790,
+    hasArmor: false,
+    dispelAtkDebuffPct: 20,
+    defDebuffSkillPct: 20,
+    hasAbyssalDebuffs: true,
+    isExtremeAbyss: true,
+    mechanic: 'endgame_destroyer',
+    skillTitleTh: 'เพลิงโลหิตกร่อนเกราะ (-20% ATK/DEF)',
+    skillDescTh: 'บอส DEF 790 · ลด ATK & DEF ทีม -20% พร้อมเผาผลาญเลือด 8%/เทิร์น!',
+    poisonMaxHpPct: 8,
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 1.75,
+    rewardCoins: 6000,
+    rewardCoinsMin: 4000,
+    rewardCoinsMax: 7200,
+    rewardPotions: 5,
+    rewardSacredPotions: 1,
+    rewardGodEssence: 1,
+    rewardChronoCrystals: 1,
+    chronoCrystalChance: 0.4,
+    rewardEnhanceStones: 1,
+    enhanceStoneChance: 0.18,
+    recommendedAtk: 980,
+    dropGearTier: 4,
+    dropWeaponId: 'eq_weapon_4',
+    dropArmorId: 'eq_armor_4',
+    mythicGearChance: 0.65,
+  },
+  {
+    id: 'extreme_abyss_3',
+    stage: 3,
+    difficulty: 'Primordial',
+    dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · ขั้น 3',
+    nameTh: 'ราชันย์มรณะแห่งห้วงอเวจี',
+    subtitleTh: 'นรกอเวจีขั้น 3 · ATK 910 | DEF 885 | ลด ATK/DEF ทีม -25%',
+    maxHp: 72000,
+    atk: 910,
+    def: 885,
+    hasArmor: false,
+    lifestealPct: 10,
+    dispelAtkDebuffPct: 25,
+    defDebuffSkillPct: 25,
+    poisonMaxHpPct: 10,
+    hasAbyssalDebuffs: true,
+    isExtremeAbyss: true,
+    mechanic: 'endgame_primordial',
+    skillTitleTh: 'รัตติกาลกลืนพลัง (-25% ATK/DEF · ดูดเลือด 10%)',
+    skillDescTh: 'บอส DEF 885 · ลด ATK & DEF ทีม -25% และดูดเลือด 10% ต้องอาศัยอาวุธ +13 ขึ้นไปเจาะเกราะ!',
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 1.85,
+    rewardCoins: 7500,
+    rewardCoinsMin: 5000,
+    rewardCoinsMax: 8500,
+    rewardPotions: 6,
+    rewardSacredPotions: 2,
+    rewardChronoCrystals: 1,
+    rewardCosmicHearts: 1,
+    cosmicHeartChance: 0.35,
+    rewardEnhanceStones: 1,
+    enhanceStoneChance: 0.22,
+    recommendedAtk: 1120,
+    dropGearTier: 5,
+    dropWeaponId: 'eq_weapon_5',
+    dropArmorId: 'eq_armor_5',
+    mythicGearChance: 0.5,
+  },
+  {
+    id: 'extreme_abyss_4',
+    stage: 4,
+    difficulty: 'VoidMonarch',
+    dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · ขั้น 4',
+    nameTh: 'มหาเทพต้องสาปบัลลังก์ตกสวรรค์',
+    subtitleTh: 'นรกอเวจีขั้น 4 · ATK 960 | DEF 950 | ลด ATK/DEF ทีม -30%',
+    maxHp: 105000,
+    atk: 960,
+    def: 950,
+    hasArmor: false,
+    lifestealPct: 12,
+    dispelAtkDebuffPct: 30,
+    defDebuffSkillPct: 30,
+    poisonMaxHpPct: 12,
+    hasAbyssalDebuffs: true,
+    isExtremeAbyss: true,
+    mechanic: 'endgame_void',
+    skillTitleTh: 'คำสาปตกสวรรค์ (-30% ATK/DEF · พิษ 12%)',
+    skillDescTh: 'บอส DEF 950 · ลด ATK & DEF ทีม -30% ท่าไม้ตายตีหมู่รุนแรง ต้องใส่อาวุธ+เกราะ +15 ขึ้นไป!',
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 1.95,
+    rewardCoins: 8800,
+    rewardCoinsMin: 6000,
+    rewardCoinsMax: 9500,
+    rewardPotions: 8,
+    rewardSacredPotions: 2,
+    rewardChronoCrystals: 2,
+    rewardCosmicHearts: 1,
+    cosmicHeartChance: 0.55,
+    rewardEnhanceStones: 2,
+    enhanceStoneChance: 0.25,
+    recommendedAtk: 1280,
+    dropGearTier: 5,
+    dropWeaponId: 'eq_weapon_5',
+    dropArmorId: 'eq_armor_5',
+    mythicGearChance: 0.75,
+  },
+  {
+    id: 'extreme_abyss_5',
+    stage: 5,
+    difficulty: 'CosmicCreator',
+    dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · สูงสุด',
+    nameTh: 'องค์มหาเทพสูงสุดแห่งนรกอเวจี',
+    subtitleTh: 'บอสสูงสุด · ATK 999 | DEF 995 | ลด ATK/DEF ทีม -35%',
+    maxHp: 155000,
+    atk: 999,
+    def: 995,
+    hasArmor: false,
+    lifestealPct: 15,
+    dispelAtkDebuffPct: 35,
+    defDebuffSkillPct: 35,
+    poisonMaxHpPct: 14,
+    selfHealEveryTurns: 4,
+    selfHealAmount: 4500,
+    hasAbyssalDebuffs: true,
+    isExtremeAbyss: true,
+    mechanic: 'endgame_cosmic',
+    skillTitleTh: 'กฎแห่งนรกอเวจีนิรันดร์ (DEF 995 · ลด ATK/DEF -35%)',
+    skillDescTh: 'บอส DEF 995 เกือบ 999! ลด ATK & DEF ทีม -35% + ฮีลตัวเองทุก 4 เทิร์น ต้องมีอาวุธ +13 ถึง +20 เจาะเกราะ!',
+    ultimateEveryTurns: 3,
+    ultimateMultiplier: 2.1,
+    rewardCoins: 9800,
+    rewardCoinsMin: 7000,
+    rewardCoinsMax: 10000,
+    rewardPotions: 10,
+    rewardSacredPotions: 3,
+    rewardGodEssence: 2,
+    rewardChronoCrystals: 2,
+    rewardCosmicHearts: 2,
+    cosmicHeartChance: 0.8,
+    rewardEnhanceStones: 2,
+    enhanceStoneChance: 0.28,
+    recommendedAtk: 1500,
+    dropGearTier: 5,
+    dropWeaponId: 'eq_weapon_5',
+    dropArmorId: 'eq_armor_5',
+    mythicGearChance: 1.0,
   },
 ];
 
@@ -2530,6 +3117,15 @@ export function getDungeonClearKey(bossId: string, tier: DungeonTier): string {
 
 export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
   const tierMeta = DUNGEON_TIERS[tier];
+  if (baseBoss.isExtremeAbyss) {
+    return {
+      ...baseBoss,
+      baseBossId: baseBoss.id,
+      tier,
+      tierLabelTh: 'นรกอเวจีไร้ที่สิ้นสุด',
+    };
+  }
+
   if (tier === 'low') {
     return {
       ...baseBoss,
@@ -2537,30 +3133,20 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
       tier: 'low',
       statMultiplier: 1,
       tierLabelTh: tierMeta.labelTh,
-      rewardEnhanceStones: baseBoss.stage >= 3 ? 1 : 0,
-      enhanceStoneChance: baseBoss.stage < 3 ? 0.55 : 0.4,
+      rewardEnhanceStones: 0,
+      enhanceStoneChance: baseBoss.stage >= 3 ? 0.08 : 0,
     };
   }
 
   if (tier === 'abyssal') {
-    const atkByStage: Record<number, number> = {
-      1: 50000,
-      2: 80000,
-      3: 115000,
-      4: 150000,
-    };
-    const abyssalAtk = atkByStage[baseBoss.stage] ?? 100000;
-    const abyssalCoins = Math.max(250000, Math.round(baseBoss.rewardCoins * 50));
-    const abyssalWeaponId = baseBoss.isEquipmentDungeon
-      ? 'eq_weapon_5'
-      : baseBoss.stage >= 3
-      ? 'eq_weapon_5'
-      : 'eq_weapon_4';
-    const abyssalArmorId = baseBoss.isEquipmentDungeon
-      ? 'eq_armor_5'
-      : baseBoss.stage >= 3
-      ? 'eq_armor_5'
-      : 'eq_armor_4';
+    const atkByStage: Record<number, number> = { 1: 520, 2: 590, 3: 650, 4: 710 };
+    const defByStage: Record<number, number> = { 1: 480, 2: 550, 3: 615, 4: 675 };
+    const hpByStage: Record<number, number> = { 1: 14000, 2: 18500, 3: 24000, 4: 30000 };
+    const abyssalAtk = atkByStage[baseBoss.stage] ?? 620;
+    const abyssalDef = defByStage[baseBoss.stage] ?? 580;
+    const abyssalHp = hpByStage[baseBoss.stage] ?? 22000;
+    const abyssalWeaponId = baseBoss.stage >= 3 || baseBoss.isEquipmentDungeon ? 'eq_weapon_5' : 'eq_weapon_4';
+    const abyssalArmorId = baseBoss.stage >= 3 || baseBoss.isEquipmentDungeon ? 'eq_armor_5' : 'eq_armor_4';
 
     return {
       ...baseBoss,
@@ -2569,44 +3155,39 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
       statMultiplier: tierMeta.statMult,
       tierLabelTh: tierMeta.labelTh,
       difficulty: 'Abyssal',
-      subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} [Nightmare / Impossible]`,
-      maxHp: 100000000,
+      subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK ${abyssalAtk} · DEF ${abyssalDef})`,
+      maxHp: abyssalHp,
       atk: abyssalAtk,
-      hasArmor: true,
-      armorReductionPct: 90,
-      abyssalArmorPct: 85,
-      damageReductionPct: 85,
-      dispelAtkDebuffPct: 50,
-      poisonMaxHpPct: 15,
+      def: abyssalDef,
+      hasArmor: false,
+      dispelAtkDebuffPct: 18,
+      defDebuffSkillPct: 18,
+      poisonMaxHpPct: 8,
       hasAbyssalDebuffs: true,
       mechanic: 'abyssal_nightmare',
-      skillTitleTh: 'ไตรคำสาปอเวจี (Dispel · กัดกร่อน · สะท้อน 20%)',
-      skillDescTh:
-        'เกราะลดดาเมจ 85% · ทุก 2 เทิร์นล้างบัฟ & ลด ATK ทีม -50% · คำสาปลด DEF -70% + พิษ 15% Max HP/เทิร์น · สะท้อนดาเมจ 20%',
-      rewardCoins: abyssalCoins,
-      rewardPotions: Math.max(8, baseBoss.rewardPotions * 5),
-      rewardDragonPotions: Math.max(3, baseBoss.stage + 1),
-      rewardSacredPotions: Math.max(2, baseBoss.stage),
-      rewardGodEssence: Math.max(2, baseBoss.stage),
-      rewardChronoCrystals: Math.max(1, Math.floor((baseBoss.stage + 1) / 2)),
-      rewardCosmicHearts: baseBoss.stage >= 3 ? 2 : 1,
-      cosmicHeartChance: 1.0,
-      rewardEnhanceStones: 8 + baseBoss.stage * 2,
-      rewardAdvEnhanceStones: 3 + baseBoss.stage,
-      advEnhanceStoneChance: 0.75,
-      rewardMaterials: {
-        plank: 16,
-        peg: 16,
-        nail: 12,
-        stone: 8,
-        hammer: 3,
-      },
-      rareLandItemLabelTh: 'คลังมหาสมบัติจักรวาล (ไม้ +16, หมุด +16, หิน +8, ค้อนทอง +3)',
-      recommendedAtk: 1500000,
+      skillTitleTh: 'คำสาปอเวจี (-18% ATK/DEF · พิษ 8%)',
+      skillDescTh: `บอส DEF ${abyssalDef} · ลด ATK & DEF ทีม -18% และพิษ 8% Max HP/เทิร์น`,
+      rewardCoins: 4200,
+      rewardCoinsMin: 2500,
+      rewardCoinsMax: 5200,
+      rewardPotions: 5,
+      rewardDragonPotions: 2,
+      rewardSacredPotions: 1,
+      rewardGodEssence: 1,
+      godEssenceChance: 0.45,
+      rewardChronoCrystals: 1,
+      chronoCrystalChance: 0.25,
+      rewardCosmicHearts: 1,
+      cosmicHeartChance: baseBoss.stage >= 3 ? 0.25 : 0.1,
+      rewardEnhanceStones: 1,
+      enhanceStoneChance: 0.14,
+      rewardMaterials: { plank: 12, peg: 12, nail: 8, stone: 6, hammer: 2 },
+      rareLandItemLabelTh: 'คลังมหาสมบัติอเวจี (ไม้ +12, หมุด +12, หิน +6, ค้อนทอง +2)',
+      recommendedAtk: Math.round(abyssalDef + 140),
       dropGearTier: 5,
       dropWeaponId: abyssalWeaponId,
       dropArmorId: abyssalArmorId,
-      mythicGearChance: baseBoss.isEquipmentDungeon ? 1.0 : 0.65,
+      mythicGearChance: baseBoss.isEquipmentDungeon ? 0.85 : 0.45,
     };
   }
 
@@ -2616,11 +3197,13 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
     tier === 'void_monarch' ||
     tier === 'cosmic_creator'
   ) {
-    const stageFactor = 1 + (baseBoss.stage - 1) * 0.25;
     const endGameWeaponId = 'eq_weapon_5';
     const endGameArmorId = 'eq_armor_5';
+    const stageAdd = (baseBoss.stage - 1) * 14;
 
     if (tier === 'destroyer') {
+      const bAtk = Math.min(999, 730 + stageAdd);
+      const bDef = Math.min(999, 705 + stageAdd);
       return {
         ...baseBoss,
         baseBossId: baseBoss.id,
@@ -2628,37 +3211,42 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
         statMultiplier: tierMeta.statMult,
         tierLabelTh: tierMeta.labelTh,
         difficulty: 'Destroyer',
-        subtitleTh: `${baseBoss.dungeonNameTh} · End-Game ระดับ 1 (ผู้ทำลายล้าง)`,
-        maxHp: 500_000_000,
-        atk: 300_000,
-        hasArmor: true,
-        armorReductionPct: 90,
-        damageReductionPct: 90,
+        subtitleTh: `${baseBoss.dungeonNameTh} · End-Game 1 (ATK ${bAtk} · DEF ${bDef})`,
+        maxHp: 32000 + baseBoss.stage * 4500,
+        atk: bAtk,
+        def: bDef,
+        hasArmor: false,
+        dispelAtkDebuffPct: 20,
+        defDebuffSkillPct: 15,
         mechanic: 'endgame_destroyer',
-        skillTitleTh: 'เกราะผู้ทำลายล้าง (ลดดาเมจ 90%)',
-        skillDescTh: 'ลดความเสียหายที่ได้รับทั้งหมด 90% และโจมตีทำลายล้างอย่างรุนแรง',
-        rewardCoins: Math.round(2_000_000 * stageFactor),
-        rewardPotions: 15 + baseBoss.stage * 2,
-        rewardDragonPotions: 5 + baseBoss.stage,
-        rewardSacredPotions: 3 + baseBoss.stage,
-        rewardGodEssence: 4 + baseBoss.stage,
-        rewardChronoCrystals: 2 + baseBoss.stage,
-        rewardCosmicHearts: 2,
-        cosmicHeartChance: 1.0,
-        rewardEnhanceStones: 20 + baseBoss.stage * 4,
-        rewardAdvEnhanceStones: 8 + baseBoss.stage * 2,
-        advEnhanceStoneChance: 1.0,
-        rewardMaterials: { plank: 24, peg: 24, nail: 16, stone: 12, hammer: 5 },
-        rareLandItemLabelTh: 'หีบมหาสมบัติผู้ทำลายล้าง (ไม้ +24, หมุด +24, หิน +12, ค้อน +5)',
-        recommendedAtk: 8_000_000,
+        skillTitleTh: 'ทำลายล้างไร้ปราณี (-20% ATK · -15% DEF)',
+        skillDescTh: `บอส DEF ${bDef} · โจมตีรุนแรงพร้อมลด ATK/DEF ทีม`,
+        rewardCoins: 5500,
+        rewardCoinsMin: 3500,
+        rewardCoinsMax: 6500,
+        rewardPotions: 6,
+        rewardDragonPotions: 2,
+        rewardSacredPotions: 1,
+        rewardGodEssence: 1,
+        rewardChronoCrystals: 1,
+        chronoCrystalChance: 0.4,
+        rewardCosmicHearts: 1,
+        cosmicHeartChance: 0.25,
+        rewardEnhanceStones: 1,
+        enhanceStoneChance: 0.16,
+        rewardMaterials: { plank: 16, peg: 16, nail: 12, stone: 8, hammer: 3 },
+        rareLandItemLabelTh: 'หีบสมบัติผู้ทำลายล้าง (ไม้ +16, หมุด +16, หิน +8, ค้อน +3)',
+        recommendedAtk: Math.round(bDef + 180),
         dropGearTier: 5,
         dropWeaponId: endGameWeaponId,
         dropArmorId: endGameArmorId,
-        mythicGearChance: baseBoss.isEquipmentDungeon ? 1.0 : 0.85,
+        mythicGearChance: 0.65,
       };
     }
 
     if (tier === 'primordial') {
+      const bAtk = Math.min(999, 800 + stageAdd);
+      const bDef = Math.min(999, 780 + stageAdd);
       return {
         ...baseBoss,
         baseBossId: baseBoss.id,
@@ -2666,38 +3254,42 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
         statMultiplier: tierMeta.statMult,
         tierLabelTh: tierMeta.labelTh,
         difficulty: 'Primordial',
-        subtitleTh: `${baseBoss.dungeonNameTh} · End-Game ระดับ 2 (จอมมารบรรพกาล)`,
-        maxHp: 1_000_000_000,
-        atk: 800_000,
-        hasArmor: true,
-        armorReductionPct: 93,
-        damageReductionPct: 93,
+        subtitleTh: `${baseBoss.dungeonNameTh} · End-Game 2 (ATK ${bAtk} · DEF ${bDef})`,
+        maxHp: 46000 + baseBoss.stage * 6000,
+        atk: bAtk,
+        def: bDef,
+        hasArmor: false,
         lifestealPct: 10,
+        dispelAtkDebuffPct: 22,
+        defDebuffSkillPct: 20,
         mechanic: 'endgame_primordial',
-        skillTitleTh: 'โลหิตบรรพกาล (ลดดาเมจ 93% · ดูดเลือด 10%)',
-        skillDescTh: 'ลดความเสียหายที่ได้รับ 93% และดูดเลือด 10% ของความเสียหายที่ทำได้ทุกเทิร์น',
-        rewardCoins: Math.round(5_000_000 * stageFactor),
-        rewardPotions: 25 + baseBoss.stage * 3,
-        rewardDragonPotions: 8 + baseBoss.stage * 2,
-        rewardSacredPotions: 5 + baseBoss.stage,
-        rewardGodEssence: 6 + baseBoss.stage * 2,
-        rewardChronoCrystals: 4 + baseBoss.stage,
-        rewardCosmicHearts: 3,
-        cosmicHeartChance: 1.0,
-        rewardEnhanceStones: 35 + baseBoss.stage * 5,
-        rewardAdvEnhanceStones: 15 + baseBoss.stage * 3,
-        advEnhanceStoneChance: 1.0,
-        rewardMaterials: { plank: 35, peg: 35, nail: 24, stone: 18, hammer: 8 },
-        rareLandItemLabelTh: 'คลังจอมมารบรรพกาล (ไม้ +35, หมุด +35, หิน +18, ค้อน +8)',
-        recommendedAtk: 25_000_000,
+        skillTitleTh: 'โลหิตบรรพกาล (ดูดเลือด 10% · ลด ATK/DEF)',
+        skillDescTh: `บอส DEF ${bDef} · ดูดเลือด 10% และลดพลังทีม`,
+        rewardCoins: 6800,
+        rewardCoinsMin: 4500,
+        rewardCoinsMax: 7800,
+        rewardPotions: 7,
+        rewardDragonPotions: 3,
+        rewardSacredPotions: 2,
+        rewardGodEssence: 2,
+        rewardChronoCrystals: 1,
+        rewardCosmicHearts: 1,
+        cosmicHeartChance: 0.45,
+        rewardEnhanceStones: 1,
+        enhanceStoneChance: 0.2,
+        rewardMaterials: { plank: 20, peg: 20, nail: 14, stone: 10, hammer: 4 },
+        rareLandItemLabelTh: 'คลังจอมมารบรรพกาล (ไม้ +20, หมุด +20, หิน +10, ค้อน +4)',
+        recommendedAtk: Math.round(bDef + 220),
         dropGearTier: 5,
         dropWeaponId: endGameWeaponId,
         dropArmorId: endGameArmorId,
-        mythicGearChance: baseBoss.isEquipmentDungeon ? 1.0 : 0.9,
+        mythicGearChance: 0.8,
       };
     }
 
     if (tier === 'void_monarch') {
+      const bAtk = Math.min(999, 875 + stageAdd);
+      const bDef = Math.min(999, 855 + stageAdd);
       return {
         ...baseBoss,
         baseBossId: baseBoss.id,
@@ -2705,38 +3297,41 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
         statMultiplier: tierMeta.statMult,
         tierLabelTh: tierMeta.labelTh,
         difficulty: 'VoidMonarch',
-        subtitleTh: `${baseBoss.dungeonNameTh} · End-Game ระดับ 3 (ราชันย์แห่งความว่างเปล่า)`,
-        maxHp: 5_000_000_000,
-        atk: 2_500_000,
-        hasArmor: true,
-        armorReductionPct: 95,
-        damageReductionPct: 95,
-        dispelAtkDebuffPct: 60,
+        subtitleTh: `${baseBoss.dungeonNameTh} · End-Game 3 (ATK ${bAtk} · DEF ${bDef})`,
+        maxHp: 64000 + baseBoss.stage * 7500,
+        atk: bAtk,
+        def: bDef,
+        hasArmor: false,
+        dispelAtkDebuffPct: 28,
+        defDebuffSkillPct: 25,
         mechanic: 'endgame_void',
-        skillTitleTh: 'ความว่างเปล่ากลืนกิน (ลดดาเมจ 95% · ล้างบัฟ & ATK -60%)',
-        skillDescTh: 'ลดความเสียหายที่ได้รับ 95% พร้อมสกิลลบล้างบัฟและลดพลังโจมตีทีมเรา 60%',
-        rewardCoins: Math.round(15_000_000 * stageFactor),
-        rewardPotions: 40 + baseBoss.stage * 5,
-        rewardDragonPotions: 12 + baseBoss.stage * 2,
-        rewardSacredPotions: 8 + baseBoss.stage * 2,
-        rewardGodEssence: 10 + baseBoss.stage * 2,
-        rewardChronoCrystals: 6 + baseBoss.stage * 2,
-        rewardCosmicHearts: 5,
-        cosmicHeartChance: 1.0,
-        rewardEnhanceStones: 60 + baseBoss.stage * 10,
-        rewardAdvEnhanceStones: 25 + baseBoss.stage * 5,
-        advEnhanceStoneChance: 1.0,
-        rewardMaterials: { plank: 50, peg: 50, nail: 36, stone: 25, hammer: 12 },
-        rareLandItemLabelTh: 'มหาคลังราชันย์ความว่างเปล่า (ไม้ +50, หมุด +50, หิน +25, ค้อน +12)',
-        recommendedAtk: 100_000_000,
+        skillTitleTh: 'ความว่างเปล่ากลืนกิน (-28% ATK · -25% DEF)',
+        skillDescTh: `บอส DEF ${bDef} · ลด ATK 28% และ DEF 25% ของทีมเรา`,
+        rewardCoins: 8000,
+        rewardCoinsMin: 5500,
+        rewardCoinsMax: 9000,
+        rewardPotions: 8,
+        rewardDragonPotions: 3,
+        rewardSacredPotions: 2,
+        rewardGodEssence: 2,
+        rewardChronoCrystals: 2,
+        rewardCosmicHearts: 1,
+        cosmicHeartChance: 0.65,
+        rewardEnhanceStones: 2,
+        enhanceStoneChance: 0.22,
+        rewardMaterials: { plank: 24, peg: 24, nail: 18, stone: 12, hammer: 5 },
+        rareLandItemLabelTh: 'คลังราชันย์ความว่างเปล่า (ไม้ +24, หมุด +24, หิน +12, ค้อน +5)',
+        recommendedAtk: Math.round(bDef + 260),
         dropGearTier: 5,
         dropWeaponId: endGameWeaponId,
         dropArmorId: endGameArmorId,
-        mythicGearChance: 1.0,
+        mythicGearChance: 0.9,
       };
     }
 
-    // Cosmic Creator (Level 4 End-Game Boss)
+    // Cosmic Creator (Level 4 End-Game Boss, within 1-999 range)
+    const cAtk = Math.min(999, 935 + stageAdd);
+    const cDef = Math.min(999, 920 + stageAdd);
     return {
       ...baseBoss,
       baseBossId: baseBoss.id,
@@ -2744,33 +3339,34 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
       statMultiplier: tierMeta.statMult,
       tierLabelTh: tierMeta.labelTh,
       difficulty: 'CosmicCreator',
-      subtitleTh: `${baseBoss.dungeonNameTh} · End-Game ระดับ 4 (พระเจ้าผู้สร้างโลก)`,
-      maxHp: 10_000_000_000,
-      atk: 8_000_000,
-      hasArmor: true,
-      armorReductionPct: 97,
-      damageReductionPct: 97,
-      poisonMaxHpPct: 20,
-      selfHealEveryTurns: 3,
-      selfHealAmount: 100_000_000,
+      subtitleTh: `${baseBoss.dungeonNameTh} · End-Game 4 (ATK ${cAtk} · DEF ${cDef})`,
+      maxHp: 88000 + baseBoss.stage * 9000,
+      atk: cAtk,
+      def: cDef,
+      hasArmor: false,
+      dispelAtkDebuffPct: 32,
+      defDebuffSkillPct: 30,
+      poisonMaxHpPct: 12,
+      selfHealEveryTurns: 4,
+      selfHealAmount: 3000,
       mechanic: 'endgame_cosmic',
-      skillTitleTh: 'พันธนาการผู้สร้าง (ลดดาเมจ 97% · พิษ 20% · ฮีล 100M/3 เทิร์น)',
-      skillDescTh:
-        'ลดดาเมจ 97% · เผาผลาญเลือด 20% Max HP ทุกเทิร์น และฟื้นฟูเลือดตัวเอง 100M ทุก 3 เทิร์น!',
-      rewardCoins: Math.round(50_000_000 * stageFactor),
-      rewardPotions: 80 + baseBoss.stage * 10,
-      rewardDragonPotions: 20 + baseBoss.stage * 4,
-      rewardSacredPotions: 15 + baseBoss.stage * 3,
-      rewardGodEssence: 18 + baseBoss.stage * 3,
-      rewardChronoCrystals: 12 + baseBoss.stage * 2,
-      rewardCosmicHearts: 10,
-      cosmicHeartChance: 1.0,
-      rewardEnhanceStones: 100 + baseBoss.stage * 15,
-      rewardAdvEnhanceStones: 50 + baseBoss.stage * 10,
-      advEnhanceStoneChance: 1.0,
-      rewardMaterials: { plank: 80, peg: 80, nail: 60, stone: 40, hammer: 20 },
-      rareLandItemLabelTh: 'มหาสมบัติพระเจ้าผู้สร้างโลก (ไม้ +80, หมุด +80, หิน +40, ค้อน +20)',
-      recommendedAtk: 400_000_000,
+      skillTitleTh: 'พันธนาการผู้สร้าง (-32% ATK · -30% DEF · พิษ 12%)',
+      skillDescTh: `บอส DEF ${cDef} · พิษเผาเลือด 12% ทุกเทิร์น และฟื้นฟูเลือดตัวเองทุก 4 เทิร์น!`,
+      rewardCoins: 9200,
+      rewardCoinsMin: 6500,
+      rewardCoinsMax: 10000,
+      rewardPotions: 10,
+      rewardDragonPotions: 4,
+      rewardSacredPotions: 3,
+      rewardGodEssence: 3,
+      rewardChronoCrystals: 2,
+      rewardCosmicHearts: 2,
+      cosmicHeartChance: 0.85,
+      rewardEnhanceStones: 2,
+      enhanceStoneChance: 0.25,
+      rewardMaterials: { plank: 30, peg: 30, nail: 20, stone: 15, hammer: 6 },
+      rareLandItemLabelTh: 'สมบัติพระเจ้าผู้สร้างโลก (ไม้ +30, หมุด +30, หิน +15, ค้อน +6)',
+      recommendedAtk: Math.round(cDef + 320),
       dropGearTier: 5,
       dropWeaponId: endGameWeaponId,
       dropArmorId: endGameArmorId,
@@ -2778,43 +3374,47 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
     };
   }
 
-  const mult = tierMeta.statMult;
-  const scaledHp = Math.round(baseBoss.maxHp * mult);
-  const scaledAtk = Math.round(baseBoss.atk * mult);
-  const scaledCoins = Math.round(baseBoss.rewardCoins * tierMeta.coinMult);
-  const scaledRecAtk = Math.round(baseBoss.recommendedAtk * mult);
+  // Mid & High Tiers strictly scaled inside 1 - 999 ATK & DEF and capped <= 10,000 coins
+  const isMid = tier === 'mid';
+  const scaledHp = Math.round(baseBoss.maxHp * (isMid ? 2.1 : 3.6));
+  const scaledAtk = Math.min(999, Math.round(baseBoss.atk * (isMid ? 1.35 : 1.75) + (isMid ? 35 : 95)));
+  const scaledDef = Math.min(999, Math.round(baseBoss.def * (isMid ? 1.65 : 2.35) + (isMid ? 35 : 90)));
+  const coinsMin = Math.min(BOSS_MAX_COIN_CAP, Math.round((baseBoss.rewardCoinsMin ?? baseBoss.rewardCoins) * (isMid ? 1.5 : 2.1)));
+  const coinsMax = Math.min(BOSS_MAX_COIN_CAP, Math.round((baseBoss.rewardCoinsMax ?? baseBoss.rewardCoins) * (isMid ? 1.6 : 2.2)));
+  const scaledCoins = Math.round((coinsMin + coinsMax) / 2);
+  const scaledRecAtk = Math.round(scaledDef + 85);
 
   if (baseBoss.isEquipmentDungeon) {
     const baseGearTier = baseBoss.dropGearTier ?? 1;
-    const upgradedGearTier: GearTier =
-      tier === 'mid'
-        ? ((Math.min(4, Math.max(2, baseGearTier + (baseBoss.stage <= 2 ? 1 : 0)))) as GearTier)
-        : ((Math.min(4, Math.max(3, baseGearTier + 2))) as GearTier);
+    const upgradedGearTier: GearTier = isMid
+      ? ((Math.min(4, Math.max(2, baseGearTier + (baseBoss.stage <= 2 ? 1 : 0)))) as GearTier)
+      : ((Math.min(4, Math.max(3, baseGearTier + 2))) as GearTier);
 
     const dropWeaponId = `eq_weapon_${upgradedGearTier}`;
     const dropArmorId = `eq_armor_${upgradedGearTier}`;
 
-    if (tier === 'mid') {
+    if (isMid) {
       return {
         ...baseBoss,
         baseBossId: baseBoss.id,
         tier: 'mid',
-        statMultiplier: mult,
+        statMultiplier: tierMeta.statMult,
         tierLabelTh: tierMeta.labelTh,
-        subtitleTh: `${baseBoss.subtitleTh} · ${tierMeta.labelTh}`,
+        subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK ${scaledAtk} · DEF ${scaledDef})`,
         maxHp: scaledHp,
         atk: scaledAtk,
+        def: scaledDef,
         rewardCoins: scaledCoins,
+        rewardCoinsMin: coinsMin,
+        rewardCoinsMax: coinsMax,
         rewardPotions: Math.max(2, baseBoss.rewardPotions * 2),
         rewardDragonPotions: baseBoss.stage >= 3 ? 1 : 0,
-        dragonPotionChance: baseBoss.stage < 3 ? 0.65 : 0.45,
+        dragonPotionChance: baseBoss.stage < 3 ? 0.5 : 0.4,
         rewardGodEssence: baseBoss.stage >= 3 ? 1 : 0,
-        godEssenceChance: baseBoss.stage < 3 ? 0.45 : 0.35,
-        chronoCrystalChance: baseBoss.stage >= 3 ? 0.35 : 0.12,
-        cosmicHeartChance: baseBoss.stage === 4 ? 0.15 : 0,
-        rewardEnhanceStones: 2 + Math.floor(baseBoss.stage / 2),
-        enhanceStoneChance: 0.6,
-        advEnhanceStoneChance: baseBoss.stage >= 3 ? 0.35 : 0.1,
+        godEssenceChance: 0.3,
+        chronoCrystalChance: baseBoss.stage >= 3 ? 0.2 : 0.08,
+        rewardEnhanceStones: 1,
+        enhanceStoneChance: 0.1,
         recommendedAtk: scaledRecAtk,
         dropGearTier: upgradedGearTier,
         dropWeaponId,
@@ -2822,30 +3422,29 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
       };
     }
 
-    // High tier (25x) equipment dungeon
     return {
       ...baseBoss,
       baseBossId: baseBoss.id,
       tier: 'high',
-      statMultiplier: mult,
+      statMultiplier: tierMeta.statMult,
       tierLabelTh: tierMeta.labelTh,
-      subtitleTh: `${baseBoss.subtitleTh} · ${tierMeta.labelTh}`,
+      subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK ${scaledAtk} · DEF ${scaledDef})`,
       maxHp: scaledHp,
       atk: scaledAtk,
+      def: scaledDef,
       rewardCoins: scaledCoins,
+      rewardCoinsMin: coinsMin,
+      rewardCoinsMax: coinsMax,
       rewardPotions: Math.max(3, baseBoss.rewardPotions * 3),
       rewardDragonPotions: baseBoss.stage >= 3 ? 2 : 1,
-      rewardSacredPotions: baseBoss.stage >= 2 ? (baseBoss.stage === 4 ? 2 : 1) : 0,
-      sacredPotionChance: baseBoss.stage === 1 ? 0.55 : 0.35,
-      rewardGodEssence: baseBoss.stage >= 3 ? 2 : 1,
-      godEssenceChance: 0.5,
+      rewardSacredPotions: baseBoss.stage >= 2 ? 1 : 0,
+      sacredPotionChance: 0.35,
+      rewardGodEssence: 1,
+      godEssenceChance: 0.4,
       rewardChronoCrystals: baseBoss.stage >= 2 ? 1 : 0,
-      chronoCrystalChance: baseBoss.stage === 1 ? 0.45 : 0.55,
-      rewardCosmicHearts: baseBoss.stage === 4 ? 1 : 0,
-      cosmicHeartChance: baseBoss.stage >= 3 ? 0.45 : 0.25,
-      rewardEnhanceStones: 4 + baseBoss.stage,
-      rewardAdvEnhanceStones: baseBoss.stage >= 3 ? 2 : 1,
-      advEnhanceStoneChance: 0.55,
+      chronoCrystalChance: 0.3,
+      rewardEnhanceStones: 1,
+      enhanceStoneChance: 0.15,
       recommendedAtk: scaledRecAtk,
       dropGearTier: upgradedGearTier,
       dropWeaponId,
@@ -2853,7 +3452,6 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
     };
   }
 
-  // Main Dungeon (Boss & God Pets)
   const scaleMaterials = (
     raw: Partial<Record<MaterialId, number>> | undefined,
     factor: number
@@ -2866,74 +3464,66 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
       });
       return out;
     }
-    if (factor === 2) {
-      return { plank: 2, peg: 2, nail: 2, stone: 1 };
-    }
-    return { plank: 6, peg: 6, nail: 4, stone: 3, hammer: 1 };
+    return factor === 2 ? { plank: 2, peg: 2, nail: 2, stone: 1 } : { plank: 6, peg: 6, nail: 4, stone: 3, hammer: 1 };
   };
 
-  if (tier === 'mid') {
+  if (isMid) {
     const mats = scaleMaterials(baseBoss.rewardMaterials, 2);
-    const matLabel = baseBoss.rewardMaterials
-      ? `ไอเทมขยายพื้นที่หายาก ×2 (ไม้ +${mats.plank ?? 0}, หมุด +${mats.peg ?? 0}, หิน +${mats.stone ?? 0}, ค้อนทอง +${mats.hammer ?? 0})`
-      : `โบนัสขยายพื้นที่ระดับกลาง (ไม้ +${mats.plank ?? 0}, หมุด +${mats.peg ?? 0}, ตะปู +${mats.nail ?? 0}, หิน +${mats.stone ?? 0})`;
-
+    const matLabel = `โบนัสขยายพื้นที่ระดับกลาง (ไม้ +${mats.plank ?? 0}, หมุด +${mats.peg ?? 0}, หิน +${mats.stone ?? 0})`;
     return {
       ...baseBoss,
       baseBossId: baseBoss.id,
       tier: 'mid',
-      statMultiplier: mult,
+      statMultiplier: tierMeta.statMult,
       tierLabelTh: tierMeta.labelTh,
-      subtitleTh: `${baseBoss.subtitleTh} · ${tierMeta.labelTh}`,
+      subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK ${scaledAtk} · DEF ${scaledDef})`,
       maxHp: scaledHp,
       atk: scaledAtk,
+      def: scaledDef,
       rewardCoins: scaledCoins,
+      rewardCoinsMin: coinsMin,
+      rewardCoinsMax: coinsMax,
       rewardPotions: Math.max(2, baseBoss.rewardPotions * 2),
-      rewardDragonPotions: Math.max(1, (baseBoss.rewardDragonPotions ?? 0) + (baseBoss.stage >= 2 ? 1 : 0)),
-      dragonPotionChance: 0.5,
+      rewardDragonPotions: 1,
+      dragonPotionChance: 0.45,
       rewardSacredPotions: baseBoss.rewardSacredPotions ?? 0,
-      sacredPotionChance: baseBoss.stage >= 3 ? 0.35 : 0,
+      sacredPotionChance: baseBoss.stage >= 3 ? 0.3 : 0,
       rewardGodEssence: baseBoss.stage >= 3 ? 1 : 0,
-      godEssenceChance: baseBoss.stage < 3 ? 0.5 : 0.4,
-      chronoCrystalChance: baseBoss.stage >= 3 ? 0.35 : 0.12,
-      cosmicHeartChance: baseBoss.stage === 4 ? 0.15 : 0,
-      rewardEnhanceStones: 2 + Math.floor(baseBoss.stage / 2),
-      enhanceStoneChance: 0.5,
-      advEnhanceStoneChance: baseBoss.stage >= 3 ? 0.3 : 0.1,
+      godEssenceChance: 0.35,
+      rewardEnhanceStones: 1,
+      enhanceStoneChance: 0.1,
       rewardMaterials: mats,
       rareLandItemLabelTh: matLabel,
       recommendedAtk: scaledRecAtk,
     };
   }
 
-  // High tier (25x) main dungeon
   const mats = scaleMaterials(baseBoss.rewardMaterials, 3);
   const matLabel = `ไอเทมขยายพื้นที่ระดับสูง (ไม้ +${mats.plank ?? 0}, หมุด +${mats.peg ?? 0}, หิน +${mats.stone ?? 0}, ค้อนทอง +${mats.hammer ?? 0})`;
-
   return {
     ...baseBoss,
     baseBossId: baseBoss.id,
     tier: 'high',
-    statMultiplier: mult,
+    statMultiplier: tierMeta.statMult,
     tierLabelTh: tierMeta.labelTh,
-    subtitleTh: `${baseBoss.subtitleTh} · ${tierMeta.labelTh}`,
+    subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK ${scaledAtk} · DEF ${scaledDef})`,
     maxHp: scaledHp,
     atk: scaledAtk,
+    def: scaledDef,
     rewardCoins: scaledCoins,
+    rewardCoinsMin: coinsMin,
+    rewardCoinsMax: coinsMax,
     rewardPotions: Math.max(4, baseBoss.rewardPotions * 3),
-    rewardDragonPotions: Math.max(2, (baseBoss.rewardDragonPotions ?? 1) * 2),
+    rewardDragonPotions: 2,
     dragonPotionChance: 0.5,
-    rewardSacredPotions: Math.max(1, (baseBoss.rewardSacredPotions ?? 0) + (baseBoss.stage >= 3 ? 1 : 0)),
-    sacredPotionChance: 0.5,
-    rewardGodEssence: baseBoss.stage >= 3 ? 2 : 1,
-    godEssenceChance: 0.55,
+    rewardSacredPotions: 1,
+    sacredPotionChance: 0.4,
+    rewardGodEssence: 1,
+    godEssenceChance: 0.45,
     rewardChronoCrystals: baseBoss.stage >= 2 ? 1 : 0,
-    chronoCrystalChance: baseBoss.stage === 1 ? 0.5 : 0.55,
-    rewardCosmicHearts: baseBoss.stage === 4 ? 1 : 0,
-    cosmicHeartChance: baseBoss.stage >= 3 ? 0.5 : 0.25,
-    rewardEnhanceStones: 4 + baseBoss.stage,
-    rewardAdvEnhanceStones: baseBoss.stage >= 3 ? 2 : 1,
-    advEnhanceStoneChance: 0.5,
+    chronoCrystalChance: 0.35,
+    rewardEnhanceStones: 1,
+    enhanceStoneChance: 0.15,
     rewardMaterials: mats,
     rareLandItemLabelTh: matLabel,
     recommendedAtk: scaledRecAtk,
@@ -2957,6 +3547,7 @@ export interface TowerEnemyTemplate {
   spriteId: TowerEnemySpriteId;
   maxHp: number;
   atk: number;
+  def: number;
   isBoss: boolean;
   damageReductionPct: number;
 }
@@ -2970,6 +3561,7 @@ export interface TowerFloorConfig {
   enemies: TowerEnemyTemplate[];
   totalHp: number;
   totalAtk: number;
+  maxDef: number;
   damageReductionPct: number;
   bossSkillsTh?: string;
   ultimateEveryTurns: number;
@@ -3037,46 +3629,26 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
   const zone =
     [...TOWER_ZONE_NAMES].reverse().find((z) => floor >= z.minFloor) ?? TOWER_ZONE_NAMES[0];
 
-  // Smooth exponential growth from 12,000 (Floor 1) to 10,000,000,000 (Floor 100 Boss)
+  // Smooth 1-999 ATK/DEF progression across Floor 1 -> Floor 100
   const progress = (floor - 1) / (TOWER_MAX_FLOORS - 1);
-  const rawCurveHp = 12_000 * Math.pow(10_000_000_000 / 12_000, progress);
+  const rawCurveHp = Math.round(350 + Math.pow(progress, 2.05) * 62000);
 
   if (isBossFloor) {
-    const bossHp =
-      floor === 100
-        ? 10_000_000_000
-        : Math.round(rawCurveHp * (floor <= 30 ? 1.55 : floor <= 70 ? 1.35 : 1.15));
-    const bossAtk =
-      floor === 100
-        ? 7_500_000
-        : Math.max(650, Math.round(650 * Math.pow(7_500_000 / 650, progress)));
-    const damageReductionPct =
-      floor >= 100
-        ? 95
-        : floor >= 90
-        ? 92
-        : floor >= 80
-        ? 88
-        : floor >= 70
-        ? 82
-        : floor >= 60
-        ? 72
-        : floor >= 50
-        ? 60
-        : floor >= 40
-        ? 45
-        : floor >= 30
-        ? 25
-        : 0;
+    const bossHp = floor === 100 ? 78000 : Math.round(rawCurveHp * 1.35);
+    const bossAtk = Math.min(999, Math.round(75 + Math.pow(progress, 1.05) * 905));
+    const bossDef = Math.min(999, Math.round(35 + Math.pow(progress, 1.1) * 920));
     const bossName =
       TOWER_GUARDIAN_BOSS_NAMES[floor] ?? `บอสผู้พิทักษ์หอคอยชั้น ${floor}`;
 
-    const rewardCoins = Math.round(120_000 * Math.pow(100_000_000 / 120_000, (floor - 10) / 90));
-    const rewardAdvEnhanceStones = 4 + Math.floor(floor / 10) * 5 + (floor === 100 ? 30 : 0);
-    const rewardEnhanceStones = 10 + Math.floor(floor / 10) * 8;
-    const rewardGodEssence = 1 + Math.floor(floor / 20);
-    const rewardChronoCrystals = floor >= 30 ? Math.floor(floor / 25) + (floor === 100 ? 6 : 0) : 1;
-    const rewardCosmicHearts = floor >= 50 ? Math.floor((floor - 30) / 20) + (floor === 100 ? 5 : 0) : 1;
+    const rewardCoins = Math.min(
+      BOSS_MAX_COIN_CAP,
+      Math.round(900 + Math.pow(progress, 1.1) * 8600)
+    );
+    const rewardEnhanceStones = floor >= 70 ? 2 : floor >= 30 ? 1 : 0;
+    const rewardAdvEnhanceStones = 0;
+    const rewardGodEssence = floor >= 40 ? 1 : 0;
+    const rewardChronoCrystals = floor >= 70 ? 1 : 0;
+    const rewardCosmicHearts = floor === 100 ? 1 : 0;
     const rewardTowerPetBoxes = floor === 100 ? 2 : 1;
     const dropGearDefIds: string[] =
       floor >= 70
@@ -3098,17 +3670,19 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
           spriteId: 'guardian',
           maxHp: bossHp,
           atk: bossAtk,
+          def: bossDef,
           isBoss: true,
-          damageReductionPct,
+          damageReductionPct: 0,
         },
       ],
       totalHp: bossHp,
       totalAtk: bossAtk,
-      damageReductionPct,
+      maxDef: bossDef,
+      damageReductionPct: 0,
       bossSkillsTh:
-        'ออร่าแดง/ดำ · สกิลลดบัฟ (-ATK ทีม) & ลดเกราะ (-50% DEF) + ท่าไม้ตายหมู่แรง 5 เท่า (ทุก 3 เทิร์น)',
+        `ATK ${bossAtk} · DEF ${bossDef} · สกิลลด ATK/DEF ทีม (-20%) + ท่าไม้ตายแรง 1.8 เท่า (ทุก 3 เทิร์น)`,
       ultimateEveryTurns: 3,
-      ultimateMultiplier: 5,
+      ultimateMultiplier: 1.8,
       rewardCoins,
       rewardEnhanceStones,
       rewardAdvEnhanceStones,
@@ -3117,28 +3691,28 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
       rewardCosmicHearts,
       rewardTowerPetBoxes,
       dropGearDefIds,
-      recommendedAtk: Math.max(500, Math.round(bossHp / 35)),
+      recommendedAtk: Math.round(bossDef + 95),
     };
   }
 
-  // Normal Multi-Monster Wave floor (3 to 5 enemies simultaneously)
+  // Normal Multi-Monster Wave floor (3 to 5 enemies simultaneously, each 1-999 ATK/DEF)
   const waveSize = 3 + ((floor - 1) % 3); // 3, 4, 5 monsters
-  const totalHp = Math.round(rawCurveHp);
-  const totalWaveAtk = Math.max(160, Math.round(160 * Math.pow(3_500_000 / 160, progress)));
-  const damageReductionPct =
-    floor >= 90 ? 85 : floor >= 80 ? 75 : floor >= 70 ? 65 : floor >= 60 ? 50 : floor >= 50 ? 30 : 0;
+  const totalHp = Math.round(rawCurveHp * 0.85);
+  const baseMobAtk = Math.min(999, Math.round(28 + Math.pow(progress, 1.05) * 760));
+  const baseMobDef = Math.min(999, Math.round(8 + Math.pow(progress, 1.1) * 740));
 
   const roleMultipliers =
     waveSize === 3
-      ? [1.18, 0.96, 0.86]
+      ? [1.14, 0.98, 0.88]
       : waveSize === 4
-      ? [1.22, 1.0, 0.92, 0.86]
-      : [1.25, 1.05, 0.95, 0.9, 0.85];
+      ? [1.18, 1.02, 0.92, 0.88]
+      : [1.2, 1.06, 0.96, 0.9, 0.86];
 
   const enemies: TowerEnemyTemplate[] = Array.from({ length: waveSize }, (_, idx) => {
     const mult = roleMultipliers[idx] ?? 1;
-    const mobHp = Math.max(500, Math.round((totalHp / waveSize) * mult));
-    const mobAtk = Math.max(35, Math.round((totalWaveAtk / waveSize) * (2 - mult * 0.8)));
+    const mobHp = Math.max(90, Math.round((totalHp / waveSize) * mult));
+    const mobAtk = Math.max(15, Math.min(999, Math.round(baseMobAtk * (1.12 - idx * 0.05))));
+    const mobDef = Math.max(5, Math.min(999, Math.round(baseMobDef * (1.1 - idx * 0.04))));
     const spriteId = zone.sprites[idx % zone.sprites.length];
     const baseName = zone.mobNames[idx % zone.mobNames.length];
     return {
@@ -3147,14 +3721,19 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
       spriteId,
       maxHp: mobHp,
       atk: mobAtk,
+      def: mobDef,
       isBoss: false,
-      damageReductionPct,
+      damageReductionPct: 0,
     };
   });
 
   const sumHp = enemies.reduce((s, e) => s + e.maxHp, 0);
-  const sumAtk = enemies.reduce((s, e) => s + e.atk, 0);
-  const rewardCoins = Math.round(3500 * Math.pow(12_000_000 / 3500, progress));
+  const maxMobAtk = Math.max(...enemies.map((e) => e.atk));
+  const maxMobDef = Math.max(...enemies.map((e) => e.def));
+  const rewardCoins = Math.min(
+    BOSS_MAX_COIN_CAP,
+    Math.round(180 + Math.pow(progress, 1.05) * 3800)
+  );
 
   return {
     floor,
@@ -3164,19 +3743,20 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
     titleTh: `หอคอยชั้นที่ ${floor} (กองทัพ ${waveSize} ตัว)`,
     enemies,
     totalHp: sumHp,
-    totalAtk: sumAtk,
-    damageReductionPct,
+    totalAtk: maxMobAtk,
+    maxDef: maxMobDef,
+    damageReductionPct: 0,
     ultimateEveryTurns: 4,
-    ultimateMultiplier: 1.5,
+    ultimateMultiplier: 1.4,
     rewardCoins,
-    rewardEnhanceStones: floor >= 20 ? 2 + Math.floor(floor / 20) : 1,
-    rewardAdvEnhanceStones: floor >= 40 ? 1 + Math.floor((floor - 30) / 20) : 0,
-    rewardGodEssence: floor >= 50 && floor % 5 === 0 ? 1 : 0,
+    rewardEnhanceStones: floor >= 50 && floor % 15 === 0 ? 1 : 0,
+    rewardAdvEnhanceStones: 0,
+    rewardGodEssence: floor >= 60 && floor % 10 === 5 ? 1 : 0,
     rewardChronoCrystals: 0,
     rewardCosmicHearts: 0,
     rewardTowerPetBoxes: 0,
     dropGearDefIds: [],
-    recommendedAtk: Math.max(200, Math.round(sumHp / 30)),
+    recommendedAtk: Math.round(maxMobDef + 60),
   };
 }
 
@@ -3243,6 +3823,12 @@ export const INITIAL_GAME_STATE: GameState = {
   enhanceStones: 0,
   advEnhanceStones: 0,
   towerPetBoxes: 0,
+  unlockedTitles: [],
+  unlockedAuras: [],
+  equippedTitle: null,
+  equippedAura: null,
+  divineGachaPity: 0,
+  divineGachaTotalPulls: 0,
   ascensionPity: {
     godS: 0,
     godSS: 0,

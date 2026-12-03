@@ -779,6 +779,63 @@ export const BossSprite: React.FC<{ bossId: string; size?: number; className?: s
     );
   }
 
+  if (bossId === 'extreme_abyss_1' || bossId === 'extreme_abyss_2') {
+    const isStage2 = bossId === 'extreme_abyss_2';
+    return (
+      <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
+        <circle cx="60" cy="60" r="56" fill={isStage2 ? '#DC2626' : '#991B1B'} opacity="0.24" />
+        <circle cx="60" cy="60" r="47" stroke={isStage2 ? '#F97316' : '#F43F5E'} strokeWidth="2.5" strokeDasharray="6 4" />
+        <ellipse cx="60" cy="106" rx="42" ry="8" fill="#18080A" opacity="0.55" />
+        <path d="M28 42L10 14L38 26Z" fill="#1F1215" stroke="#F97316" strokeWidth="2.4" strokeLinejoin="round" />
+        <path d="M92 42L110 14L82 26Z" fill="#1F1215" stroke="#F97316" strokeWidth="2.4" strokeLinejoin="round" />
+        <ellipse cx="60" cy="64" rx="34" ry="30" fill={isStage2 ? '#450A0A' : '#29151A'} stroke="#FB7185" strokeWidth="3" />
+        <path d="M36 50L52 57" stroke="#FDBA74" strokeWidth="3" strokeLinecap="round" />
+        <path d="M84 50L68 57" stroke="#FDBA74" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="46" cy="61" r="4.8" fill="#F97316" stroke="#FEF08A" strokeWidth="1.5" />
+        <circle cx="74" cy="61" r="4.8" fill="#F97316" stroke="#FEF08A" strokeWidth="1.5" />
+        <polygon points="60,36 67,46 60,55 53,46" fill="#EF4444" stroke="#FDE047" strokeWidth="1.6" />
+        <path d="M44 79L52 74L60 79L68 74L76 79" stroke="#FDBA74" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
+  if (bossId === 'extreme_abyss_3' || bossId === 'extreme_abyss_4') {
+    const isStage4 = bossId === 'extreme_abyss_4';
+    return (
+      <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
+        <circle cx="60" cy="60" r="56" fill={isStage4 ? '#7E22CE' : '#BE123C'} opacity="0.28" />
+        <circle cx="60" cy="60" r="49" stroke="#C084FC" strokeWidth="2.8" strokeDasharray="8 4" />
+        <ellipse cx="60" cy="106" rx="44" ry="8" fill="#0F0720" opacity="0.6" />
+        <path d="M24 62L6 34L32 42L24 18L48 36Z" fill={isStage4 ? '#3B0764' : '#4C0519'} stroke="#E879F9" strokeWidth="2.2" strokeLinejoin="round" />
+        <path d="M96 62L114 34L88 42L96 18L72 36Z" fill={isStage4 ? '#3B0764' : '#4C0519'} stroke="#E879F9" strokeWidth="2.2" strokeLinejoin="round" />
+        <ellipse cx="60" cy="64" rx="33" ry="32" fill="#180929" stroke={isStage4 ? '#C084FC' : '#F43F5E'} strokeWidth="3.2" />
+        <polygon points="60,24 68,38 60,48 52,38" fill="#FDE047" stroke="#7E22CE" strokeWidth="1.8" />
+        <circle cx="45" cy="59" r="5" fill="#E879F9" stroke="#FEF08A" strokeWidth="1.5" />
+        <circle cx="75" cy="59" r="5" fill="#E879F9" stroke="#FEF08A" strokeWidth="1.5" />
+        <path d="M44 77Q60 71 76 77" stroke="#F43F5E" strokeWidth="3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (bossId === 'extreme_abyss_5') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
+        <circle cx="60" cy="60" r="58" fill="#F43F5E" opacity="0.26" />
+        <circle cx="60" cy="60" r="52" stroke="#FDE047" strokeWidth="3" strokeDasharray="7 4" />
+        <circle cx="60" cy="60" r="44" stroke="#E879F9" strokeWidth="2" opacity="0.85" />
+        <ellipse cx="60" cy="107" rx="45" ry="8" fill="#090314" opacity="0.7" />
+        <path d="M18 58L4 24L34 38L26 10L50 32Z" fill="#2E1065" stroke="#FDE047" strokeWidth="2.3" strokeLinejoin="round" />
+        <path d="M102 58L116 24L86 38L94 10L70 32Z" fill="#2E1065" stroke="#FDE047" strokeWidth="2.3" strokeLinejoin="round" />
+        <path d="M36 30L22 6L46 20L60 4L74 20L98 6L84 30Z" fill="#FACC15" stroke="#7F1D1D" strokeWidth="2.4" strokeLinejoin="round" />
+        <ellipse cx="60" cy="65" rx="34" ry="31" fill="#1A0629" stroke="#FDE047" strokeWidth="3.2" />
+        <polygon points="60,39 69,49 60,58 51,49" fill="#F43F5E" stroke="#FEF08A" strokeWidth="2" />
+        <circle cx="44" cy="61" r="5.2" fill="#FEF08A" stroke="#EF4444" strokeWidth="1.6" />
+        <circle cx="76" cy="61" r="5.2" fill="#FEF08A" stroke="#EF4444" strokeWidth="1.6" />
+        <path d="M42 78Q60 71 78 78" stroke="#FDE047" strokeWidth="3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
   // Fallback Boss Sprite
   return (
     <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
@@ -830,10 +887,12 @@ export const GearSprite: React.FC<GearSpriteProps> = ({
       : { primary: '#94A3B8', secondary: '#E2E8F0', stroke: '#334155', aura: '#F1F5F9' };
 
   const auraRingColor =
-    enhanceLevel >= 25
+    enhanceLevel >= 18
       ? '#EC4899'
-      : enhanceLevel >= 10
+      : enhanceLevel >= 13
       ? '#F59E0B'
+      : enhanceLevel >= 8
+      ? '#38BDF8'
       : tier === 5
       ? '#C026D3'
       : null;

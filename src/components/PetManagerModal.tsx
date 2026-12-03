@@ -20,6 +20,7 @@ import {
   AnimalSpeciesId,
   CROPS,
   CROP_ORDER,
+  CosmicTitleId,
   CropId,
   OffspringAnimal,
   PASSIVE_SKILLS,
@@ -47,6 +48,9 @@ interface PetManagerModalProps {
   harvested: Record<CropId, number>;
   fruitCount: number;
   petStatMultiplier?: number;
+  cosmeticPetAtkMultiplier?: number;
+  cosmeticPetHpMultiplier?: number;
+  equippedTitle?: CosmicTitleId | null;
   houseLevel?: number;
   lastFusionOutcome: FusionOutcome | null;
   onSelectPet: (id: string) => void;
@@ -70,6 +74,9 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
   harvested,
   fruitCount,
   petStatMultiplier = 1,
+  cosmeticPetAtkMultiplier = 1,
+  cosmeticPetHpMultiplier = 1,
+  equippedTitle = null,
   houseLevel = 1,
   lastFusionOutcome,
   onSelectPet,
@@ -105,7 +112,7 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
     : null;
 
   const activeSpecies = activePet ? ANIMAL_SPECIES[activePet.species] : null;
-  const activeReward = activePet ? getPetProductReward(activePet, houseLevel) : null;
+  const activeReward = activePet ? getPetProductReward(activePet, houseLevel, equippedTitle) : null;
   const activeProduct = activeReward
     ? ANIMAL_PRODUCTS[activeReward.productId]
     : activeSpecies
@@ -114,8 +121,12 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
   const activeRarity = activePet ? normalizeRarity(activePet.rarity) : 'Common';
   const activeRarityMeta = RARITY_META[activeRarity];
   const shrineBonusPct = Math.round((petStatMultiplier - 1) * 100);
-  const displayHp = activePet ? Math.round(activePet.maxHp * petStatMultiplier) : 0;
-  const displayAtk = activePet ? Math.round(activePet.atk * petStatMultiplier) : 0;
+  const displayHp = activePet
+    ? Math.round(activePet.maxHp * petStatMultiplier * cosmeticPetHpMultiplier)
+    : 0;
+  const displayAtk = activePet
+    ? Math.round(activePet.atk * petStatMultiplier * cosmeticPetAtkMultiplier)
+    : 0;
   const activePassive = activePet?.passiveSkill
     ? PASSIVE_SKILLS[activePet.passiveSkill]
     : activeSpecies?.defaultPassive

@@ -338,7 +338,7 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
                         {def.nameTh}
                       </span>
                       <span className="text-[11px] text-[#7A5E42] tabular-nums">
-                        ATK {def.baseAtk} · HP {def.baseHp}
+                        ATK {def.baseAtk} · DEF {def.baseDef} · HP {def.baseHp}
                       </span>
                     </button>
                   );
@@ -390,7 +390,7 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
                         {def.nameTh}
                       </span>
                       <span className="text-[11px] text-[#7A5E42] tabular-nums">
-                        ATK {def.baseAtk} · HP {def.baseHp}
+                        ATK {def.baseAtk} · DEF {def.baseDef} · HP {def.baseHp}
                       </span>
                     </button>
                   );

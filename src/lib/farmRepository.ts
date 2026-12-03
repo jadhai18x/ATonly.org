@@ -1,7 +1,12 @@
 import { User } from '@supabase/supabase-js';
 import {
   AnimalProductId,
+  CHARACTER_AURA_ORDER,
+  COSMIC_TITLE_ORDER,
+  CharacterAuraId,
+  CosmicTitleId,
   CropId,
+  DIVINE_ASCENSION_PITY_MAX,
   EQUIPMENT_ITEMS,
   EquippedGearState,
   GameState,
@@ -17,6 +22,7 @@ import {
   PET_MAX_LEVEL,
   PET_PRODUCTION_SECONDS_BY_LEVEL,
   PlotData,
+  clampPetStatsToRebalance,
   getWorldLayout,
   normalizeExpansionNumbers,
   normalizeRarity,
@@ -36,6 +42,12 @@ export interface PlayerInventoryPayload {
   enhanceStones?: number;
   advEnhanceStones?: number;
   towerPetBoxes?: number;
+  unlockedTitles?: CosmicTitleId[];
+  unlockedAuras?: CharacterAuraId[];
+  equippedTitle?: CosmicTitleId | null;
+  equippedAura?: CharacterAuraId | null;
+  divineGachaPity?: number;
+  divineGachaTotalPulls?: number;
   ascensionPity?: {
     godS?: number;
     godSS?: number;
@@ -135,11 +147,23 @@ function sanitizeOffspringList(raw?: OffspringAnimal[]): OffspringAnimal[] {
   const now = Date.now();
   return raw.slice(0, 50).map((pet) => {
     const level = clampInt(pet.level, 1, PET_MAX_LEVEL, 1);
+    const rarity = normalizeRarity(pet.rarity);
     const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[level] ?? 15;
+    const clampedStats = clampPetStatsToRebalance(rarity, {
+      hp: pet.hp,
+      maxHp: pet.maxHp,
+      atk: pet.atk,
+      def: pet.def,
+      level,
+    });
     return {
       ...pet,
-      rarity: normalizeRarity(pet.rarity),
+      rarity,
       level,
+      hp: clampedStats.hp,
+      maxHp: clampedStats.maxHp,
+      atk: clampedStats.atk,
+      def: clampedStats.def,
       productReadyAt:
         typeof pet.productReadyAt === 'number'
           ? pet.productReadyAt
@@ -274,6 +298,22 @@ function buildPlayerProgressPayload(
       enhanceStones: clampInt(state.enhanceStones, 0, 1000000, 0),
       advEnhanceStones: clampInt(state.advEnhanceStones, 0, 1000000, 0),
       towerPetBoxes: clampInt(state.towerPetBoxes, 0, 1000000, 0),
+      unlockedTitles: Array.isArray(state.unlockedTitles)
+        ? state.unlockedTitles.filter((t): t is CosmicTitleId => COSMIC_TITLE_ORDER.includes(t))
+        : [],
+      unlockedAuras: Array.isArray(state.unlockedAuras)
+        ? state.unlockedAuras.filter((a): a is CharacterAuraId => CHARACTER_AURA_ORDER.includes(a))
+        : [],
+      equippedTitle:
+        state.equippedTitle && COSMIC_TITLE_ORDER.includes(state.equippedTitle)
+          ? state.equippedTitle
+          : null,
+      equippedAura:
+        state.equippedAura && CHARACTER_AURA_ORDER.includes(state.equippedAura)
+          ? state.equippedAura
+          : null,
+      divineGachaPity: clampInt(state.divineGachaPity, 0, DIVINE_ASCENSION_PITY_MAX, 0),
+      divineGachaTotalPulls: clampInt(state.divineGachaTotalPulls, 0, 100000000, 0),
       ascensionPity: {
         godS: clampInt(state.ascensionPity?.godS, 0, 15, 0),
         godSS: clampInt(state.ascensionPity?.godSS, 0, 15, 0),
@@ -394,6 +434,26 @@ export async function syncUserAndLoadFarm(
     enhanceStones: clampInt(inv.enhanceStones, 0, 1000000, 0),
     advEnhanceStones: clampInt(inv.advEnhanceStones, 0, 1000000, 0),
     towerPetBoxes: clampInt(inv.towerPetBoxes, 0, 1000000, 0),
+    unlockedTitles: Array.isArray(inv.unlockedTitles)
+      ? Array.from(
+          new Set(inv.unlockedTitles.filter((t): t is CosmicTitleId => COSMIC_TITLE_ORDER.includes(t)))
+        )
+      : [],
+    unlockedAuras: Array.isArray(inv.unlockedAuras)
+      ? Array.from(
+          new Set(inv.unlockedAuras.filter((a): a is CharacterAuraId => CHARACTER_AURA_ORDER.includes(a)))
+        )
+      : [],
+    equippedTitle:
+      inv.equippedTitle && COSMIC_TITLE_ORDER.includes(inv.equippedTitle)
+        ? inv.equippedTitle
+        : null,
+    equippedAura:
+      inv.equippedAura && CHARACTER_AURA_ORDER.includes(inv.equippedAura)
+        ? inv.equippedAura
+        : null,
+    divineGachaPity: clampInt(inv.divineGachaPity, 0, DIVINE_ASCENSION_PITY_MAX, 0),
+    divineGachaTotalPulls: clampInt(inv.divineGachaTotalPulls, 0, 100000000, 0),
     ascensionPity: {
       godS: clampInt(inv.ascensionPity?.godS, 0, 15, 0),
       godSS: clampInt(inv.ascensionPity?.godSS, 0, 15, 0),

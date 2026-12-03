@@ -10,10 +10,19 @@ import {
   AscensionMaterialId,
   BREEDING_POTION_PACK3_PRICE,
   BREEDING_POTION_PRICE,
+  CHARACTER_AURAS,
+  CHARACTER_AURA_ORDER,
+  COSMIC_TITLES,
+  COSMIC_TITLE_ORDER,
   CROPS,
   CROP_ORDER,
+  CharacterAuraId,
+  CosmicTitleId,
   CropId,
+  DIVINE_ASCENSION_BOX_PRICE,
+  DIVINE_ASCENSION_PITY_MAX,
   DRAGON_POTION_PRICE,
+  DivineGachaPullEntry,
   ENHANCE_STONE_PRICE,
   FRUIT_SELL_PRICE,
   MATERIALS,
@@ -22,6 +31,7 @@ import {
   SACRED_POTION_PRICE,
   getCropSellPriceWithBonus,
 } from '../types/game';
+import { CosmeticPreviewIcon } from './CharacterAuraOverlay';
 import { CropIcon } from './CropArtwork';
 import {
   AnimalProductIcon,
@@ -31,7 +41,7 @@ import {
   MaterialIcon,
 } from './WorldArtwork';
 
-export type ShopTab = 'BUY' | 'NPC' | 'SELL';
+export type ShopTab = 'BUY' | 'DIVINE_BOX' | 'NPC' | 'SELL';
 
 interface ShopMarketPanelProps {
   activeTab: ShopTab;
@@ -53,6 +63,11 @@ interface ShopMarketPanelProps {
   animalProducts: Record<AnimalProductId, number>;
   materials: Record<MaterialId, number>;
   canRescueSeed: boolean;
+  divineGachaPity?: number;
+  divineGachaTotalPulls?: number;
+  unlockedAuras?: CharacterAuraId[];
+  unlockedTitles?: CosmicTitleId[];
+  lastDivinePulls?: DivineGachaPullEntry[] | null;
   onTabChange: (tab: ShopTab) => void;
   onBuySeed: (cropId: CropId, qty: number) => void;
   onBuyPotion: (qty: number, totalCost: number) => void;
@@ -61,6 +76,8 @@ interface ShopMarketPanelProps {
   onBuyAscensionMaterial: (matId: AscensionMaterialId, qty: number) => void;
   onBuyEnhanceStone?: (isAdvanced: boolean, qty: number) => void;
   onBuyMaterial: (matId: MaterialId, qty: number) => void;
+  onPullDivineBox?: (count: 1 | 10) => void;
+  onOpenCosmetics?: () => void;
   onSellCrop: (cropId: CropId, qty: number) => void;
   onSellFruit: (qty: number) => void;
   onSellAnimalProduct: (prodId: AnimalProductId, qty: number) => void;
@@ -88,6 +105,11 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
   animalProducts,
   materials,
   canRescueSeed,
+  divineGachaPity = 0,
+  divineGachaTotalPulls = 0,
+  unlockedAuras = [],
+  unlockedTitles = [],
+  lastDivinePulls = null,
   onTabChange,
   onBuySeed,
   onBuyPotion,
@@ -96,6 +118,8 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
   onBuyAscensionMaterial,
   onBuyEnhanceStone,
   onBuyMaterial,
+  onPullDivineBox,
+  onOpenCosmetics,
   onSellCrop,
   onSellFruit,
   onSellAnimalProduct,
@@ -160,8 +184,8 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
           </div>
         </div>
 
-        {/* 3 Segmented Control Tabs */}
-        <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-[#EFE3D2] p-1">
+        {/* 4 Segmented Control Tabs */}
+        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-xl bg-[#EFE3D2] p-1">
           <button
             type="button"
             onClick={() => onTabChange('BUY')}
@@ -172,7 +196,20 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
             }`}
           >
             <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
-            <span>เมล็ด</span>
+            <span>เมล็ด & น้ำยา</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onTabChange('DIVINE_BOX')}
+            className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'DIVINE_BOX'
+                ? 'bg-gradient-to-r from-purple-700 via-fuchsia-600 to-amber-500 text-white shadow-xs'
+                : 'text-purple-900 hover:bg-[#FFFDF7]/60'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span>กล่องจุติ 100M</span>
           </button>
 
           <button
@@ -522,10 +559,10 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                 <div className="rounded-2xl border border-orange-300 bg-gradient-to-r from-orange-50 via-amber-50 to-rose-50 px-3.5 py-2.5">
                   <p className="font-display text-xs font-bold text-orange-950 flex items-center gap-1.5">
                     <Sparkles className="h-4 w-4 text-orange-600 shrink-0" />
-                    <span>วัตถุดิบโรงตีเหล็ก — หินตีบวกอาวุธ & ชุดเกราะ (+1 ถึง +999)</span>
+                    <span>วัตถุดิบโรงตีเหล็ก — หินตีบวกอาวุธ & ชุดเกราะ (+1 ถึง +20)</span>
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#5C4028]">
-                    ใช้อัปเกรดอุปกรณ์ในหน้า “โรงตีเหล็ก (Blacksmith)” เพื่อสู้ดันเจียนระดับอเวจี
+                    ใช้อัปเกรดอุปกรณ์ในหน้า “โรงตีเหล็ก (Blacksmith)” เพื่อเจาะเกราะบอสและพิชิตนรกอเวจีไร้ที่สิ้นสุด
                   </p>
                 </div>
 
@@ -545,7 +582,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-[#5C4028]">
-                        ใช้ตีบวกอาวุธและชุดเกราะทุกขั้น (+1 ถึง +999) เพิ่ม ATK/HP +25% ต่อขั้น
+                        ใช้ตีบวกอาวุธและชุดเกราะ (+1 ถึง +20) เสริมค่า ATK / DEF / HP (+13 ขึ้นไปได้โบนัสก้าวกระโดด)
                       </p>
                     </div>
                   </div>
@@ -593,7 +630,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-[#5C4028]">
-                        ใช้ตีบวกอุปกรณ์ระดับสูงตั้งแต่ +15 ขึ้นไป (ดรอปจากบอสระดับกลาง–อเวจี)
+                        หินสะสมหายากจากบอสระดับอเวจีและหอคอย (สามารถเก็บสะสมในคลังควบคู่กับหินตีบวกหลัก)
                       </p>
                     </div>
                   </div>
@@ -626,6 +663,286 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Quick Spotlight Card for Divine Ascension Box inside BUY tab */}
+            {onPullDivineBox && (
+              <div className="py-4">
+                <div className="rounded-2xl border border-amber-300 bg-gradient-to-r from-[#1E1B4B] via-[#581C87] to-[#78350F] p-3.5 text-white flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-300/70 bg-black/30">
+                      <CosmeticPreviewIcon kind="box" size={34} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-display text-sm font-bold text-amber-200 truncate">
+                        กล่องสุ่มจุติเทพเจ้า (Divine Ascension Box)
+                      </p>
+                      <p className="text-[11px] text-purple-100 tabular-nums">
+                        100,000,000 บาท · โอกาส 0.1% ออร่า 3D / ฉายาเรืองแสง · Pity {divineGachaPity.toLocaleString('th-TH')}/{DIVINE_ASCENSION_PITY_MAX.toLocaleString('th-TH')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onTabChange('DIVINE_BOX')}
+                    className="min-h-[36px] rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-amber-950 hover:bg-amber-300 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    ไปสุ่มกล่องเทพ
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'DIVINE_BOX' && (
+          <div className="py-4 space-y-4">
+            {/* Hero Gacha Card */}
+            <div className="rounded-3xl border border-amber-300/80 bg-gradient-to-br from-[#0F172A] via-[#3B0764] to-[#4C0519] p-5 text-white shadow-md">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 border-amber-300 bg-black/35 shadow-[0_0_20px_rgba(250,204,21,0.35)]">
+                    <CosmeticPreviewIcon kind="box" size={48} />
+                  </div>
+                  <div>
+                    <span className="inline-block rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold text-amber-950">
+                      END-GAME COSMETIC GACHA · 0.1%
+                    </span>
+                    <h3 className="mt-1 font-display text-lg font-extrabold text-amber-200">
+                      กล่องสุ่มจุติเทพเจ้า (Divine Ascension Box)
+                    </h3>
+                    <p className="text-xs text-purple-100/90 leading-relaxed mt-0.5">
+                      กล่องสุ่มมหาเทพสำหรับผู้มีสมบัติเหลือล้น ลุ้นรับออร่า 3D และฉายาชื่อเรืองแสงระดับจักรวาล
+                    </p>
+                  </div>
+                </div>
+
+                {onOpenCosmetics && (
+                  <button
+                    type="button"
+                    onClick={onOpenCosmetics}
+                    className="min-h-[38px] rounded-xl border border-amber-300/70 bg-black/30 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-black/45 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    เปิดตู้ แฟชั่น & ฉายา
+                  </button>
+                )}
+              </div>
+
+              {/* Pity Bar */}
+              <div className="mt-4 rounded-2xl border border-white/15 bg-black/30 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-amber-200">
+                    ระบบการันตี (Pity System): ครบ {DIVINE_ASCENSION_PITY_MAX.toLocaleString('th-TH')} กล่อง การันตีของ 0.1% แน่นอน 1 ชิ้น
+                  </span>
+                  <span className="font-display font-extrabold text-white tabular-nums">
+                    {divineGachaPity.toLocaleString('th-TH')} / {DIVINE_ASCENSION_PITY_MAX.toLocaleString('th-TH')}
+                    {divineGachaTotalPulls > 0 && (
+                      <span className="ml-2 text-[11px] font-normal text-purple-200">
+                        (เปิดสะสม {divineGachaTotalPulls.toLocaleString('th-TH')} กล่อง)
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 via-fuchsia-400 to-cyan-300 transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((divineGachaPity / DIVINE_ASCENSION_PITY_MAX) * 1000) / 10
+                      )}%`,
+                    }}
+                  />
+                </div>
+                {divineGachaPity >= DIVINE_ASCENSION_PITY_MAX - 1 && (
+                  <p className="mt-1.5 text-[11px] font-bold text-amber-300">
+                    ⚡ การเปิดครั้งถัดไปการันตีรางวัลใหญ่ 0.1% แน่นอน 100%!
+                  </p>
+                )}
+              </div>
+
+              {/* 1x and 10x Open Buttons */}
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={!onPullDivineBox || coins < DIVINE_ASCENSION_BOX_PRICE}
+                  onClick={() => onPullDivineBox?.(1)}
+                  className={`min-h-[48px] rounded-2xl px-4 py-2.5 text-sm font-extrabold transition-all whitespace-nowrap tabular-nums ${
+                    onPullDivineBox && coins >= DIVINE_ASCENSION_BOX_PRICE
+                      ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-amber-950 hover:brightness-105 shadow-lg cursor-pointer'
+                      : 'bg-white/10 text-white/40 cursor-not-allowed'
+                  }`}
+                >
+                  เปิด 1 กล่อง · {DIVINE_ASCENSION_BOX_PRICE.toLocaleString('th-TH')}฿
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!onPullDivineBox || coins < DIVINE_ASCENSION_BOX_PRICE * 10}
+                  onClick={() => onPullDivineBox?.(10)}
+                  className={`min-h-[48px] rounded-2xl px-4 py-2.5 text-sm font-extrabold transition-all whitespace-nowrap tabular-nums ${
+                    onPullDivineBox && coins >= DIVINE_ASCENSION_BOX_PRICE * 10
+                      ? 'bg-gradient-to-r from-fuchsia-500 via-rose-500 to-amber-400 text-white hover:brightness-110 shadow-lg cursor-pointer ring-2 ring-amber-300/70'
+                      : 'bg-white/10 text-white/40 cursor-not-allowed'
+                  }`}
+                >
+                  เปิดรวดเดียว 10 กล่อง · {(DIVINE_ASCENSION_BOX_PRICE * 10).toLocaleString('th-TH')}฿
+                </button>
+              </div>
+            </div>
+
+            {/* Latest Pull Results */}
+            {lastDivinePulls && lastDivinePulls.length > 0 && (
+              <div className="rounded-2xl border border-purple-300 bg-[#FAF4EA] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-display text-sm font-bold text-[#3B2818]">
+                    ผลลัพธ์การเปิดกล่องล่าสุด ({lastDivinePulls.length} กล่อง)
+                  </h4>
+                  {onOpenCosmetics && (
+                    <button
+                      type="button"
+                      onClick={onOpenCosmetics}
+                      className="rounded-lg bg-purple-700 px-3 py-1 text-xs font-bold text-white hover:bg-purple-800 whitespace-nowrap cursor-pointer"
+                    >
+                      ไปสวมใส่ทันที
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {lastDivinePulls.map((entry, idx) => (
+                    <div
+                      key={`${entry.pullNumber}-${idx}`}
+                      className={`rounded-xl border px-3 py-2 flex items-center gap-2.5 ${
+                        entry.isJackpot
+                          ? 'border-amber-400 bg-gradient-to-r from-[#1E1B4B] via-[#581C87] to-[#78350F] text-white shadow-sm'
+                          : 'border-[#E6D6C0] bg-white text-[#3B2818]'
+                      }`}
+                    >
+                      <div className="shrink-0">
+                        {entry.rewardKind === 'aura' && entry.auraId ? (
+                          <CosmeticPreviewIcon kind="aura" auraId={entry.auraId} size={28} />
+                        ) : entry.rewardKind === 'title' && entry.titleId ? (
+                          <CosmeticPreviewIcon kind="title" titleId={entry.titleId} size={28} />
+                        ) : (
+                          <CosmeticPreviewIcon kind="box" size={24} />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold truncate">
+                          #{entry.pullNumber} · {entry.labelTh}
+                        </p>
+                        <p
+                          className={`text-[10px] ${
+                            entry.isJackpot ? 'text-amber-200' : 'text-[#7A5E42]'
+                          }`}
+                        >
+                          {entry.isPityTriggered
+                            ? 'การันตี Pity ครบ 1,000 กล่อง!'
+                            : entry.isJackpot
+                            ? 'รางวัลใหญ่สุดแรร์ 0.1%!'
+                            : 'รางวัลปลอบใจ 99.9%'}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Drop Table */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-display text-sm font-bold text-amber-950">
+                    รางวัลใหญ่สุดแรร์ (0.1%)
+                  </h4>
+                  <span className="rounded-md bg-amber-500 px-2 py-0.5 text-[10px] font-extrabold text-amber-950 tabular-nums">
+                    0.1%
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#5C4028]">
+                  สุ่มรับ 1 ชิ้นจากไอเทมออร่า 3D หรือฉายาชื่อเรืองแสงระดับจักรวาล:
+                </p>
+                <div className="space-y-1.5 text-xs">
+                  {CHARACTER_AURA_ORDER.map((id) => {
+                    const owned = unlockedAuras.includes(id);
+                    const def = CHARACTER_AURAS[id];
+                    return (
+                      <div
+                        key={id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-white/90 px-2.5 py-1.5 border border-amber-200"
+                      >
+                        <span className="font-semibold text-[#3B2818] truncate">
+                          ออร่า: {def.nameTh}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold whitespace-nowrap ${
+                            owned ? 'text-emerald-700' : 'text-amber-800'
+                          }`}
+                        >
+                          {owned ? 'มีแล้ว ✓' : 'ATK/HP +250% · วิ่ง +50%'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                  {COSMIC_TITLE_ORDER.map((id) => {
+                    const owned = unlockedTitles.includes(id);
+                    const def = COSMIC_TITLES[id];
+                    return (
+                      <div
+                        key={id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-white/90 px-2.5 py-1.5 border border-purple-200"
+                      >
+                        <span className="font-semibold text-purple-950 truncate">
+                          ฉายา: {def.tagTh}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold whitespace-nowrap ${
+                            owned ? 'text-emerald-700' : 'text-purple-700'
+                          }`}
+                        >
+                          {owned ? 'มีแล้ว ✓' : def.statSummaryTh}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#DFCBB0] bg-[#FAF4EA] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-display text-sm font-bold text-[#3B2818]">
+                    รางวัลปลอบใจ (99.9%)
+                  </h4>
+                  <span className="rounded-md bg-[#EFE3D2] px-2 py-0.5 text-[10px] font-bold text-[#5C4028] tabular-nums">
+                    99.9%
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#6F553C]">
+                  ทุกกล่องที่ยังไม่ออก 0.1% จะสุ่มรับวัตถุดิบระดับสูงทันทีและสะสม Pity +1:
+                </p>
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between rounded-xl border border-fuchsia-200 bg-white px-3 py-2">
+                    <span className="font-semibold text-[#3B2818]">
+                      หินตีบวกขั้นสูง (Adv. Enhancement Stone)
+                    </span>
+                    <span className="font-bold text-fuchsia-700 tabular-nums">×5–12 ชิ้น</span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-white px-3 py-2">
+                    <span className="font-semibold text-[#3B2818]">
+                      น้ำยาศักดิ์สิทธิ์ (Sacred Potion)
+                    </span>
+                    <span className="font-bold text-rose-700 tabular-nums">×3–8 ขวด</span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-white px-3 py-2">
+                    <span className="font-semibold text-[#3B2818]">
+                      หัวใจจักรวาล (Cosmic Heart)
+                    </span>
+                    <span className="font-bold text-amber-700 tabular-nums">×2–5 ชิ้น</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

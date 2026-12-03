@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Shield,
   ShieldCheck,
+  Sparkles,
   Store,
   Swords,
   User as UserIcon,
@@ -25,6 +26,7 @@ import {
 import { AdminDashboardModal } from './components/AdminDashboardModal';
 import { AuthModal } from './components/AuthModal';
 import { CharacterStudio } from './components/CharacterStudio';
+import { CosmeticsModal } from './components/CosmeticsModal';
 import { BossLootDrops, DungeonArena } from './components/DungeonArena';
 import { EquipmentGearPanel, GearPanelMode } from './components/EquipmentGearPanel';
 import { GridFarmMap } from './components/GridFarmMap';
@@ -53,15 +55,26 @@ import {
   AnimalRarity,
   AnimalSpeciesId,
   AscensionMaterialId,
+  BOSS_MAX_COIN_CAP,
   BREEDING_POTION_PRICE,
   BUILDINGS,
   BossDef,
   BuildItemKind,
+  CHARACTER_AURAS,
+  CHARACTER_AURA_ORDER,
+  COSMIC_TITLES,
+  COSMIC_TITLE_ORDER,
   CROPS,
   CROP_ORDER,
+  CharacterAuraId,
   CharacterConfig,
+  CosmicTitleId,
   CropId,
+  DIVINE_ASCENSION_BOX_PRICE,
+  DIVINE_ASCENSION_JACKPOT_RATE,
+  DIVINE_ASCENSION_PITY_MAX,
   DRAGON_POTION_PRICE,
+  DivineGachaPullEntry,
   ENHANCE_STONE_PRICE,
   EQUIPMENT_ITEMS,
   FRUIT_SELL_PRICE,
@@ -105,14 +118,15 @@ import {
   RARITY_META,
   SACRED_POTION_PRICE,
   checkPetUpgradeRequirements,
+  clampPetStatsToRebalance,
   createFusedPetForTier,
+  getCosmeticBuffs,
   getCropSellPriceWithBonus,
   getDungeonClearKey,
   getExpansionCost,
   getFarmBuildingBuffs,
   getFarmCropSellMultiplier,
   getGearEnhanceRequirement,
-  getHouseIncomeMultiplier,
   getHouseMaxBuildings,
   getHouseMaxPens,
   getHouseUpgradeConfig,
@@ -211,6 +225,37 @@ function loadSavedState(): GameState {
       enhanceStones: Math.max(0, Number(parsed.enhanceStones ?? 0) || 0),
       advEnhanceStones: Math.max(0, Number(parsed.advEnhanceStones ?? 0) || 0),
       towerPetBoxes: Math.max(0, Number(parsed.towerPetBoxes ?? 0) || 0),
+      unlockedTitles: Array.isArray(parsed.unlockedTitles)
+        ? Array.from(
+            new Set(
+              parsed.unlockedTitles.filter((t): t is CosmicTitleId =>
+                COSMIC_TITLE_ORDER.includes(t)
+              )
+            )
+          )
+        : [],
+      unlockedAuras: Array.isArray(parsed.unlockedAuras)
+        ? Array.from(
+            new Set(
+              parsed.unlockedAuras.filter((a): a is CharacterAuraId =>
+                CHARACTER_AURA_ORDER.includes(a)
+              )
+            )
+          )
+        : [],
+      equippedTitle:
+        parsed.equippedTitle && COSMIC_TITLE_ORDER.includes(parsed.equippedTitle)
+          ? parsed.equippedTitle
+          : null,
+      equippedAura:
+        parsed.equippedAura && CHARACTER_AURA_ORDER.includes(parsed.equippedAura)
+          ? parsed.equippedAura
+          : null,
+      divineGachaPity: Math.max(
+        0,
+        Math.min(DIVINE_ASCENSION_PITY_MAX, Number(parsed.divineGachaPity ?? 0) || 0)
+      ),
+      divineGachaTotalPulls: Math.max(0, Number(parsed.divineGachaTotalPulls ?? 0) || 0),
       ascensionPity: {
         godS: Math.max(0, Number(parsed.ascensionPity?.godS ?? 0) || 0),
         godSS: Math.max(0, Number(parsed.ascensionPity?.godSS ?? 0) || 0),
@@ -269,12 +314,24 @@ function loadSavedState(): GameState {
             const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, Number(pet.level ?? 1) || 1));
             const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[lvl] ?? 15;
             const species = ANIMAL_SPECIES[pet.species] ? pet.species : 'pig';
+            const rarity = normalizeRarity(pet.rarity);
+            const clampedStats = clampPetStatsToRebalance(rarity, {
+              hp: pet.hp,
+              maxHp: pet.maxHp,
+              atk: pet.atk,
+              def: pet.def,
+              level: lvl,
+            });
             return {
               ...pet,
               species,
-              rarity: normalizeRarity(pet.rarity),
+              rarity,
               passiveSkill: pet.passiveSkill ?? ANIMAL_SPECIES[species].defaultPassive,
               level: lvl,
+              hp: clampedStats.hp,
+              maxHp: clampedStats.maxHp,
+              atk: clampedStats.atk,
+              def: clampedStats.def,
               origin: pet.origin === 'bought' ? ('bought' as const) : ('bred' as const),
               productReadyAt:
                 typeof pet.productReadyAt === 'number'
@@ -408,6 +465,7 @@ type ActiveModal =
   | 'DUNGEON'
   | 'GEAR'
   | 'CHARACTER'
+  | 'COSMETICS'
   | null;
 
 export default function App() {
@@ -426,6 +484,7 @@ export default function App() {
   );
   const [lastBreedOutcome, setLastBreedOutcome] = useState<BreedOutcome | null>(null);
   const [lastFusionOutcome, setLastFusionOutcome] = useState<FusionOutcome | null>(null);
+  const [lastDivinePulls, setLastDivinePulls] = useState<DivineGachaPullEntry[] | null>(null);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [showHelpModal, setShowHelpModal] = useState<boolean>(false);
   const [showHouseModal, setShowHouseModal] = useState<boolean>(false);
@@ -1089,14 +1148,19 @@ export default function App() {
           return prev;
         }
 
-        const buffs = getFarmBuildingBuffs(prev.mapEntities, prev.houseLevel, prev.offspring);
+        const buffs = getFarmBuildingBuffs(
+          prev.mapEntities,
+          prev.houseLevel,
+          prev.offspring,
+          prev.equippedTitle ?? null
+        );
         const treeIntervalMs = Math.max(
           2000,
           Math.round(FRUIT_TREE_INTERVAL_SEC * buffs.growthTimeMultiplier * 1000)
         );
         const fruitSellUnit = Math.max(
           FRUIT_SELL_PRICE,
-          Math.round(FRUIT_SELL_PRICE * buffs.houseIncomeMultiplier)
+          Math.round(FRUIT_SELL_PRICE * buffs.farmIncomeMultiplier)
         );
         farmSound.playHarvest();
         pushPopup(entityId, '+1 ผลไม้สด', 'harvest');
@@ -1581,7 +1645,7 @@ export default function App() {
         : prev.advEnhanceStones ?? 0,
     }));
     setStatusMessage(
-      `ซื้อ ${label} ×${qty} ก้อนเรียบร้อย! นำไปอัปเกรดอุปกรณ์ได้ที่โรงตีเหล็ก (+1 ถึง +999)`
+      `ซื้อ ${label} ×${qty} ก้อนเรียบร้อย! นำไปอัปเกรดอุปกรณ์ได้ที่โรงตีเหล็ก (+1 ถึง +20)`
     );
   };
 
@@ -1606,6 +1670,211 @@ export default function App() {
     setStatusMessage(`ซื้อ${mat.nameTh} ×${qty} ชิ้นจากลุงไม้ NPC แล้ว!`);
   };
 
+  const handlePullDivineBox = useCallback(
+    (count: 1 | 10) => {
+      const current = latestGameRef.current;
+      const totalCost = DIVINE_ASCENSION_BOX_PRICE * count;
+      if ((current.coins ?? 0) < totalCost) {
+        farmSound.playSoftWarn();
+        pushPopup('player-hud', 'เหรียญไม่พอ!', 'warn');
+        setStatusMessage(
+          `เหรียญไม่พอเปิดกล่องสุ่มจุติเทพเจ้า ×${count} (ต้องการ ${totalCost.toLocaleString('th-TH')} บาท)`
+        );
+        return;
+      }
+
+      const ownedTitles = new Set<CosmicTitleId>(current.unlockedTitles ?? []);
+      const ownedAuras = new Set<CharacterAuraId>(current.unlockedAuras ?? []);
+      let curPity = Math.max(0, Number(current.divineGachaPity ?? 0));
+      let curTotalPulls = Math.max(0, Number(current.divineGachaTotalPulls ?? 0));
+
+      let gainedAdvStones = 0;
+      let gainedSacredPotions = 0;
+      let gainedCosmicHearts = 0;
+      let gainedBonusCoins = 0;
+      let jackpotCount = 0;
+
+      const pulls: DivineGachaPullEntry[] = [];
+
+      for (let i = 0; i < count; i++) {
+        curTotalPulls += 1;
+        curPity += 1;
+
+        const isPityTriggered = curPity >= DIVINE_ASCENSION_PITY_MAX;
+        const isJackpot = isPityTriggered || Math.random() < DIVINE_ASCENSION_JACKPOT_RATE;
+
+        if (isJackpot) {
+          curPity = 0;
+          jackpotCount += 1;
+
+          const unownedItems: Array<
+            | { kind: 'aura'; id: CharacterAuraId }
+            | { kind: 'title'; id: CosmicTitleId }
+          > = [
+            ...CHARACTER_AURA_ORDER.filter((id) => !ownedAuras.has(id)).map((id) => ({
+              kind: 'aura' as const,
+              id,
+            })),
+            ...COSMIC_TITLE_ORDER.filter((id) => !ownedTitles.has(id)).map((id) => ({
+              kind: 'title' as const,
+              id,
+            })),
+          ];
+
+          if (unownedItems.length > 0) {
+            const chosen = unownedItems[Math.floor(Math.random() * unownedItems.length)];
+            if (chosen.kind === 'aura') {
+              ownedAuras.add(chosen.id);
+              pulls.push({
+                pullNumber: curTotalPulls,
+                isJackpot: true,
+                isPityTriggered,
+                rewardKind: 'aura',
+                auraId: chosen.id,
+                labelTh: `ออร่า 3D: ${CHARACTER_AURAS[chosen.id].nameTh}`,
+              });
+            } else {
+              ownedTitles.add(chosen.id);
+              pulls.push({
+                pullNumber: curTotalPulls,
+                isJackpot: true,
+                isPityTriggered,
+                rewardKind: 'title',
+                titleId: chosen.id,
+                labelTh: `ฉายาเรืองแสง: ${COSMIC_TITLES[chosen.id].tagTh}`,
+              });
+            }
+          } else {
+            gainedBonusCoins += 20_000_000;
+            gainedCosmicHearts += 3;
+            pulls.push({
+              pullNumber: curTotalPulls,
+              isJackpot: true,
+              isPityTriggered,
+              rewardKind: 'duplicate_jackpot',
+              labelTh: 'ครบทุกชิ้นแล้ว! ชดเชย +20M฿ & +3 หัวใจจักรวาล',
+            });
+          }
+        } else {
+          const roll = Math.random();
+          if (roll < 0.4) {
+            const amt = 5 + Math.floor(Math.random() * 8);
+            gainedAdvStones += amt;
+            pulls.push({
+              pullNumber: curTotalPulls,
+              isJackpot: false,
+              isPityTriggered: false,
+              rewardKind: 'advEnhanceStones',
+              amount: amt,
+              labelTh: `หินตีบวกขั้นสูง ×${amt}`,
+            });
+          } else if (roll < 0.72) {
+            const amt = 3 + Math.floor(Math.random() * 6);
+            gainedSacredPotions += amt;
+            pulls.push({
+              pullNumber: curTotalPulls,
+              isJackpot: false,
+              isPityTriggered: false,
+              rewardKind: 'sacredPotions',
+              amount: amt,
+              labelTh: `น้ำยาศักดิ์สิทธิ์ ×${amt}`,
+            });
+          } else {
+            const amt = 2 + Math.floor(Math.random() * 4);
+            gainedCosmicHearts += amt;
+            pulls.push({
+              pullNumber: curTotalPulls,
+              isJackpot: false,
+              isPityTriggered: false,
+              rewardKind: 'cosmicHearts',
+              amount: amt,
+              labelTh: `หัวใจจักรวาล ×${amt}`,
+            });
+          }
+        }
+      }
+
+      const nextUnlockedAuras = Array.from(ownedAuras);
+      const nextUnlockedTitles = Array.from(ownedTitles);
+
+      setGame((prev) => {
+        if ((prev.coins ?? 0) < totalCost) return prev;
+        return {
+          ...prev,
+          coins: Math.max(0, prev.coins - totalCost + gainedBonusCoins),
+          advEnhanceStones: (prev.advEnhanceStones ?? 0) + gainedAdvStones,
+          sacredPotions: (prev.sacredPotions ?? 0) + gainedSacredPotions,
+          cosmicHearts: (prev.cosmicHearts ?? 0) + gainedCosmicHearts,
+          unlockedAuras: nextUnlockedAuras,
+          unlockedTitles: nextUnlockedTitles,
+          equippedAura:
+            prev.equippedAura ??
+            pulls.find((p) => p.rewardKind === 'aura')?.auraId ??
+            null,
+          equippedTitle:
+            prev.equippedTitle ??
+            pulls.find((p) => p.rewardKind === 'title')?.titleId ??
+            null,
+          divineGachaPity: curPity,
+          divineGachaTotalPulls: curTotalPulls,
+        };
+      });
+
+      setLastDivinePulls(pulls);
+
+      if (jackpotCount > 0) {
+        farmSound.playBreedSuccess();
+        pushPopup('player-hud', '🎉 แจ็คพอต 0.1%!', 'harvest');
+        const firstJackpot = pulls.find((p) => p.isJackpot);
+        setStatusMessage(
+          `✨ ยินดีด้วย!! เปิดกล่องจุติเทพเจ้าได้รางวัลใหญ่ 0.1% (${firstJackpot?.labelTh ?? ''})! Pity รีเซ็ตเป็น 0/${DIVINE_ASCENSION_PITY_MAX}`
+        );
+      } else {
+        farmSound.playBuy();
+        setStatusMessage(
+          `เปิดกล่องจุติเทพเจ้า ×${count} แล้ว! รับวัตถุดิบปลอบใจ · สะสม Pity ${curPity.toLocaleString('th-TH')}/${DIVINE_ASCENSION_PITY_MAX.toLocaleString('th-TH')}`
+        );
+      }
+    },
+    [pushPopup]
+  );
+
+  const handleEquipTitle = useCallback((titleId: CosmicTitleId | null) => {
+    setGame((prev) => {
+      if (titleId && !(prev.unlockedTitles ?? []).includes(titleId)) {
+        return prev;
+      }
+      farmSound.playBuy();
+      setStatusMessage(
+        titleId
+          ? `สวมใส่ฉายาเรืองแสง ${COSMIC_TITLES[titleId].tagTh} แล้ว! (${COSMIC_TITLES[titleId].statSummaryTh})`
+          : 'ถอดฉายาออกเรียบร้อย'
+      );
+      return {
+        ...prev,
+        equippedTitle: titleId,
+      };
+    });
+  }, []);
+
+  const handleEquipAura = useCallback((auraId: CharacterAuraId | null) => {
+    setGame((prev) => {
+      if (auraId && !(prev.unlockedAuras ?? []).includes(auraId)) {
+        return prev;
+      }
+      farmSound.playBuy();
+      setStatusMessage(
+        auraId
+          ? `สวมใส่ออร่า 3D "${CHARACTER_AURAS[auraId].nameTh}" แล้ว! (ATK & HP +250% · เดินไว +50%)`
+          : 'ถอดออร่า 3D ออกเรียบร้อย'
+      );
+      return {
+        ...prev,
+        equippedAura: auraId,
+      };
+    });
+  }, []);
+
   const handleSellCrop = (cropId: CropId, qty: number) => {
     const current = latestGameRef.current;
     const owned = Math.max(0, Number(current.harvested[cropId] ?? 0));
@@ -1616,7 +1885,8 @@ export default function App() {
     const cropMult = getFarmCropSellMultiplier(
       current.offspring,
       current.mapEntities,
-      current.houseLevel
+      current.houseLevel,
+      current.equippedTitle ?? null
     );
     const unitPrice = getCropSellPriceWithBonus(crop.sellPrice, cropMult);
     const earned = sellQty * unitPrice;
@@ -1630,7 +1900,8 @@ export default function App() {
       const prevMult = getFarmCropSellMultiplier(
         prev.offspring,
         prev.mapEntities,
-        prev.houseLevel
+        prev.houseLevel,
+        prev.equippedTitle ?? null
       );
       const prevUnitPrice = getCropSellPriceWithBonus(crop.sellPrice, prevMult);
       const actualEarned = actualSell * prevUnitPrice;
@@ -1657,7 +1928,12 @@ export default function App() {
     const sellQty = Math.min(owned, Math.max(0, Math.floor(qty)));
     if (sellQty <= 0) return;
 
-    const incomeMult = getHouseIncomeMultiplier(current.houseLevel);
+    const incomeMult = getFarmBuildingBuffs(
+      current.mapEntities,
+      current.houseLevel,
+      current.offspring,
+      current.equippedTitle ?? null
+    ).farmIncomeMultiplier;
     const unitPrice = Math.max(FRUIT_SELL_PRICE, Math.round(FRUIT_SELL_PRICE * incomeMult));
     const earned = sellQty * unitPrice;
     farmSound.playCoin();
@@ -1667,7 +1943,12 @@ export default function App() {
       const prevOwned = Math.max(0, Number(prev.fruitCount ?? 0));
       const actualSell = Math.min(prevOwned, sellQty);
       if (actualSell <= 0) return prev;
-      const prevMult = getHouseIncomeMultiplier(prev.houseLevel);
+      const prevMult = getFarmBuildingBuffs(
+        prev.mapEntities,
+        prev.houseLevel,
+        prev.offspring,
+        prev.equippedTitle ?? null
+      ).farmIncomeMultiplier;
       const prevUnit = Math.max(FRUIT_SELL_PRICE, Math.round(FRUIT_SELL_PRICE * prevMult));
       const actualEarned = actualSell * prevUnit;
       return {
@@ -1689,7 +1970,12 @@ export default function App() {
     if (sellQty <= 0) return;
 
     const prod = ANIMAL_PRODUCTS[prodId];
-    const incomeMult = getHouseIncomeMultiplier(current.houseLevel);
+    const incomeMult = getFarmBuildingBuffs(
+      current.mapEntities,
+      current.houseLevel,
+      current.offspring,
+      current.equippedTitle ?? null
+    ).farmIncomeMultiplier;
     const unitPrice = Math.max(prod.sellPrice, Math.round(prod.sellPrice * incomeMult));
     const earned = sellQty * unitPrice;
     farmSound.playCoin();
@@ -1699,7 +1985,12 @@ export default function App() {
       const prevOwned = Math.max(0, Number(prev.animalProducts[prodId] ?? 0));
       const actualSell = Math.min(prevOwned, sellQty);
       if (actualSell <= 0) return prev;
-      const prevMult = getHouseIncomeMultiplier(prev.houseLevel);
+      const prevMult = getFarmBuildingBuffs(
+        prev.mapEntities,
+        prev.houseLevel,
+        prev.offspring,
+        prev.equippedTitle ?? null
+      ).farmIncomeMultiplier;
       const prevUnit = Math.max(prod.sellPrice, Math.round(prod.sellPrice * prevMult));
       const actualEarned = actualSell * prevUnit;
       return {
@@ -1719,12 +2010,14 @@ export default function App() {
 
   const handleSellAll = () => {
     const current = latestGameRef.current;
-    const cropMult = getFarmCropSellMultiplier(
-      current.offspring,
+    const buffs = getFarmBuildingBuffs(
       current.mapEntities,
-      current.houseLevel
+      current.houseLevel,
+      current.offspring,
+      current.equippedTitle ?? null
     );
-    const incomeMult = getHouseIncomeMultiplier(current.houseLevel);
+    const cropMult = buffs.cropSellMultiplier;
+    const incomeMult = buffs.farmIncomeMultiplier;
     const fruitUnit = Math.max(FRUIT_SELL_PRICE, Math.round(FRUIT_SELL_PRICE * incomeMult));
     const cropEarned = CROP_ORDER.reduce(
       (sum, id) =>
@@ -1750,12 +2043,14 @@ export default function App() {
     farmSound.playCoin();
     pushPopup('player-hud', `+${totalEarned.toLocaleString('th-TH')}฿`, 'coin');
     setGame((prev) => {
-      const prevMult = getFarmCropSellMultiplier(
-        prev.offspring,
+      const prevBuffs = getFarmBuildingBuffs(
         prev.mapEntities,
-        prev.houseLevel
+        prev.houseLevel,
+        prev.offspring,
+        prev.equippedTitle ?? null
       );
-      const prevIncomeMult = getHouseIncomeMultiplier(prev.houseLevel);
+      const prevMult = prevBuffs.cropSellMultiplier;
+      const prevIncomeMult = prevBuffs.farmIncomeMultiplier;
       const prevFruitUnit = Math.max(
         FRUIT_SELL_PRICE,
         Math.round(FRUIT_SELL_PRICE * prevIncomeMult)
@@ -1939,7 +2234,13 @@ export default function App() {
 
         const nextOffspring = prev.offspring.map((p) => {
           if (p.id !== petId) return p;
-          const nextMaxHp = Number(p.maxHp ?? 0) + Number(innerGains.hpGain);
+          const clamped = clampPetStatsToRebalance(p.rarity, {
+            hp: Number(p.maxHp ?? 0) + Number(innerGains.hpGain),
+            maxHp: Number(p.maxHp ?? 0) + Number(innerGains.hpGain),
+            atk: Number(p.atk ?? 0) + Number(innerGains.atkGain),
+            def: Number(p.def ?? 0) + Number(innerGains.defGain),
+            level: innerCfg.targetLevel,
+          });
           const nextReadyAt =
             p.productReadyAt != null && p.productReadyAt > now
               ? Math.min(p.productReadyAt, now + nextProdIntervalMs)
@@ -1948,10 +2249,10 @@ export default function App() {
           return {
             ...p,
             level: innerCfg.targetLevel,
-            maxHp: nextMaxHp,
-            hp: nextMaxHp,
-            atk: Number(p.atk ?? 0) + Number(innerGains.atkGain),
-            def: Number(p.def ?? 0) + Number(innerGains.defGain),
+            maxHp: clamped.maxHp,
+            hp: clamped.maxHp,
+            atk: clamped.atk,
+            def: clamped.def,
             productReadyAt: nextReadyAt,
           };
         });
@@ -1986,7 +2287,11 @@ export default function App() {
           return prev;
         }
 
-        const reward = getPetProductReward(target, prev.houseLevel);
+        const reward = getPetProductReward(
+          target,
+          prev.houseLevel,
+          prev.equippedTitle ?? null
+        );
         const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, target.level ?? 1));
         const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[lvl] ?? 15;
 
@@ -2041,7 +2346,11 @@ export default function App() {
     const collectedByProd: Partial<Record<AnimalProductId, number>> = {};
 
     readyPets.forEach((pet) => {
-      const reward = getPetProductReward(pet, current.houseLevel);
+      const reward = getPetProductReward(
+        pet,
+        current.houseLevel,
+        current.equippedTitle ?? null
+      );
       totalCoins += reward.coinPayout;
       totalItems += reward.quantity;
       collectedByProd[reward.productId] =
@@ -2069,7 +2378,7 @@ export default function App() {
 
       const nextOffspring = prev.offspring.map((p) => {
         if (p.productReadyAt == null || now < p.productReadyAt) return p;
-        const reward = getPetProductReward(p, prev.houseLevel);
+        const reward = getPetProductReward(p, prev.houseLevel, prev.equippedTitle ?? null);
         innerCoins += reward.coinPayout;
         innerItems += reward.quantity;
         nextProducts[reward.productId] =
@@ -2389,14 +2698,14 @@ export default function App() {
     const avgDef = (fDef.baseDef + mDef.baseDef) / 2;
 
     const maxHp = isRare
-      ? Math.max(200, Math.min(500, Math.round(220 + Math.random() * 240 + avgHp * 0.25)))
-      : Math.max(50, Math.min(150, Math.round(avgHp + (Math.random() * 26 - 10))));
+      ? Math.max(320, Math.min(620, Math.round(330 + Math.random() * 210 + avgHp * 0.3)))
+      : Math.max(100, Math.min(220, Math.round(avgHp + (Math.random() * 34 - 12))));
     const atk = isRare
-      ? Math.max(60, Math.min(150, Math.round(65 + Math.random() * 60 + avgAtk * 0.6)))
-      : Math.max(10, Math.min(50, Math.round(avgAtk + (Math.random() * 14 - 4))));
+      ? Math.max(55, Math.min(110, Math.round(58 + Math.random() * 34 + avgAtk * 0.4)))
+      : Math.max(15, Math.min(48, Math.round(avgAtk + (Math.random() * 14 - 4))));
     const def = isRare
-      ? Math.round(avgDef * 1.8 + 6 + Math.random() * 6)
-      : Math.round(avgDef + (Math.random() * 4 - 1));
+      ? Math.max(48, Math.min(95, Math.round(45 + Math.random() * 30 + avgDef * 0.5)))
+      : Math.max(10, Math.min(35, Math.round(avgDef + (Math.random() * 10 - 2))));
 
     const prefix = BABY_PREFIXES[Math.floor(Math.random() * BABY_PREFIXES.length)];
     const childIndex = game.offspring.length + 1;
@@ -2482,14 +2791,17 @@ export default function App() {
       sDef.defaultPassive ?? legPassives[Math.floor(Math.random() * legPassives.length)];
 
     const maxHp = Math.max(
-      1000,
-      Math.min(3000, Math.round(sDef.baseHp + (Math.random() * 800 - 350)))
+      900,
+      Math.min(1550, Math.round(sDef.baseHp + (Math.random() * 340 - 150)))
     );
     const atk = Math.max(
-      300,
-      Math.min(800, Math.round(sDef.baseAtk + (Math.random() * 240 - 100)))
+      140,
+      Math.min(230, Math.round(sDef.baseAtk + (Math.random() * 44 - 20)))
     );
-    const def = Math.round(sDef.baseDef + Math.random() * 14);
+    const def = Math.max(
+      125,
+      Math.min(205, Math.round(sDef.baseDef + (Math.random() * 36 - 14)))
+    );
 
     const now = Date.now();
     const childIndex = game.offspring.length + 1;
@@ -2574,14 +2886,17 @@ export default function App() {
       sDef.defaultPassive ?? godPassives[Math.floor(Math.random() * godPassives.length)];
 
     const maxHp = Math.max(
-      8000,
-      Math.min(20000, Math.round(sDef.baseHp + (Math.random() * 5000 - 2000)))
+      2150,
+      Math.min(3350, Math.round(sDef.baseHp + (Math.random() * 500 - 200)))
     );
     const atk = Math.max(
-      1500,
-      Math.min(5000, Math.round(sDef.baseAtk + (Math.random() * 1600 - 700)))
+      320,
+      Math.min(470, Math.round(sDef.baseAtk + (Math.random() * 80 - 35)))
     );
-    const def = Math.round(sDef.baseDef + Math.random() * 35);
+    const def = Math.max(
+      275,
+      Math.min(420, Math.round(sDef.baseDef + (Math.random() * 65 - 25)))
+    );
 
     const now = Date.now();
     const childIndex = game.offspring.length + 1;
@@ -2716,22 +3031,22 @@ export default function App() {
 
     const maxHp =
       targetTier === 'godS'
-        ? rollRange(50000, 120000)
+        ? rollRange(4150, 5300)
         : targetTier === 'godSS'
-        ? rollRange(300000, 800000)
-        : rollRange(3000000, 8000000);
+        ? rollRange(6150, 7300)
+        : rollRange(8150, 9300);
     const atk =
       targetTier === 'godS'
-        ? rollRange(10000, 25000)
+        ? rollRange(520, 670)
         : targetTier === 'godSS'
-        ? rollRange(60000, 150000)
-        : rollRange(500000, 1200000);
+        ? rollRange(715, 825)
+        : rollRange(870, 965);
     const def =
       targetTier === 'godS'
-        ? rollRange(280, 360)
+        ? rollRange(480, 620)
         : targetTier === 'godSS'
-        ? rollRange(850, 1150)
-        : rollRange(2800, 3800);
+        ? rollRange(675, 795)
+        : rollRange(850, 960);
 
     const now = Date.now();
     const childIndex = game.offspring.length + 1;
@@ -2978,7 +3293,12 @@ export default function App() {
     (
       uid: string,
       useDuplicate: boolean
-    ): { success: boolean; newLevel: number; messageTh: string } => {
+    ): {
+      success: boolean;
+      outcome: 'success' | 'keep' | 'downgrade' | 'destroy';
+      newLevel: number;
+      messageTh: string;
+    } => {
       const current = latestGameRef.current;
       const item = current.gearInventory.find((g) => g.uid === uid);
       const def = item ? EQUIPMENT_ITEMS[item.defId] : undefined;
@@ -2986,6 +3306,7 @@ export default function App() {
         farmSound.playSoftWarn();
         return {
           success: false,
+          outcome: 'keep',
           newLevel: 0,
           messageTh: 'ไม่พบอุปกรณ์ชิ้นนี้ในคลัง',
         };
@@ -2996,6 +3317,7 @@ export default function App() {
         farmSound.playSoftWarn();
         return {
           success: false,
+          outcome: 'keep',
           newLevel: currentLevel,
           messageTh: `ตีบวกถึงระดับสูงสุด +${MAX_GEAR_ENHANCE_LEVEL} แล้ว`,
         };
@@ -3008,32 +3330,44 @@ export default function App() {
         farmSound.playSoftWarn();
         const msg = `เหรียญไม่พอ (ต้องการ ${req.coinCost.toLocaleString('th-TH')} บาท)`;
         setStatusMessage(msg);
-        return { success: false, newLevel: currentLevel, messageTh: msg };
+        return { success: false, outcome: 'keep', newLevel: currentLevel, messageTh: msg };
       }
       if ((current.enhanceStones ?? 0) < req.stoneCost) {
         farmSound.playSoftWarn();
         const msg = `หินตีบวกไม่พอ (ต้องการ ${req.stoneCost.toLocaleString('th-TH')} ก้อน)`;
         setStatusMessage(msg);
-        return { success: false, newLevel: currentLevel, messageTh: msg };
-      }
-      if ((current.advEnhanceStones ?? 0) < req.advStoneCost) {
-        farmSound.playSoftWarn();
-        const msg = `หินตีบวกขั้นสูงไม่พอ (ต้องการ ${req.advStoneCost.toLocaleString('th-TH')} ก้อน)`;
-        setStatusMessage(msg);
-        return { success: false, newLevel: currentLevel, messageTh: msg };
+        return { success: false, outcome: 'keep', newLevel: currentLevel, messageTh: msg };
       }
 
       const rollSuccess = Math.random() * 100 < req.successRate;
-      const nextLevel = rollSuccess ? req.targetLevel : currentLevel;
-      const outcomeMsg = rollSuccess
-        ? `ตีบวกสำเร็จ! ${def.nameTh} เลื่อนเป็น +${nextLevel} (โบนัส +25% ต่อขั้น)`
-        : `ตีบวกล้มเหลว! ${def.nameTh} ยังอยู่ที่ +${currentLevel} (อุปกรณ์ไม่แตกและระดับไม่ลด)`;
+      let outcome: 'success' | 'keep' | 'downgrade' | 'destroy' = 'success';
+      let nextLevel = req.targetLevel;
+      let outcomeMsg = '';
 
       if (rollSuccess) {
+        outcome = 'success';
+        nextLevel = req.targetLevel;
+        outcomeMsg = `ตีบวกสำเร็จ! ${def.nameTh} เลื่อนระดับเป็น +${nextLevel}${
+          nextLevel >= 13 ? ' (ทะลุขีดจำกัด พลังพุ่งมหาศาล!)' : ''
+        }`;
         farmSound.playForgeSuccess();
+      } else if (req.failOutcome === 'destroy') {
+        outcome = 'destroy';
+        nextLevel = 0;
+        outcomeMsg = `ตีบวกล้มเหลว! ${def.nameTh} (+${currentLevel}) แตกสลายหายไปจากการตีบวก +${req.targetLevel}!`;
+        farmSound.playForgeFail();
+      } else if (req.failOutcome === 'downgrade') {
+        outcome = 'downgrade';
+        nextLevel = Math.max(0, currentLevel - req.downgradeLevels);
+        outcomeMsg = `ตีบวกล้มเหลว! ${def.nameTh} ถูกลดระดับจาก +${currentLevel} ลงเป็น +${nextLevel}`;
+        farmSound.playForgeFail();
       } else {
+        outcome = 'keep';
+        nextLevel = currentLevel;
+        outcomeMsg = `ตีบวกล้มเหลว! ${def.nameTh} ยังคงอยู่ที่ +${currentLevel} (ระดับไม่ลด)`;
         farmSound.playForgeFail();
       }
+
       setStatusMessage(outcomeMsg);
 
       setGame((prev) => {
@@ -3051,35 +3385,54 @@ export default function App() {
         );
         if (
           prev.coins < liveReq.coinCost ||
-          (prev.enhanceStones ?? 0) < liveReq.stoneCost ||
-          (prev.advEnhanceStones ?? 0) < liveReq.advStoneCost
+          (prev.enhanceStones ?? 0) < liveReq.stoneCost
         ) {
           return prev;
         }
 
-        const updatedGear = prev.gearInventory.map((g) => {
-          if (g.uid !== uid) return g;
-          return {
-            ...g,
-            quantity: dupConsumed ? Math.max(1, g.quantity - 1) : g.quantity,
-            enhanceLevel: rollSuccess ? liveReq.targetLevel : prevLevel,
-          };
-        });
+        let nextEquipped = { ...prev.equippedGear };
+        let updatedGear: OwnedGearItem[];
+
+        if (outcome === 'destroy') {
+          const remainingQty = Math.max(0, target.quantity - 1 - (dupConsumed ? 1 : 0));
+          if (remainingQty <= 0) {
+            updatedGear = prev.gearInventory.filter((g) => g.uid !== uid);
+            if (nextEquipped.weaponUid === uid) nextEquipped.weaponUid = null;
+            if (nextEquipped.armorUid === uid) nextEquipped.armorUid = null;
+          } else {
+            updatedGear = prev.gearInventory.map((g) =>
+              g.uid === uid ? { ...g, quantity: remainingQty, enhanceLevel: 0 } : g
+            );
+          }
+        } else {
+          const computedNextLevel =
+            outcome === 'success'
+              ? liveReq.targetLevel
+              : outcome === 'downgrade'
+              ? Math.max(0, prevLevel - liveReq.downgradeLevels)
+              : prevLevel;
+          updatedGear = prev.gearInventory.map((g) => {
+            if (g.uid !== uid) return g;
+            return {
+              ...g,
+              quantity: dupConsumed ? Math.max(1, g.quantity - 1) : g.quantity,
+              enhanceLevel: computedNextLevel,
+            };
+          });
+        }
 
         return {
           ...prev,
           coins: prev.coins - liveReq.coinCost,
           enhanceStones: Math.max(0, (prev.enhanceStones ?? 0) - liveReq.stoneCost),
-          advEnhanceStones: Math.max(
-            0,
-            (prev.advEnhanceStones ?? 0) - liveReq.advStoneCost
-          ),
           gearInventory: updatedGear,
+          equippedGear: nextEquipped,
         };
       });
 
       return {
         success: rollSuccess,
+        outcome,
         newLevel: nextLevel,
         messageTh: outcomeMsg,
       };
@@ -3126,9 +3479,11 @@ export default function App() {
         boss.baseBossId ?? boss.id,
         boss.tier ?? 'low'
       );
-      const goldReward = Math.round(
-        boss.rewardCoins * Math.max(1, Number(drops.coinMultiplier ?? 1))
-      );
+      const rawGold =
+        drops.actualCoins != null
+          ? drops.actualCoins
+          : Math.round(boss.rewardCoins * Math.max(1, Number(drops.coinMultiplier ?? 1)));
+      const goldReward = Math.min(BOSS_MAX_COIN_CAP, Math.max(0, rawGold));
 
       return {
         ...prev,
@@ -3216,6 +3571,7 @@ export default function App() {
     setLastNpcRewardNote(null);
     setLastBreedOutcome(null);
     setLastFusionOutcome(null);
+    setLastDivinePulls(null);
     setShowResetConfirm(false);
     setActiveModal('CHARACTER');
     setStatusMessage('เริ่มฟาร์มใหม่เรียบร้อย แต่งตัวตัวละครและเลือกพ่อแม่พันธุ์ได้เลย!');
@@ -3250,9 +3606,20 @@ export default function App() {
       ? 'โซนคอกสัตว์'
       : 'โซนตลาด & ดันเจียน';
 
+  const cosmeticBuffs = useMemo(
+    () => getCosmeticBuffs(game.equippedTitle ?? null, game.equippedAura ?? null),
+    [game.equippedTitle, game.equippedAura]
+  );
+
   const buildingBuffs = useMemo(
-    () => getFarmBuildingBuffs(game.mapEntities, game.houseLevel, game.offspring),
-    [game.mapEntities, game.houseLevel, game.offspring]
+    () =>
+      getFarmBuildingBuffs(
+        game.mapEntities,
+        game.houseLevel,
+        game.offspring,
+        game.equippedTitle ?? null
+      ),
+    [game.mapEntities, game.houseLevel, game.offspring, game.equippedTitle]
   );
   const cropPriceMultiplier = buildingBuffs.cropSellMultiplier;
 
@@ -3271,9 +3638,10 @@ export default function App() {
     DUNGEON: 'ดันเจียน & ล่าอุปกรณ์',
     GEAR:
       gearModalMode === 'BLACKSMITH'
-        ? 'โรงตีเหล็ก (+1 ถึง +999) & อุปกรณ์'
+        ? 'โรงตีเหล็ก (+1 ถึง +20) & อุปกรณ์'
         : 'อุปกรณ์สวมใส่ (Gear) & โรงตีเหล็ก',
     CHARACTER: 'ห้องแต่งตัวตัวละคร',
+    COSMETICS: 'แฟชั่น 3D & ฉายาเรืองแสง (Cosmetics & Titles)',
   };
 
   return (
@@ -3281,6 +3649,8 @@ export default function App() {
       {/* Fullscreen Interactive 3-Zone 2.5D/3D Game World with Smooth Camera Follow */}
       <GridFarmMap
         character={game.character}
+        equippedAura={game.equippedAura ?? null}
+        equippedTitle={game.equippedTitle ?? null}
         farmSize={game.farmSize ?? game.unlockedSize}
         expansionLevel={game.expansionLevel ?? 0}
         houseLevel={game.houseLevel}
@@ -3514,6 +3884,19 @@ export default function App() {
               <span className="hidden sm:inline">ตัวละคร</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setActiveModal(activeModal === 'COSMETICS' ? null : 'COSMETICS')}
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                activeModal === 'COSMETICS'
+                  ? 'bg-gradient-to-r from-purple-700 via-fuchsia-600 to-amber-500 text-white'
+                  : 'border border-fuchsia-300 bg-fuchsia-50 text-purple-950 hover:bg-fuchsia-100'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>แฟชั่น & ฉายา</span>
+            </button>
+
             {authUser ? (
               <>
                 {accountRole === 'admin' && (
@@ -3668,7 +4051,7 @@ export default function App() {
                   enhanceStones={game.enhanceStones}
                   advEnhanceStones={game.advEnhanceStones}
                   cropPriceMultiplier={cropPriceMultiplier}
-                  farmIncomeMultiplier={buildingBuffs.houseIncomeMultiplier}
+                  farmIncomeMultiplier={buildingBuffs.farmIncomeMultiplier}
                   growthTimeMultiplier={buildingBuffs.growthTimeMultiplier}
                   seeds={game.seeds}
                   harvested={game.harvested}
@@ -3676,6 +4059,11 @@ export default function App() {
                   animalProducts={game.animalProducts}
                   materials={game.materials}
                   canRescueSeed={canRescueSeed}
+                  divineGachaPity={game.divineGachaPity ?? 0}
+                  divineGachaTotalPulls={game.divineGachaTotalPulls ?? 0}
+                  unlockedAuras={game.unlockedAuras ?? []}
+                  unlockedTitles={game.unlockedTitles ?? []}
+                  lastDivinePulls={lastDivinePulls}
                   onTabChange={setShopTab}
                   onBuySeed={handleBuySeed}
                   onBuyPotion={handleBuyPotion}
@@ -3684,6 +4072,8 @@ export default function App() {
                   onBuyAscensionMaterial={handleBuyAscensionMaterial}
                   onBuyEnhanceStone={handleBuyEnhanceStone}
                   onBuyMaterial={handleBuyMaterial}
+                  onPullDivineBox={handlePullDivineBox}
+                  onOpenCosmetics={() => setActiveModal('COSMETICS')}
                   onSellCrop={handleSellCrop}
                   onSellFruit={handleSellFruit}
                   onSellAnimalProduct={handleSellAnimalProduct}
@@ -3704,7 +4094,7 @@ export default function App() {
                   enhanceStones={game.enhanceStones}
                   advEnhanceStones={game.advEnhanceStones}
                   cropPriceMultiplier={cropPriceMultiplier}
-                  farmIncomeMultiplier={buildingBuffs.houseIncomeMultiplier}
+                  farmIncomeMultiplier={buildingBuffs.farmIncomeMultiplier}
                   seeds={game.seeds}
                   harvested={game.harvested}
                   fruitCount={game.fruitCount}
@@ -3771,6 +4161,12 @@ export default function App() {
                   advEnhanceStones={game.advEnhanceStones}
                   towerPetBoxes={game.towerPetBoxes ?? 0}
                   petStatMultiplier={buildingBuffs.petStatMultiplier}
+                  cosmeticPetAtkMultiplier={cosmeticBuffs.petAtkMultiplier}
+                  cosmeticPetHpMultiplier={cosmeticBuffs.petHpMultiplier}
+                  cosmeticArmorPiercePct={cosmeticBuffs.bossArmorPierceBonusPct}
+                  cosmeticTurnRegenPct={cosmeticBuffs.turnRegenPct}
+                  equippedAura={game.equippedAura ?? null}
+                  equippedTitle={game.equippedTitle ?? null}
                   onEquipGear={handleEquipGear}
                   onUnequipGear={handleUnequipGear}
                   onEnhanceGear={handleEnhanceGear}
@@ -3817,6 +4213,22 @@ export default function App() {
                   onChange={handleCharacterChange}
                   onGoToFarm={() => setActiveModal(null)}
                   onGoToRanch={() => setActiveModal('RANCH')}
+                />
+              )}
+
+              {activeModal === 'COSMETICS' && (
+                <CosmeticsModal
+                  character={game.character}
+                  unlockedTitles={game.unlockedTitles ?? []}
+                  unlockedAuras={game.unlockedAuras ?? []}
+                  equippedTitle={game.equippedTitle ?? null}
+                  equippedAura={game.equippedAura ?? null}
+                  onEquipTitle={handleEquipTitle}
+                  onEquipAura={handleEquipAura}
+                  onGoToDivineBox={() => {
+                    setShopTab('DIVINE_BOX');
+                    setActiveModal('SHOP');
+                  }}
                 />
               )}
             </div>
@@ -3869,6 +4281,9 @@ export default function App() {
           penCount={game.mapEntities.filter((e) => e.kind === 'pen').length}
           houseLevel={game.houseLevel}
           petStatMultiplier={buildingBuffs.petStatMultiplier}
+          cosmeticPetAtkMultiplier={cosmeticBuffs.petAtkMultiplier}
+          cosmeticPetHpMultiplier={cosmeticBuffs.petHpMultiplier}
+          equippedTitle={game.equippedTitle ?? null}
           nowMs={nowMs}
           coins={game.coins}
           harvested={game.harvested}
@@ -3938,8 +4353,8 @@ export default function App() {
                 ทุกๆ 20 วินาทีจะมี NPC เดินมาหยุดที่แผงขายของพร้อมไอคอนสินค้าที่ต้องการ กดขายเพื่อรับเงินและสุ่มไอเทมพิเศษ (ไม้กระดาน, ตะปู, หมุดปักเขต)!
               </li>
               <li>
-                <strong className="font-semibold text-[#3B2818]">6. โรงตีเหล็ก, บอส End-Game & หอคอย 100 ชั้น:</strong>{' '}
-                ตีบวกอาวุธ/ชุดเกราะได้ถึง +999 และท้าทายบอส End-Game 4 ระดับ รวมถึงโหมด <span className="font-semibold">หอคอย 100 ชั้น</span> (สู้กองทัพมอนสเตอร์ 3–5 ตัวพร้อมกัน และปราบบอสผู้พิทักษ์ทุกชั้นที่ 10 เพื่อรับกล่องสุ่มสัตว์เลี้ยงระดับ godS–godSSS)!
+                <strong className="font-semibold text-[#3B2818]">6. โรงตีเหล็ก (+20), นรกอเวจี & หอคอย 100 ชั้น:</strong>{' '}
+                ค่าพลังสัตว์เลี้ยง/บอสสมดุลช่วง 1–999 (คำนวณดาเมจแบบ ATK − DEF) ตีบวกอาวุธ/ชุดเกราะได้ถึง +20 (+13 เสี่ยงลดขั้น · +18 เสี่ยงแตก) และท้าทายบอส <span className="font-semibold text-rose-700">นรกอเวจีไร้ที่สิ้นสุด</span> รวมถึงโหมด <span className="font-semibold">หอคอย 100 ชั้น</span> เพื่อรับกล่องสุ่มสัตว์เลี้ยงระดับ godS–godSSS!
               </li>
             </ol>
 

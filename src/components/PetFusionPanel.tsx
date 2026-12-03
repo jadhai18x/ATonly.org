@@ -351,7 +351,7 @@ export const PetFusionPanel: React.FC<PetFusionPanelProps> = ({
                     {pet.name}
                   </p>
                   <p className="text-[10px] font-semibold text-[#6F553C] tabular-nums">
-                    Lv.{pet.level ?? 1} · ATK {pet.atk.toLocaleString('th-TH')}
+                    Lv.{pet.level ?? 1} · ATK {pet.atk.toLocaleString('th-TH')} · DEF {pet.def.toLocaleString('th-TH')}
                   </p>
                 </button>
               );
@@ -462,7 +462,7 @@ export const PetFusionPanel: React.FC<PetFusionPanelProps> = ({
                       </span>
                     </p>
                     <p className="text-[10px] text-[#6F553C] tabular-nums">
-                      HP {pet.maxHp.toLocaleString('th-TH')} · ATK {pet.atk.toLocaleString('th-TH')}
+                      HP {pet.maxHp.toLocaleString('th-TH')} · ATK {pet.atk.toLocaleString('th-TH')} · DEF {pet.def.toLocaleString('th-TH')}
                     </p>
                   </div>
                 </div>
@@ -548,6 +548,9 @@ export const PetFusionPanel: React.FC<PetFusionPanelProps> = ({
                       <span className="inline-flex items-center gap-0.5">
                         <Swords className="h-2.5 w-2.5 text-amber-600" />
                         {pet.atk.toLocaleString('th-TH')}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-sky-700">
+                        DEF {pet.def.toLocaleString('th-TH')}
                       </span>
                     </p>
                   </div>

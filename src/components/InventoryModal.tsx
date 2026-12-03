@@ -504,7 +504,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 หินตีบวก (Enhancement Stone)
               </p>
               <p className="text-xs font-bold text-sky-800 tabular-nums">
-                {enhanceStones.toLocaleString('th-TH')} ชิ้น (ใช้ตีบวก +1 ถึง +999)
+                {enhanceStones.toLocaleString('th-TH')} ชิ้น (ใช้ตีบวก +1 ถึง +20)
               </p>
             </div>
           </div>
@@ -516,7 +516,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 หินตีบวกขั้นสูง (Adv. Enhancement Stone)
               </p>
               <p className="text-xs font-bold text-fuchsia-800 tabular-nums">
-                {advEnhanceStones.toLocaleString('th-TH')} ชิ้น (ใช้ตีบวก +15 ขึ้นไป)
+                {advEnhanceStones.toLocaleString('th-TH')} ชิ้น (ของสะสมบอส & หอคอย)
               </p>
             </div>
           </div>
