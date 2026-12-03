@@ -6,6 +6,7 @@ import {
   Clock,
   Coins,
   Heart,
+  Layers,
   PawPrint,
   Plus,
   Shield,
@@ -32,6 +33,7 @@ import {
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
 import { CropIcon } from './CropArtwork';
+import { FusionOutcome, PetFusionPanel } from './PetFusionPanel';
 import { AnimalProductIcon, FruitIcon } from './WorldArtwork';
 
 interface PetManagerModalProps {
@@ -43,11 +45,14 @@ interface PetManagerModalProps {
   coins: number;
   harvested: Record<CropId, number>;
   fruitCount: number;
+  lastFusionOutcome: FusionOutcome | null;
   onSelectPet: (id: string) => void;
   onUpgradePet: (petId: string) => void;
   onCollectProduct: (petId: string) => void;
   onBuyPet: (species: AnimalSpeciesId) => void;
   onTogglePartyMember: (petId: string) => void;
+  onFuseThreePets: (petIds: [string, string, string]) => void;
+  onAutoMergeTier: (sourceTier: 'Common' | 'Rare') => void;
   onGoToRanch: () => void;
   onClose: () => void;
 }
@@ -61,15 +66,18 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
   coins,
   harvested,
   fruitCount,
+  lastFusionOutcome,
   onSelectPet,
   onUpgradePet,
   onCollectProduct,
   onBuyPet,
   onTogglePartyMember,
+  onFuseThreePets,
+  onAutoMergeTier,
   onGoToRanch,
   onClose,
 }) => {
-  const [viewMode, setViewMode] = useState<'MANAGE' | 'BUY'>(
+  const [viewMode, setViewMode] = useState<'MANAGE' | 'BUY' | 'MERGE'>(
     pets.length === 0 ? 'BUY' : 'MANAGE'
   );
   const [upgradeWarning, setUpgradeWarning] = useState<string | null>(null);
@@ -129,7 +137,9 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="pet-manager-title"
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[#DFCBB0] bg-[#FFFDF7] p-5 sm:p-6 shadow-2xl"
+        className={`w-full ${
+          viewMode === 'MERGE' ? 'max-w-3xl' : 'max-w-2xl'
+        } max-h-[90vh] overflow-y-auto rounded-3xl border border-[#DFCBB0] bg-[#FFFDF7] p-5 sm:p-6 shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -160,11 +170,11 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
 
         {/* Sub-navigation Tabs */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EFE3D2] p-1">
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#EFE3D2] p-1">
             <button
               type="button"
               onClick={() => setViewMode('MANAGE')}
-              className={`min-h-[36px] rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'MANAGE'
                   ? 'bg-[#FFFDF7] text-[#3B2818] shadow-xs'
                   : 'text-[#6F553C] hover:text-[#3B2818]'
@@ -174,8 +184,20 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setViewMode('MERGE')}
+              className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'MERGE'
+                  ? 'bg-gradient-to-r from-amber-500 to-emerald-600 text-white shadow-xs'
+                  : 'text-[#6F553C] hover:text-[#3B2818]'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5 shrink-0" />
+              <span>หลอมรวม 3 ตัว (Merge)</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setViewMode('BUY')}
-              className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'BUY'
                   ? 'bg-[#FFFDF7] text-[#3B2818] shadow-xs'
                   : 'text-[#6F553C] hover:text-[#3B2818]'
@@ -192,7 +214,17 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
           </span>
         </div>
 
-        {viewMode === 'BUY' ? (
+        {viewMode === 'MERGE' ? (
+          <div className="mt-4">
+            <PetFusionPanel
+              pets={pets}
+              selectedPartyIds={selectedPartyIds}
+              lastFusionOutcome={lastFusionOutcome}
+              onFuseThreePets={onFuseThreePets}
+              onAutoMergeTier={onAutoMergeTier}
+            />
+          </div>
+        ) : viewMode === 'BUY' ? (
           <div className="mt-4 space-y-3">
             <p className="text-xs text-[#6F553C]">
               ซื้อสัตว์เลี้ยงใหม่เข้าคอกฟาร์มได้เลย! สัตว์ทุกตัวจะวิ่งเล่นในคอก ผลิตไอเทมให้เก็บขาย และร่วมทีมตีบอสได้

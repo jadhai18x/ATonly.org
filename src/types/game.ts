@@ -1040,6 +1040,95 @@ export function getSpeciesPoolForTier(tier: AnimalRarity): AnimalSpeciesId[] {
   return SPECIES_ORDER;
 }
 
+const FUSION_PREFIXES = ['น้อง', 'จิ๋ว', 'สายฟ้า', 'ดาวน้อย', 'ออร่า'];
+
+export function createFusedPetForTier(
+  targetTier: AnimalRarity,
+  petNumber: number,
+  parents: OffspringAnimal[],
+  nowMs: number = Date.now(),
+  nonce: number = 0
+): OffspringAnimal {
+  const pool = getSpeciesPoolForTier(targetTier);
+  const species = pool[Math.floor(Math.random() * pool.length)];
+  const sDef = ANIMAL_SPECIES[species];
+
+  const rollRange = (min: number, max: number) =>
+    Math.round(min + Math.random() * (max - min));
+
+  let maxHp = 100;
+  let atk = 30;
+  let def = 8;
+  let passiveSkill: PassiveSkillId | undefined = sDef.defaultPassive;
+
+  if (targetTier === 'Rare') {
+    maxHp = rollRange(220, 500);
+    atk = rollRange(65, 150);
+    def = rollRange(14, 24);
+    passiveSkill = undefined;
+  } else if (targetTier === 'Legendary') {
+    maxHp = rollRange(1000, 3000);
+    atk = rollRange(300, 800);
+    def = rollRange(32, 52);
+    const legPassives: PassiveSkillId[] = ['crit_double', 'regen_turn', 'ember_thorns'];
+    passiveSkill =
+      sDef.defaultPassive ?? legPassives[Math.floor(Math.random() * legPassives.length)];
+  } else if (targetTier === 'God') {
+    maxHp = rollRange(8000, 20000);
+    atk = rollRange(1500, 5000);
+    def = rollRange(110, 150);
+    const godPassives: PassiveSkillId[] = ['god_crit_fury', 'god_immortal_regen'];
+    passiveSkill =
+      sDef.defaultPassive ?? godPassives[Math.floor(Math.random() * godPassives.length)];
+  } else if (targetTier === 'godS') {
+    maxHp = rollRange(50000, 120000);
+    atk = rollRange(10000, 25000);
+    def = rollRange(280, 360);
+    passiveSkill = sDef.defaultPassive ?? 'gods_thunder_pierce';
+  } else if (targetTier === 'godSS') {
+    maxHp = rollRange(300000, 800000);
+    atk = rollRange(60000, 150000);
+    def = rollRange(850, 1150);
+    passiveSkill = sDef.defaultPassive ?? 'godss_cosmic_drain';
+  } else if (targetTier === 'godSSS') {
+    maxHp = rollRange(3000000, 8000000);
+    atk = rollRange(500000, 1200000);
+    def = rollRange(2800, 3800);
+    passiveSkill = sDef.defaultPassive ?? 'godsss_omni_double';
+  } else {
+    maxHp = rollRange(60, 150);
+    atk = rollRange(15, 50);
+    def = rollRange(5, 12);
+    passiveSkill = undefined;
+  }
+
+  const fatherSpecies = parents[0]?.species ?? species;
+  const motherSpecies = parents[1]?.species ?? species;
+  const prefix =
+    targetTier === 'Rare' || targetTier === 'Common'
+      ? FUSION_PREFIXES[Math.floor(Math.random() * FUSION_PREFIXES.length)]
+      : '';
+
+  return {
+    id: `pet-fuse-${nowMs}-${nonce}-${petNumber}`,
+    name: `${prefix}${sDef.nameTh} #${petNumber}`,
+    species,
+    fatherSpecies,
+    motherSpecies,
+    rarity: targetTier,
+    ...(passiveSkill ? { passiveSkill } : {}),
+    level: 1,
+    origin: 'bred',
+    productReadyAt: nowMs + PET_PRODUCTION_SECONDS_BY_LEVEL[1] * 1000,
+    hp: maxHp,
+    maxHp,
+    atk,
+    def,
+    wins: 0,
+    createdAt: nowMs,
+  };
+}
+
 export function getFarmCropSellMultiplier(offspring: OffspringAnimal[]): number {
   let bonus = 0;
   for (const pet of offspring) {

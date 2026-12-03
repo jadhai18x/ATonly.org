@@ -7,6 +7,7 @@ import {
   Flame,
   FlaskConical,
   Heart,
+  Layers,
   PawPrint,
   Shield,
   Sparkles,
@@ -42,6 +43,7 @@ import {
   normalizeRarity,
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
+import { FusionOutcome, PetFusionPanel } from './PetFusionPanel';
 import { AscensionMaterialIcon } from './WorldArtwork';
 
 export interface BreedOutcome {
@@ -50,7 +52,14 @@ export interface BreedOutcome {
   message: string;
 }
 
-type BreedingTierTab = 'NORMAL' | 'LEGENDARY' | 'GOD' | 'GOD_S' | 'GOD_SS' | 'GOD_SSS';
+type BreedingTierTab =
+  | 'NORMAL'
+  | 'LEGENDARY'
+  | 'GOD'
+  | 'GOD_S'
+  | 'GOD_SS'
+  | 'GOD_SSS'
+  | 'MERGE';
 
 interface RanchBreedingViewProps {
   coins: number;
@@ -68,6 +77,7 @@ interface RanchBreedingViewProps {
   breedSuccessCount: number;
   breedFailCount: number;
   lastOutcome: BreedOutcome | null;
+  lastFusionOutcome: FusionOutcome | null;
   onSelectStarterBreeders: (
     fatherSpecies: AnimalSpeciesId,
     fatherName: string,
@@ -82,6 +92,8 @@ interface RanchBreedingViewProps {
   onBreedGodS: (parent1Id: string, parent2Id: string) => void;
   onBreedGodSS: (parent1Id: string, parent2Id: string) => void;
   onBreedGodSSS: (parent1Id: string, parent2Id: string) => void;
+  onFuseThreePets: (petIds: [string, string, string]) => void;
+  onAutoMergeTier: (sourceTier: 'Common' | 'Rare') => void;
   onBuyPotionQuick: () => void;
   onBuyDragonPotionQuick: () => void;
   onBuySacredPotionQuick: () => void;
@@ -107,6 +119,7 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
   breedSuccessCount,
   breedFailCount,
   lastOutcome,
+  lastFusionOutcome,
   onSelectStarterBreeders,
   onResetBreedersSelection,
   onCareBreeder,
@@ -116,6 +129,8 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
   onBreedGodS,
   onBreedGodSS,
   onBreedGodSSS,
+  onFuseThreePets,
+  onAutoMergeTier,
   onBuyPotionQuick,
   onBuyDragonPotionQuick,
   onBuySacredPotionQuick,
@@ -801,7 +816,32 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
               <Crown className="h-3.5 w-3.5" />
               <span>godSSS 5%</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setBreedTab('MERGE')}
+              className={`col-span-3 flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-bold transition-all cursor-pointer ${
+                breedTab === 'MERGE'
+                  ? 'bg-gradient-to-r from-amber-500 to-emerald-600 text-white shadow-sm'
+                  : 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5 shrink-0" />
+              <span>หลอมรวม 3 ตัว (Merge · การันตี 100%)</span>
+            </button>
           </div>
+
+          {breedTab === 'MERGE' && (
+            <div className="mt-4">
+              <PetFusionPanel
+                compact
+                pets={offspring}
+                selectedPartyIds={selectedPartyIds}
+                lastFusionOutcome={lastFusionOutcome}
+                onFuseThreePets={onFuseThreePets}
+                onAutoMergeTier={onAutoMergeTier}
+              />
+            </div>
+          )}
 
           {breedTab === 'NORMAL' && (
             <>
@@ -1484,7 +1524,7 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
           )}
 
           {/* Latest Breeding Result */}
-          {lastOutcome && (
+          {breedTab !== 'MERGE' && lastOutcome && (
             <div
               className={`mt-4 rounded-2xl border p-4 ${
                 lastOutcome.success

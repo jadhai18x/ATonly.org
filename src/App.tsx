@@ -29,6 +29,7 @@ import { EquipmentGearPanel } from './components/EquipmentGearPanel';
 import { GridFarmMap } from './components/GridFarmMap';
 import { HouseUpgradeModal } from './components/HouseUpgradeModal';
 import { InventoryModal } from './components/InventoryModal';
+import { FusionOutcome } from './components/PetFusionPanel';
 import { PetManagerModal } from './components/PetManagerModal';
 import { BreedOutcome, RanchBreedingView } from './components/RanchBreedingView';
 import { ShopMarketPanel, ShopTab } from './components/ShopMarketPanel';
@@ -102,10 +103,12 @@ import {
   RARITY_META,
   SACRED_POTION_PRICE,
   checkPetUpgradeRequirements,
+  createFusedPetForTier,
   getCropSellPriceWithBonus,
   getDungeonClearKey,
   getExpansionCost,
   getFarmCropSellMultiplier,
+  getNextFusionTier,
   getPetUpgradeStatGains,
   getWorldLayout,
   isFixedWorldLandmark,
@@ -395,6 +398,7 @@ export default function App() {
     'เดินสำรวจได้ 3 โซน (คลิกช่องหญ้าหรือ W A S D) · กล้องจะเลื่อนตามตัวละครอัตโนมัติ'
   );
   const [lastBreedOutcome, setLastBreedOutcome] = useState<BreedOutcome | null>(null);
+  const [lastFusionOutcome, setLastFusionOutcome] = useState<FusionOutcome | null>(null);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [showHelpModal, setShowHelpModal] = useState<boolean>(false);
   const [showHouseModal, setShowHouseModal] = useState<boolean>(false);
@@ -2547,6 +2551,147 @@ export default function App() {
     });
   };
 
+  const handleFuseThreePets = (petIds: [string, string, string]) => {
+    const uniqueIds = Array.from(new Set(petIds));
+    if (uniqueIds.length !== 3) {
+      farmSound.playSoftWarn();
+      return;
+    }
+
+    const parents = uniqueIds
+      .map((id) => game.offspring.find((p) => p.id === id))
+      .filter((p): p is OffspringAnimal => Boolean(p));
+
+    if (parents.length !== 3) {
+      farmSound.playSoftWarn();
+      return;
+    }
+
+    const sourceTier = normalizeRarity(parents[0].rarity);
+    if (!parents.every((p) => normalizeRarity(p.rarity) === sourceTier)) {
+      farmSound.playSoftWarn();
+      return;
+    }
+
+    const targetTier = getNextFusionTier(sourceTier);
+    if (!targetTier) {
+      farmSound.playSoftWarn();
+      return;
+    }
+
+    const consumedSet = new Set(uniqueIds);
+    const now = Date.now();
+    const newPet = createFusedPetForTier(
+      targetTier,
+      game.offspring.length + 1,
+      parents,
+      now,
+      0
+    );
+
+    farmSound.playBreedSuccess();
+    setGame((prev) => {
+      const remainingPets = prev.offspring.filter((p) => !consumedSet.has(p.id));
+      const filteredParty = prev.selectedPartyIds.filter((id) => !consumedSet.has(id));
+      const nextParty =
+        filteredParty.length < 3 ? [...filteredParty, newPet.id] : filteredParty;
+      return {
+        ...prev,
+        offspring: [newPet, ...remainingPets],
+        selectedPartyIds: nextParty,
+        breedSuccessCount: prev.breedSuccessCount + 1,
+      };
+    });
+
+    if (selectedPetId && consumedSet.has(selectedPetId)) {
+      setSelectedPetId(newPet.id);
+    }
+
+    setLastFusionOutcome({
+      id: now,
+      sourceTier,
+      targetTier,
+      consumedCount: 3,
+      createdPets: [newPet],
+      isAutoMerge: false,
+    });
+
+    setStatusMessage(
+      `หลอมรวมสำเร็จ 100%! รวม ${sourceTier} 3 ตัว → ได้รับ ${newPet.name} (${targetTier} Lv.1)`
+    );
+  };
+
+  const handleAutoMergeTier = (sourceTier: 'Common' | 'Rare') => {
+    const targetTier = getNextFusionTier(sourceTier);
+    if (!targetTier) {
+      farmSound.playSoftWarn();
+      return;
+    }
+
+    const matching = game.offspring.filter(
+      (p) => normalizeRarity(p.rarity) === sourceTier
+    );
+    const batches = Math.floor(matching.length / 3);
+    if (batches <= 0) {
+      farmSound.playSoftWarn();
+      return;
+    }
+
+    // Preserve active party pets & higher-level pets when there are leftovers
+    const sorted = [...matching].sort((a, b) => {
+      const aParty = game.selectedPartyIds.includes(a.id) ? 1 : 0;
+      const bParty = game.selectedPartyIds.includes(b.id) ? 1 : 0;
+      if (aParty !== bParty) return aParty - bParty;
+      return (a.level ?? 1) - (b.level ?? 1);
+    });
+
+    const now = Date.now();
+    const consumedSet = new Set<string>();
+    const createdPets: OffspringAnimal[] = [];
+    const baseNum = game.offspring.length + 1;
+
+    for (let i = 0; i < batches; i++) {
+      const group = sorted.slice(i * 3, i * 3 + 3);
+      group.forEach((p) => consumedSet.add(p.id));
+      createdPets.push(
+        createFusedPetForTier(targetTier, baseNum + i, group, now, i + 1)
+      );
+    }
+
+    farmSound.playBreedSuccess();
+    setGame((prev) => {
+      const remainingPets = prev.offspring.filter((p) => !consumedSet.has(p.id));
+      const nextParty = prev.selectedPartyIds.filter((id) => !consumedSet.has(id));
+      for (const pet of createdPets) {
+        if (nextParty.length >= 3) break;
+        nextParty.push(pet.id);
+      }
+      return {
+        ...prev,
+        offspring: [...createdPets, ...remainingPets],
+        selectedPartyIds: nextParty,
+        breedSuccessCount: prev.breedSuccessCount + batches,
+      };
+    });
+
+    if (selectedPetId && consumedSet.has(selectedPetId)) {
+      setSelectedPetId(createdPets[0]?.id ?? null);
+    }
+
+    setLastFusionOutcome({
+      id: now,
+      sourceTier,
+      targetTier,
+      consumedCount: batches * 3,
+      createdPets,
+      isAutoMerge: true,
+    });
+
+    setStatusMessage(
+      `หลอมรวมด่วนสำเร็จ! รวม ${sourceTier} ${batches * 3} ตัว → ได้รับ ${targetTier} ${createdPets.length} ตัว (Lv.1)`
+    );
+  };
+
   const handleTogglePartyMember = (offspringId: string) => {
     setGame((prev) => {
       const exists = prev.selectedPartyIds.includes(offspringId);
@@ -2689,6 +2834,7 @@ export default function App() {
     setNextNpcAtMs(Date.now() + 6000);
     setLastNpcRewardNote(null);
     setLastBreedOutcome(null);
+    setLastFusionOutcome(null);
     setShowResetConfirm(false);
     setActiveModal('CHARACTER');
     setStatusMessage('เริ่มฟาร์มใหม่เรียบร้อย แต่งตัวตัวละครและเลือกพ่อแม่พันธุ์ได้เลย!');
@@ -3167,6 +3313,7 @@ export default function App() {
                   breedSuccessCount={game.breedSuccessCount}
                   breedFailCount={game.breedFailCount}
                   lastOutcome={lastBreedOutcome}
+                  lastFusionOutcome={lastFusionOutcome}
                   onSelectStarterBreeders={handleSelectStarterBreeders}
                   onResetBreedersSelection={handleResetBreedersSelection}
                   onCareBreeder={handleCareBreeder}
@@ -3176,6 +3323,8 @@ export default function App() {
                   onBreedGodS={(p1, p2) => handleAscendPet('godS', p1, p2)}
                   onBreedGodSS={(p1, p2) => handleAscendPet('godSS', p1, p2)}
                   onBreedGodSSS={(p1, p2) => handleAscendPet('godSSS', p1, p2)}
+                  onFuseThreePets={handleFuseThreePets}
+                  onAutoMergeTier={handleAutoMergeTier}
                   onBuyPotionQuick={() => handleBuyPotion(1, BREEDING_POTION_PRICE)}
                   onBuyDragonPotionQuick={() => handleBuyDragonPotion(1)}
                   onBuySacredPotionQuick={() => handleBuySacredPotion(1)}
@@ -3276,11 +3425,14 @@ export default function App() {
           coins={game.coins}
           harvested={game.harvested}
           fruitCount={game.fruitCount}
+          lastFusionOutcome={lastFusionOutcome}
           onSelectPet={setSelectedPetId}
           onUpgradePet={handleUpgradePet}
           onCollectProduct={handleCollectPetProduct}
           onBuyPet={handleBuyPet}
           onTogglePartyMember={handleTogglePartyMember}
+          onFuseThreePets={handleFuseThreePets}
+          onAutoMergeTier={handleAutoMergeTier}
           onGoToRanch={() => {
             setShowPetModal(false);
             setActiveModal('RANCH');
