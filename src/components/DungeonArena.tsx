@@ -48,9 +48,12 @@ import {
   PASSIVE_SKILLS,
   PassiveSkillId,
   RARITY_META,
+  TOWER_BOSS_SPECIAL_SKILLS,
   TOWER_MAX_FLOORS,
+  TowerBossSpecialSkillId,
   TowerEnemyTemplate,
   TowerFloorConfig,
+  computeDungeonDamage,
   formatCompactNumber,
   getDungeonClearKey,
   getGearEffectiveStats,
@@ -89,8 +92,10 @@ interface CombatUnit {
   hp: number;
   maxHp: number;
   atk: number;
+  dispelledAtk?: number;
   def: number;
   stunTurns?: number;
+  isFrozen?: boolean;
   defBreakTurns?: number;
   defDebuffPct?: number;
   atkDebuffTurns?: number;
@@ -230,14 +235,17 @@ function loadSavedTier(): DungeonTier {
       raw === 'low' ||
       raw === 'mid' ||
       raw === 'high' ||
+      raw === 'nightmare' ||
       raw === 'abyssal' ||
-      raw === 'destroyer' ||
-      raw === 'primordial' ||
-      raw === 'void_monarch' ||
-      raw === 'cosmic_creator'
+      raw === 'ragnarok' ||
+      raw === 'transcendence'
     ) {
       return raw;
     }
+    if (raw === 'destroyer') return 'nightmare';
+    if (raw === 'primordial') return 'abyssal';
+    if (raw === 'void_monarch') return 'ragnarok';
+    if (raw === 'cosmic_creator') return 'transcendence';
   } catch {
     // Ignore storage read error
   }
@@ -287,12 +295,12 @@ interface DungeonArenaProps {
   adminCommand?: { nonce: number; type: 'RESET_DAILY' | 'WARP_TOWER_100' } | null;
 }
 
-const STANDARD_TIERS: DungeonTier[] = ['low', 'mid', 'high', 'abyssal'];
+const STANDARD_TIERS: DungeonTier[] = ['low', 'mid', 'high'];
 const ENDGAME_TIERS: DungeonTier[] = [
-  'destroyer',
-  'primordial',
-  'void_monarch',
-  'cosmic_creator',
+  'nightmare',
+  'abyssal',
+  'ragnarok',
+  'transcendence',
 ];
 
 const TIER_UI_STYLES: Record<
@@ -328,6 +336,15 @@ const TIER_UI_STYLES: Record<
     badgeClass: 'bg-rose-600 text-white border border-rose-700',
     bannerClass: 'border-rose-300 bg-rose-50 text-rose-950',
   },
+  nightmare: {
+    activeBtnClass:
+      'border-red-500 bg-gradient-to-r from-red-700 via-orange-600 to-amber-600 text-white shadow-md ring-2 ring-red-400/75',
+    inactiveBtnClass:
+      'border-red-300 bg-gradient-to-br from-red-50 via-orange-50 to-amber-50 text-red-950 hover:brightness-98',
+    badgeClass: 'bg-gradient-to-r from-red-700 to-orange-600 text-white border border-red-400',
+    bannerClass:
+      'border-red-400 bg-gradient-to-r from-[#450A0A] via-[#7C2D12] to-[#451A03] text-amber-100',
+  },
   abyssal: {
     activeBtnClass:
       'border-fuchsia-500 bg-gradient-to-r from-[#3B0764] via-[#7F1D1D] to-[#9D174D] text-white shadow-md ring-2 ring-fuchsia-400/70',
@@ -337,6 +354,26 @@ const TIER_UI_STYLES: Record<
       'bg-gradient-to-r from-[#581C87] via-[#9F1239] to-[#B45309] text-white border border-fuchsia-400',
     bannerClass:
       'border-fuchsia-400 bg-gradient-to-r from-[#2E1065] via-[#4C0519] to-[#450A0A] text-amber-100',
+  },
+  ragnarok: {
+    activeBtnClass:
+      'border-violet-400 bg-gradient-to-r from-[#1E1B4B] via-[#581C87] to-[#312E81] text-white shadow-md ring-2 ring-violet-400/80',
+    inactiveBtnClass:
+      'border-violet-300 bg-gradient-to-br from-indigo-50 via-purple-50 to-slate-100 text-indigo-950 hover:brightness-98',
+    badgeClass:
+      'bg-gradient-to-r from-[#312E81] via-[#6D28D9] to-[#4C1D95] text-white border border-violet-300',
+    bannerClass:
+      'border-violet-400 bg-gradient-to-r from-[#0F172A] via-[#3B0764] to-[#1E1B4B] text-violet-100',
+  },
+  transcendence: {
+    activeBtnClass:
+      'border-amber-300 bg-gradient-to-r from-[#4C1D95] via-[#BE185D] to-[#D97706] text-white shadow-lg ring-2 ring-amber-300/90',
+    inactiveBtnClass:
+      'border-amber-300 bg-gradient-to-br from-amber-50 via-fuchsia-50 to-indigo-50 text-[#3B0764] hover:brightness-98',
+    badgeClass:
+      'bg-gradient-to-r from-[#6D28D9] via-[#DB2777] to-[#F59E0B] text-white border border-amber-300',
+    bannerClass:
+      'border-amber-300 bg-gradient-to-r from-[#1E1B4B] via-[#701A75] to-[#78350F] text-amber-100',
   },
   destroyer: {
     activeBtnClass:
@@ -408,32 +445,48 @@ const DIFFICULTY_STYLES: Record<
     cardAccent: 'border-rose-400',
     labelTh: 'Impossible - แทบสู้ไม่ได้',
   },
+  Nightmare: {
+    badgeClass: 'bg-gradient-to-r from-red-700 to-orange-600 text-white border border-red-400',
+    cardAccent: 'border-red-400',
+    labelTh: 'ฝันร้าย · Nightmare',
+  },
   Abyssal: {
     badgeClass:
       'bg-gradient-to-r from-[#4C0519] via-[#7E22CE] to-[#BE123C] text-amber-200 border border-fuchsia-400 shadow-xs',
     cardAccent: 'border-fuchsia-400',
-    labelTh: 'อเวจี · Nightmare',
+    labelTh: 'ขุมนรกอเวจี · Abyssal',
+  },
+  Ragnarok: {
+    badgeClass: 'bg-gradient-to-r from-indigo-900 to-purple-700 text-white border border-violet-300',
+    cardAccent: 'border-violet-400',
+    labelTh: 'จุดจบแห่งทวยเทพ · Ragnarok',
+  },
+  Transcendence: {
+    badgeClass:
+      'bg-gradient-to-r from-purple-700 via-rose-600 to-amber-500 text-white border border-amber-300 shadow-xs',
+    cardAccent: 'border-amber-400',
+    labelTh: 'ไร้เทียมทาน · Transcendence',
   },
   Destroyer: {
     badgeClass: 'bg-gradient-to-r from-red-700 to-orange-600 text-white border border-red-400',
     cardAccent: 'border-red-400',
-    labelTh: 'ผู้ทำลายล้าง · 500M',
+    labelTh: 'ฝันร้าย · Nightmare',
   },
   Primordial: {
     badgeClass: 'bg-gradient-to-r from-rose-800 to-red-600 text-amber-100 border border-rose-400',
     cardAccent: 'border-rose-400',
-    labelTh: 'จอมมารบรรพกาล · 1B',
+    labelTh: 'ขุมนรกอเวจี · Abyssal',
   },
   VoidMonarch: {
     badgeClass: 'bg-gradient-to-r from-indigo-900 to-purple-700 text-white border border-violet-300',
     cardAccent: 'border-violet-400',
-    labelTh: 'ราชันย์ความว่างเปล่า · 5B',
+    labelTh: 'จุดจบทวยเทพ · Ragnarok',
   },
   CosmicCreator: {
     badgeClass:
       'bg-gradient-to-r from-purple-700 via-rose-600 to-amber-500 text-white border border-amber-300 shadow-xs',
     cardAccent: 'border-amber-400',
-    labelTh: 'พระเจ้าผู้สร้างโลก · 10B',
+    labelTh: 'ไร้เทียมทาน · Transcendence',
   },
 };
 
@@ -563,6 +616,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     Math.floor((loadTowerProgress().selectedFloor - 1) / 10)
   );
   const [activeTowerFloor, setActiveTowerFloor] = useState<TowerFloorConfig | null>(null);
+  const [activeTowerBossSkill, setActiveTowerBossSkill] =
+    useState<TowerBossSpecialSkillId | null>(null);
   const [towerEnemies, setTowerEnemies] = useState<ActiveTowerEnemy[]>([]);
   const [focusedEnemyId, setFocusedEnemyId] = useState<string | null>(null);
   const [lastHatchedBoxPet, setLastHatchedBoxPet] = useState<OffspringAnimal | null>(null);
@@ -781,9 +836,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     const buffMult = hasGodFuryAura ? 1.1 : 1;
     const baseBuffedAtk = Math.round((Math.round(u.atk * effectivePetAtkMult) + gearBonusAtk) * buffMult);
     const effBossDef = getDefenderEffectiveDef(selectedBoss.def ?? 0, passiveId);
-    const netHit = Math.max(1, baseBuffedAtk - effBossDef);
+    const hitCalc = computeDungeonDamage(
+      baseBuffedAtk,
+      effBossDef,
+      selectedBoss.damageReductionPct ?? 0
+    );
     const hitCount = passiveId === 'godsss_omni_double' ? 2 : 1;
-    return sum + netHit * hitCount;
+    return sum + hitCalc.damage * hitCount;
   }, 0);
 
   const hasArmorBlockedUnit =
@@ -792,7 +851,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       const passiveId = u.passiveSkill ?? ANIMAL_SPECIES[u.species].defaultPassive;
       const baseBuffedAtk = Math.round(u.atk * effectivePetAtkMult) + gearBonusAtk;
       const effBossDef = getDefenderEffectiveDef(selectedBoss.def ?? 0, passiveId);
-      return baseBuffedAtk <= effBossDef;
+      return computeDungeonDamage(baseBuffedAtk, effBossDef).usedMinimumFloor;
     });
 
   const remainingEntriesForSelected = selectedBoss.isEquipmentDungeon
@@ -815,9 +874,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     const buffMult = hasGodFuryAura ? 1.1 : 1;
     const baseBuffedAtk = Math.round((Math.round(u.atk * effectivePetAtkMult) + gearBonusAtk) * buffMult);
     const effTowerDef = getDefenderEffectiveDef(prepTowerFloor.maxDef ?? 0, passiveId);
-    const netHit = Math.max(1, baseBuffedAtk - effTowerDef);
+    const hitCalc = computeDungeonDamage(
+      baseBuffedAtk,
+      effTowerDef,
+      prepTowerFloor.damageReductionPct ?? 0
+    );
     const hitCount = passiveId === 'godsss_omni_double' ? 2 : 1;
-    return sum + netHit * hitCount;
+    return sum + hitCalc.damage * hitCount;
   }, 0);
 
   const canEnterSelectedBoss =
@@ -920,8 +983,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         hp: buffedMaxHp,
         maxHp: buffedMaxHp,
         atk: buffedAtk,
+        dispelledAtk: o.atk + gearBonusAtk,
         def: buffedDef,
         stunTurns: 0,
+        isFrozen: false,
         defBreakTurns: 0,
         defDebuffPct: 0,
         atkDebuffTurns: 0,
@@ -932,6 +997,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
 
     setActiveBattleMode('BOSS');
     setActiveTowerFloor(null);
+    setActiveTowerBossSkill(null);
     setTowerEnemies([]);
     setActiveBattleBoss(bossToFight);
     setParty(units);
@@ -968,7 +1034,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       : DUNGEON_TIERS[fightTier].labelTh;
 
     setCombatLog([
-      `เข้าสู่ ${bossToFight.dungeonNameTh} [${tierNote}]! บอส ATK ${bossToFight.atk} · DEF ${bossToFight.def} (สูตร ATK - DEF)${gearNote}`,
+      `เข้าสู่ ${bossToFight.dungeonNameTh} [${tierNote}]! บอส ATK ${formatCompactNumber(bossToFight.atk)} · DEF ${formatCompactNumber(bossToFight.def)} (ขั้นต่ำ 5% ATK / ATK − DEF×0.8)${gearNote}`,
     ]);
     setPhase('BATTLE');
   };
@@ -1029,7 +1095,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         return u;
       });
 
-      if (cosmeticTurnRegenPct > 0) {
+      if (cosmeticTurnRegenPct > 0 && !workingParty.some((u) => (u.dispelledTurns ?? 0) > 0)) {
         workingParty = workingParty.map((u) => {
           if (u.hp <= 0) return u;
           const healAmt = Math.max(1, Math.round(u.maxHp * (cosmeticTurnRegenPct / 100)));
@@ -1061,7 +1127,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       let totalDealtToParty = 0;
       let nextParty = [...workingParty];
 
-      // Damage = AttackerATK - DefenderDEF (minimum 1 damage)
+      // New Damage Floor Formula: Math.max(ATK * 0.05, ATK - DEF * 0.8)
       const computeSingleTargetDamage = (target: CombatUnit, strikeMult: number) => {
         const variance = 0.95 + Math.random() * 0.1;
         const defRedPct =
@@ -1073,17 +1139,36 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         const effectiveDef = Math.max(0, Math.round(target.def * (1 - defRedPct / 100)));
         const attackerAtk =
           selectedBoss.atk * ultMult * enrageMult * bossAtkDebuffMult * strikeMult * variance;
-        let finalDmg = Math.max(1, Math.round(attackerAtk - effectiveDef));
+        let finalDmg = computeDungeonDamage(attackerAtk, effectiveDef, 0).damage;
 
         if (target.passiveSkill === 'ember_thorns') {
           finalDmg = Math.max(1, Math.round(finalDmg * 0.85));
           const effBossDef = getDefenderEffectiveDef(selectedBoss.def ?? 0, target.passiveSkill);
-          reflectDmgTotal += Math.max(1, Math.round(target.atk * 0.35 - effBossDef * 0.25));
+          reflectDmgTotal += computeDungeonDamage(
+            target.atk * 0.35,
+            effBossDef * 0.25,
+            selectedBoss.damageReductionPct ?? 0
+          ).damage;
         }
         return finalDmg;
       };
 
-      if (selectedBoss.mechanic === 'aoe_def_break') {
+      if (isUltimate && selectedBoss.isUltimateAoe) {
+        const aoeHits: string[] = [];
+        nextParty = workingParty.map((u) => {
+          if (u.hp <= 0) return u;
+          const dmg = computeSingleTargetDamage(u, 1);
+          totalDealtToParty += dmg;
+          aoeHits.push(`${u.name} -${formatCompactNumber(dmg)}`);
+          return {
+            ...u,
+            hp: Math.max(0, u.hp - dmg),
+          };
+        });
+        logEntries.unshift(
+          `💀 ท่าไม้ตายหมู่ ×${selectedBoss.ultimateMultiplier}! ${selectedBoss.nameTh} กวาดทั้งทีม (${aoeHits.join(', ')})`
+        );
+      } else if (selectedBoss.mechanic === 'aoe_def_break') {
         const aoeHitResults: string[] = [];
         nextParty = workingParty.map((u) => {
           if (u.hp <= 0) return u;
@@ -1133,7 +1218,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
 
         if (isEnraged) {
           logEntries.unshift(
-            `💢 โหมดคลั่ง ×3! ${selectedBoss.nameTh} ฟาด ${target.name} เสียหาย ${formatCompactNumber(finalDmg)}`
+            `💢 โหมดคลั่ง ×2! ${selectedBoss.nameTh} ฟาด ${target.name} เสียหาย ${formatCompactNumber(finalDmg)}`
           );
         } else if (isUltimate) {
           logEntries.unshift(
@@ -1155,14 +1240,18 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
           target: 'team',
           kind: isUltimate || isEnraged ? 'crit' : 'normal',
           text: `-${formatCompactNumber(totalDealtToParty)}`,
-          subLabel: isUltimate ? 'BOSS ULT!' : undefined,
+          subLabel: isUltimate
+            ? selectedBoss.isUltimateAoe
+              ? `BOSS AOE ×${selectedBoss.ultimateMultiplier}!`
+              : 'BOSS ULT!'
+            : undefined,
           xOffsetPct: 48 + (Math.random() - 0.5) * 14,
           yOffsetPx: 0,
         });
       }
 
-      // Poison / Corrode (Abyssal 15% + Corrode -70% DEF, Cosmic Creator 20% burn every turn)
-      const poisonPct = selectedBoss.poisonMaxHpPct ?? (selectedBoss.hasAbyssalDebuffs ? 15 : 0);
+      // Poison (e.g. Ragnarok 15% Max HP every turn)
+      const poisonPct = selectedBoss.poisonMaxHpPct ?? 0;
       let appliedPoison = false;
       if (poisonPct > 0) {
         let totalPoison = 0;
@@ -1182,48 +1271,54 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
             target: 'team',
             kind: 'poison',
             text: `-${formatCompactNumber(totalPoison)}`,
-            subLabel: selectedBoss.hasAbyssalDebuffs ? `พิษ ${poisonPct}% & -70% DEF` : `พิษเผาผลาญ ${poisonPct}%`,
+            subLabel: `พิษ ${poisonPct}% Max HP`,
             xOffsetPct: 54 + (Math.random() - 0.5) * 12,
             yOffsetPx: -26,
           });
           triggerVfxBurst('poison');
           logEntries.unshift(
-            selectedBoss.hasAbyssalDebuffs
-              ? `☠️ คำสาปกัดกร่อน! ลด DEF ทีม -70% & พิษกัดเลือด ${poisonPct}% Max HP (รวม ${formatCompactNumber(totalPoison)})`
-              : `☠️ พิษเผาผลาญพระเจ้า! เผาเลือดทีม ${poisonPct}% Max HP ทุกเทิร์น (รวม ${formatCompactNumber(totalPoison)})`
+            `☠️ พิษคำสาป! เผาเลือดทีม ${poisonPct}% Max HP (รวม ${formatCompactNumber(totalPoison)})`
           );
         }
       }
 
-      // Dispel & ATK/DEF Debuff (Extreme Abyss & End-Game Bosses reduce team ATK & DEF)
-      const dispelPct = selectedBoss.dispelAtkDebuffPct ?? (selectedBoss.hasAbyssalDebuffs ? 20 : 0);
-      const defDebuffSkillPct = selectedBoss.defDebuffSkillPct ?? (selectedBoss.hasAbyssalDebuffs ? 20 : 0);
-      const shouldDispel =
-        (dispelPct > 0 || defDebuffSkillPct > 0) &&
-        (selectedBoss.mechanic === 'endgame_void' ? nextTurn % 2 === 1 : nextTurn % 2 === 0);
-      if (shouldDispel) {
+      // Dispel & ATK/DEF Debuffs
+      const hasDispelMechanic = Boolean(selectedBoss.hasDispelSkill);
+      const dispelAtkPct = selectedBoss.dispelAtkDebuffPct ?? 0;
+      const defDebuffSkillPct = selectedBoss.defDebuffSkillPct ?? 0;
+      const shouldSkillDebuff =
+        (hasDispelMechanic || dispelAtkPct > 0 || defDebuffSkillPct > 0) &&
+        nextTurn % 2 === 1;
+      const shouldDispel = hasDispelMechanic && nextTurn % 2 === 1;
+      if (shouldSkillDebuff) {
         nextParty = nextParty.map((u) =>
           u.hp > 0
             ? {
                 ...u,
-                atkDebuffTurns: dispelPct > 0 ? 2 : u.atkDebuffTurns ?? 0,
-                atkDebuffPct: dispelPct,
+                atkDebuffTurns: dispelAtkPct > 0 ? 2 : u.atkDebuffTurns ?? 0,
+                atkDebuffPct: dispelAtkPct > 0 ? dispelAtkPct : u.atkDebuffPct,
                 defBreakTurns: defDebuffSkillPct > 0 ? 2 : u.defBreakTurns ?? 0,
-                defDebuffPct: defDebuffSkillPct,
-                dispelledTurns: 2,
+                defDebuffPct: defDebuffSkillPct > 0 ? defDebuffSkillPct : u.defDebuffPct,
+                dispelledTurns: shouldDispel ? 2 : u.dispelledTurns ?? 0,
               }
             : u
         );
+        const debuffTags: string[] = [];
+        if (shouldDispel) debuffTags.push('ล้างบัฟ!');
+        if (dispelAtkPct > 0) debuffTags.push(`ATK -${dispelAtkPct}%`);
+        if (defDebuffSkillPct > 0) debuffTags.push(`DEF -${defDebuffSkillPct}%`);
         spawnFloatingDmg({
           target: 'team',
           kind: 'poison',
-          text: `ATK -${dispelPct}% / DEF -${defDebuffSkillPct}%`,
-          subLabel: 'คำสาปอเวจี!',
+          text: debuffTags.join(' · '),
+          subLabel: shouldDispel ? 'DISPEL!' : 'ลดเกราะทีม!',
           xOffsetPct: 42,
           yOffsetPx: -48,
         });
         logEntries.unshift(
-          `🌑 คำสาปลดพลัง! บอสลดพลังโจมตีทีม -${dispelPct}% และลดเกราะ DEF -${defDebuffSkillPct}% (2 เทิร์น)`
+          shouldDispel
+            ? `🌑 ลบล้างบัฟ (Dispel)! บอสล้างบัฟโจมตี/ฟื้นฟูทีม${defDebuffSkillPct > 0 ? ` และลด DEF -${defDebuffSkillPct}%` : ''} (2 เทิร์น)`
+            : `🛡️ คำสาปอเวจี! บอสลดเกราะ DEF ทีมเรา -${defDebuffSkillPct}% (2 เทิร์น)`
         );
       }
 
@@ -1292,7 +1387,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       const isHeavyBossTurn =
         isUltimate ||
         isEnraged ||
-        shouldDispel ||
+        shouldSkillDebuff ||
         bossSelfHealed ||
         Boolean(selectedBoss.hasAbyssalDebuffs);
 
@@ -1301,7 +1396,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         else onPlayHit();
         triggerVfxBurst('boss_ult');
         triggerScreenShake('heavy');
-        triggerScreenFlash(shouldDispel || appliedPoison ? 'purple' : 'crimson');
+        triggerScreenFlash(shouldSkillDebuff || appliedPoison ? 'purple' : 'crimson');
       } else {
         onPlayHit();
         triggerVfxBurst('boss_hit');
@@ -1458,15 +1553,19 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
           critByUnitId[u.id] = true;
         }
 
-        // Strict Damage = AttackerATK - DefenderDEF (minimum 1 damage if ATK <= Boss DEF)
+        // Minimum Damage Floor: Math.max(ATK * 0.05, ATK - DEF * 0.8), then apply boss damageReductionPct (e.g. 70%)
+        const baseUnitAtk = (u.dispelledTurns ?? 0) > 0 ? u.dispelledAtk ?? u.atk : u.atk;
         const attackerAtk =
-          u.atk * atkDebuffMult * teamAtkBuff * (0.95 + Math.random() * 0.1);
-        const rawDelta = attackerAtk - effBossDef;
-        if (rawDelta <= 0) {
+          baseUnitAtk * atkDebuffMult * teamAtkBuff * (0.95 + Math.random() * 0.1);
+        const hitCalc = computeDungeonDamage(attackerAtk, effBossDef, 0);
+        if (hitCalc.usedMinimumFloor) {
           armorBlockedCount += 1;
         }
-        const netBaseHit = Math.max(1, Math.round(rawDelta));
-        const unitDmg = Math.max(1, Math.round(netBaseHit * skillMult * unitMult));
+        const bossDrMult =
+          (selectedBoss.damageReductionPct ?? 0) > 0
+            ? Math.max(0.05, 1 - (selectedBoss.damageReductionPct ?? 0) / 100)
+            : 1;
+        const unitDmg = Math.max(1, Math.round(hitCalc.damage * skillMult * unitMult * bossDrMult));
         totalDmg += unitDmg;
         damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + unitDmg;
       }
@@ -1559,7 +1658,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     const critSuffix = critNotes.length > 0 ? ` (${critNotes[0]})` : '';
     const armorSuffix =
       armorBlockedCount > 0
-        ? ` [ATK ไม่พอเจาะ DEF ${selectedBoss.def} — เข้าขั้นต่ำ!]`
+        ? ` [ติดเพดาน DEF ${formatCompactNumber(selectedBoss.def)} — เข้าขั้นต่ำ 5% ATK!]`
+        : '';
+    const drSuffix =
+      (selectedBoss.damageReductionPct ?? 0) > 0
+        ? ` · 🛡️ เกราะบอสลดดาเมจ ${selectedBoss.damageReductionPct}%`
         : '';
     const evadeSuffix = evadedCount > 0 ? ` [บอสบินหลบได้ ${evadedCount} ครั้ง!]` : '';
     const thornsSuffix =
@@ -1573,8 +1676,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       dmg === 0 && evadedCount > 0
         ? `${stunPrefix}${selectedBoss.nameTh} บินหลบการโจมตีทั้งหมดได้!`
         : isSpecial
-        ? `${stunPrefix}ท่าไม้ตายทีม (${attackingUnits.length} ตัว)! เสียหาย ${formatCompactNumber(dmg)}${critSuffix}${armorSuffix}${evadeSuffix}${thornsSuffix}`
-        : `${stunPrefix}ทีมรุมตีบอส (${attackingUnits.length} ตัว)! เสียหาย ${formatCompactNumber(dmg)}${critSuffix}${armorSuffix}${evadeSuffix}${thornsSuffix}`;
+        ? `${stunPrefix}ท่าไม้ตายทีม (${attackingUnits.length} ตัว)! เสียหาย ${formatCompactNumber(dmg)}${critSuffix}${armorSuffix}${drSuffix}${evadeSuffix}${thornsSuffix}`
+        : `${stunPrefix}ทีมรุมตีบอส (${attackingUnits.length} ตัว)! เสียหาย ${formatCompactNumber(dmg)}${critSuffix}${armorSuffix}${drSuffix}${evadeSuffix}${thornsSuffix}`;
     setCombatLog((prev) => [msg, ...prev].slice(0, 4));
 
     if (nextBossHp <= 0) {
@@ -1611,6 +1714,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         ...u,
         hp: Math.min(u.maxHp, u.hp + healAmount),
         stunTurns: 0,
+        isFrozen: false,
       };
     });
 
@@ -1663,7 +1767,16 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       baseBossId: `tower_floor_${floorCfg.floor}`,
       tier: 'low',
       stage: floorCfg.floor,
-      difficulty: floorCfg.floor >= 90 ? 'CosmicCreator' : floorCfg.isBossFloor ? 'Abyssal' : 'Hard',
+      difficulty:
+        floorCfg.floor >= 90
+          ? 'Transcendence'
+          : floorCfg.floor >= 70
+          ? 'Ragnarok'
+          : floorCfg.floor >= 50
+          ? 'Abyssal'
+          : floorCfg.isBossFloor
+          ? 'Nightmare'
+          : 'Hard',
       dungeonNameTh: `หอคอย 100 ชั้น · ชั้นที่ ${floorCfg.floor}`,
       nameTh: floorCfg.titleTh,
       subtitleTh: floorCfg.zoneNameTh,
@@ -1727,8 +1840,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         hp: buffedMaxHp,
         maxHp: buffedMaxHp,
         atk: buffedAtk,
+        dispelledAtk: buffedAtk,
         def: buffedDef,
         stunTurns: 0,
+        isFrozen: false,
         defBreakTurns: 0,
         defDebuffPct: 0,
         atkDebuffTurns: 0,
@@ -1742,8 +1857,18 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       hp: e.maxHp,
     }));
 
+    let rolledBossSkill: TowerBossSpecialSkillId | null = null;
+    if (floorCfg.isBossFloor && floorCfg.floor >= 60) {
+      const pool =
+        floorCfg.eligibleBossSpecialSkills && floorCfg.eligibleBossSpecialSkills.length > 0
+          ? floorCfg.eligibleBossSpecialSkills
+          : (['lifesteal_20', 'reflect_15', 'freeze_one'] as TowerBossSpecialSkillId[]);
+      rolledBossSkill = pool[Math.floor(Math.random() * pool.length)];
+    }
+
     setActiveBattleMode('TOWER');
     setActiveTowerFloor(floorCfg);
+    setActiveTowerBossSkill(rolledBossSkill);
     setTowerEnemies(initialEnemies);
     setFocusedEnemyId(initialEnemies[0]?.id ?? null);
     setParty(units);
@@ -1773,10 +1898,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       towerPetBoxes: 0,
     });
 
+    const skillAnnouncement = rolledBossSkill
+      ? ` · สกิลผู้พิทักษ์: ${TOWER_BOSS_SPECIAL_SKILLS[rolledBossSkill].shortLabelTh}!`
+      : '';
     setCombatLog([
       floorCfg.isBossFloor
-        ? `👑 เข้าสู่หอคอยชั้นที่ ${floorCfg.floor}! เผชิญหน้า ${floorCfg.titleTh} (DEF ${floorCfg.maxDef} · ไม้ตาย ×${floorCfg.ultimateMultiplier})`
-        : `🗼 เข้าสู่หอคอยชั้นที่ ${floorCfg.floor}! เผชิญหน้ากองทัพมอนสเตอร์ ${floorCfg.waveSize} ตัวพร้อมกัน (DEF สูงสุด ${floorCfg.maxDef})!`,
+        ? `👑 เข้าสู่หอคอยชั้นที่ ${floorCfg.floor}! เผชิญหน้า ${floorCfg.titleTh} (DEF ${formatCompactNumber(floorCfg.maxDef)} · ไม้ตาย ×${floorCfg.ultimateMultiplier}${skillAnnouncement})`
+        : `🗼 เข้าสู่หอคอยชั้นที่ ${floorCfg.floor}! เผชิญหน้ากองทัพมอนสเตอร์ ${floorCfg.waveSize} ตัวพร้อมกัน (DEF สูงสุด ${formatCompactNumber(floorCfg.maxDef)})!`,
     ]);
     setPhase('BATTLE');
   };
@@ -1786,13 +1914,15 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     currentEnemies: ActiveTowerEnemy[],
     floorCfg: TowerFloorConfig,
     activeTankId: string | null,
-    currentTurnCount: number
+    currentTurnCount: number,
+    bossSkill: TowerBossSpecialSkillId | null = activeTowerBossSkill
   ) => {
     const aliveEnemies = currentEnemies.filter((e) => e.hp > 0);
     if (aliveEnemies.length === 0) return;
     setIsBossTurn(true);
 
     timerRef.current = window.setTimeout(() => {
+      const anyPartyDispelled = currentParty.some((u) => (u.dispelledTurns ?? 0) > 0);
       let workingParty = currentParty.map((u) => ({
         ...u,
         defBreakTurns: u.defBreakTurns && u.defBreakTurns > 0 ? u.defBreakTurns - 1 : 0,
@@ -1837,7 +1967,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         return u;
       });
 
-      if (cosmeticTurnRegenPct > 0) {
+      if (cosmeticTurnRegenPct > 0 && !anyPartyDispelled) {
         workingParty = workingParty.map((u) => {
           if (u.hp <= 0) return u;
           const healAmt = Math.max(1, Math.round(u.maxHp * (cosmeticTurnRegenPct / 100)));
@@ -1862,18 +1992,18 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       let totalDealtToParty = 0;
       let reflectTotal = 0;
 
-      // Damage = AttackerATK - DefenderDEF
+      // Damage = max(floor(ATK * 0.05), ATK - DEF * 0.8)
       const strikePet = (target: CombatUnit, rawStrikeAtk: number) => {
         const variance = 0.95 + Math.random() * 0.1;
         const defRedPct =
           (target.defBreakTurns ?? 0) > 0 ? Math.max(15, target.defDebuffPct ?? 20) : 0;
         const effectiveDef = Math.max(0, Math.round(target.def * (1 - defRedPct / 100)));
         const attackerAtk = rawStrikeAtk * enemyAtkDebuffMult * variance;
-        let finalDmg = Math.max(1, Math.round(attackerAtk - effectiveDef));
+        let finalDmg = computeDungeonDamage(attackerAtk, effectiveDef, 0).damage;
         if (target.passiveSkill === 'ember_thorns') {
           finalDmg = Math.max(1, Math.round(finalDmg * 0.85));
           const effMobDef = getDefenderEffectiveDef(floorCfg.maxDef ?? 0, target.passiveSkill);
-          reflectTotal += Math.max(1, Math.round(target.atk * 0.35 - effMobDef * 0.25));
+          reflectTotal += computeDungeonDamage(target.atk * 0.35, effMobDef * 0.25, 0).damage;
         }
         return finalDmg;
       };
@@ -1947,10 +2077,51 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
             target: 'team',
             kind: isBossUlt ? 'crit' : 'normal',
             text: `-${formatCompactNumber(totalDealtToParty)}`,
-            subLabel: isBossUlt ? 'BOSS AOE ×5!' : applyDebuff ? 'ลดบัฟ/ลดเกราะ' : undefined,
+            subLabel: isBossUlt ? `BOSS AOE ×${floorCfg.ultimateMultiplier}!` : applyDebuff ? 'ลดบัฟ/ลดเกราะ' : undefined,
             xOffsetPct: 48,
             yOffsetPx: -4,
           });
+        }
+
+        // Guardian Floor 60+ Special Skill: Lifesteal 20%
+        if (bossSkill === 'lifesteal_20' && totalDealtToParty > 0 && nextEnemies[0]?.hp > 0) {
+          const stealAmt = Math.max(1, Math.round(totalDealtToParty * 0.2));
+          nextEnemies = nextEnemies.map((e, i) =>
+            i === 0 ? { ...e, hp: Math.min(e.maxHp, e.hp + stealAmt) } : e
+          );
+          spawnFloatingDmg({
+            target: 'boss',
+            kind: 'heal',
+            text: `+${formatCompactNumber(stealAmt)}`,
+            subLabel: 'ดูดเลือด 20%!',
+            xOffsetPct: 50,
+            yOffsetPx: -26,
+          });
+          logEntries.unshift(
+            `🩸 ${bossEnemy.nameTh} ดูดเลือด 20% ฟื้นฟู +${formatCompactNumber(stealAmt)} HP!`
+          );
+        }
+
+        // Guardian Floor 60+ Special Skill: Freeze 1 random pet for this turn
+        if (bossSkill === 'freeze_one' && nextEnemies[0]?.hp > 0) {
+          const freezePool = nextParty.filter((u) => u.hp > 0);
+          if (freezePool.length > 0) {
+            const frozenTarget = freezePool[Math.floor(Math.random() * freezePool.length)];
+            nextParty = nextParty.map((u) =>
+              u.id === frozenTarget.id ? { ...u, stunTurns: 1, isFrozen: true } : u
+            );
+            spawnFloatingDmg({
+              target: 'team',
+              kind: 'poison',
+              text: '❄️ แช่แข็ง!',
+              subLabel: `${frozenTarget.name} ข้าม 1 เทิร์น`,
+              xOffsetPct: 52,
+              yOffsetPx: -26,
+            });
+            logEntries.unshift(
+              `❄️ ${bossEnemy.nameTh} แช่แข็ง ${frozenTarget.name} หยุดการโจมตี 1 เทิร์น!`
+            );
+          }
         }
       } else {
         // Multi-Monster Wave Turn: EVERY alive monster attacks our party!
@@ -2051,6 +2222,31 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     const aliveEnemies = towerEnemies.filter((e) => e.hp > 0);
     if (aliveEnemies.length === 0) return;
 
+    const frozenNames = alive.filter((u) => (u.stunTurns ?? 0) > 0).map((u) => u.name);
+    const attackingUnits = alive.filter((u) => (u.stunTurns ?? 0) <= 0);
+    const partyAfterStunClear = party.map((u) =>
+      (u.stunTurns ?? 0) > 0 ? { ...u, stunTurns: 0, isFrozen: false } : u
+    );
+
+    if (attackingUnits.length === 0) {
+      setParty(partyAfterStunClear);
+      setCombatLog((prev) =>
+        [
+          `❄️ ${frozenNames.join(', ')} ถูกแช่แข็ง/มึนงง ข้ามเทิร์นโจมตีนี้!`,
+          ...prev,
+        ].slice(0, 4)
+      );
+      triggerTowerEnemyTurn(
+        partyAfterStunClear,
+        towerEnemies,
+        activeTowerFloor,
+        tankUnitId,
+        bossTurnCount,
+        activeTowerBossSkill
+      );
+      return;
+    }
+
     const hasDispel = alive.some((u) => (u.dispelledTurns ?? 0) > 0);
     const teamAtkBuff =
       !hasDispel && alive.some((u) => u.passiveSkill === 'god_crit_fury') ? 1.1 : 1;
@@ -2061,9 +2257,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     let anyCrit = false;
     let usedAoeSweep = isSpecial;
     const critNotes: string[] = [];
+    const damageByUnitId: Record<string, number> = {};
 
-    for (let uIdx = 0; uIdx < alive.length; uIdx++) {
-      const u = alive[uIdx];
+    for (let uIdx = 0; uIdx < attackingUnits.length; uIdx++) {
+      const u = attackingUnits[uIdx];
       const hitCount = u.passiveSkill === 'godsss_omni_double' ? 2 : 1;
       const atkDebuffMult =
         (u.atkDebuffTurns ?? 0) > 0
@@ -2117,18 +2314,20 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
 
         if (isHitCrit || isSpecial) anyCrit = true;
 
+        const unitBaseAtk = (u.dispelledTurns ?? 0) > 0 ? u.dispelledAtk ?? u.atk : u.atk;
         const unitAttackPower =
-          u.atk * atkDebuffMult * teamAtkBuff * (0.95 + Math.random() * 0.1);
+          unitBaseAtk * atkDebuffMult * teamAtkBuff * (0.95 + Math.random() * 0.1);
 
         if (isUnitAoe) {
           let sampleStrikeDmg = 0;
           workingEnemies = workingEnemies.map((e) => {
             if (e.hp <= 0) return e;
             const effDef = getDefenderEffectiveDef(e.def ?? 0, u.passiveSkill);
-            const netHit = Math.max(1, Math.round(unitAttackPower - effDef));
-            const mobDmg = Math.max(1, Math.round(netHit * skillMult * unitMult));
+            const baseHit = computeDungeonDamage(unitAttackPower, effDef, 0).damage;
+            const mobDmg = Math.max(1, Math.round(baseHit * skillMult * unitMult));
             sampleStrikeDmg = Math.max(sampleStrikeDmg, mobDmg);
             totalDmgAll += mobDmg;
+            damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + mobDmg;
             return { ...e, hp: Math.max(0, e.hp - mobDmg) };
           });
           if (h === 0 && sampleStrikeDmg > 0) {
@@ -2145,12 +2344,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
           const targetObj =
             currentAliveTargets.find((e) => e.id === focusedEnemyId) ?? currentAliveTargets[0];
           const effDef = getDefenderEffectiveDef(targetObj.def ?? 0, u.passiveSkill);
-          const netHit = Math.max(1, Math.round(unitAttackPower - effDef));
-          const strikeDmg = Math.max(1, Math.round(netHit * skillMult * unitMult));
+          const baseHit = computeDungeonDamage(unitAttackPower, effDef, 0).damage;
+          const strikeDmg = Math.max(1, Math.round(baseHit * skillMult * unitMult));
           workingEnemies = workingEnemies.map((e) =>
             e.id === targetObj.id ? { ...e, hp: Math.max(0, e.hp - strikeDmg) } : e
           );
           totalDmgAll += strikeDmg;
+          damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + strikeDmg;
           if (h === 0) {
             spawnFloatingDmg({
               target: 'boss',
@@ -2187,6 +2387,45 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     setBossHitPulse(true);
     window.setTimeout(() => setBossHitPulse(false), 220);
 
+    // Guardian Floor 60+ Special Skill: Reflect 15% damage back to attacking pets
+    let updatedPartyAfterReflect = partyAfterStunClear;
+    let totalReflected = 0;
+    if (
+      activeTowerFloor.isBossFloor &&
+      activeTowerBossSkill === 'reflect_15' &&
+      dmgRounded > 0
+    ) {
+      updatedPartyAfterReflect = partyAfterStunClear.map((u) => {
+        const dealtByPet = damageByUnitId[u.id] ?? 0;
+        if (u.hp <= 0 || dealtByPet <= 0) return u;
+        const refl = Math.max(1, Math.round(dealtByPet * 0.15));
+        totalReflected += refl;
+        return { ...u, hp: Math.max(0, u.hp - refl) };
+      });
+      if (totalReflected > 0) {
+        spawnFloatingDmg({
+          target: 'team',
+          kind: 'poison',
+          text: `-${formatCompactNumber(totalReflected)}`,
+          subLabel: 'สะท้อนดาเมจ 15%!',
+          xOffsetPct: 45,
+          yOffsetPx: -20,
+        });
+      }
+    }
+
+    let nextTankId = tankUnitId;
+    const aliveAfterReflect = updatedPartyAfterReflect.filter((u) => u.hp > 0);
+    const curTankAlive = updatedPartyAfterReflect.find((u) => u.id === tankUnitId && u.hp > 0);
+    if (!curTankAlive && aliveAfterReflect.length > 0) {
+      nextTankId = aliveAfterReflect[0].id;
+      setTankUnitId(nextTankId);
+    }
+
+    if (totalReflected > 0 || frozenNames.length > 0) {
+      setParty(updatedPartyAfterReflect);
+    }
+
     const nextAliveEnemies = workingEnemies.filter((e) => e.hp > 0);
     if (focusedEnemyId && !nextAliveEnemies.some((e) => e.id === focusedEnemyId)) {
       setFocusedEnemyId(nextAliveEnemies[0]?.id ?? null);
@@ -2200,21 +2439,39 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     const slainCount = aliveEnemies.length - nextAliveEnemies.length;
     const slainText = slainCount > 0 ? ` · 💥 กำจัดศัตรู ${slainCount} ตัว!` : '';
     const critSuffix = critNotes.length > 0 ? ` (${critNotes[0]})` : '';
-    setCombatLog((prev) =>
-      [
-        usedAoeSweep
-          ? `⚡ สกิลหมู่กวาดล้าง! ทำดาเมจรวม ${formatCompactNumber(dmgRounded)}${slainText}${critSuffix}`
-          : `⚔️ ทีมโจมตี! ทำดาเมจรวม ${formatCompactNumber(dmgRounded)}${slainText}${critSuffix}`,
-        ...prev,
-      ].slice(0, 4)
-    );
+    const newLogs: string[] = [
+      usedAoeSweep
+        ? `⚡ สกิลหมู่กวาดล้าง! ทำดาเมจรวม ${formatCompactNumber(dmgRounded)}${slainText}${critSuffix}`
+        : `⚔️ ทีมโจมตี! ทำดาเมจรวม ${formatCompactNumber(dmgRounded)}${slainText}${critSuffix}`,
+    ];
+    if (totalReflected > 0) {
+      newLogs.unshift(`🛡️ เกราะสะท้อนบอส! สะท้อนดาเมจ 15% (-${formatCompactNumber(totalReflected)} HP) ใส่ทีม!`);
+    }
+    if (frozenNames.length > 0) {
+      newLogs.push(`❄️ ${frozenNames.join(', ')} ถูกแช่แข็ง ข้ามเทิร์นโจมตีนี้!`);
+    }
+    setCombatLog((prev) => [...newLogs, ...prev].slice(0, 4));
 
     if (nextAliveEnemies.length === 0) {
-      concludeTowerVictory(party, activeTowerFloor);
+      concludeTowerVictory(updatedPartyAfterReflect, activeTowerFloor);
       return;
     }
 
-    triggerTowerEnemyTurn(party, workingEnemies, activeTowerFloor, tankUnitId, bossTurnCount);
+    if (aliveAfterReflect.length === 0) {
+      setIsBossTurn(false);
+      setPhase('DEFEAT');
+      onPlayFail();
+      return;
+    }
+
+    triggerTowerEnemyTurn(
+      updatedPartyAfterReflect,
+      workingEnemies,
+      activeTowerFloor,
+      nextTankId,
+      bossTurnCount,
+      activeTowerBossSkill
+    );
   };
 
   const handleTowerTeamHeal = () => {
@@ -2236,12 +2493,20 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         ...u,
         hp: Math.min(u.maxHp, u.hp + healAmount),
         stunTurns: 0,
+        isFrozen: false,
       };
     });
     setParty(nextParty);
     setEnergy((prev) => Math.max(0, prev - 1));
-    setCombatLog((prev) => ['ฟื้นพลังทีม +35% HP และล้างสถานะมึนงง!', ...prev].slice(0, 4));
-    triggerTowerEnemyTurn(nextParty, towerEnemies, activeTowerFloor, tankUnitId, bossTurnCount);
+    setCombatLog((prev) => ['ฟื้นพลังทีม +35% HP และล้างสถานะมึนงง/แช่แข็ง!', ...prev].slice(0, 4));
+    triggerTowerEnemyTurn(
+      nextParty,
+      towerEnemies,
+      activeTowerFloor,
+      tankUnitId,
+      bossTurnCount,
+      activeTowerBossSkill
+    );
   };
 
   const isTowerMode = activeBattleMode === 'TOWER' && activeTowerFloor !== null;
@@ -2328,7 +2593,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               <span className="text-left leading-tight">
                 นรกอเวจีไร้ที่สิ้นสุด (Extreme Abyss)
                 <span className={`block text-[10px] font-semibold ${subTab === 'EXTREME_ABYSS' ? 'text-amber-200' : 'text-rose-700'}`}>
-                  5 ขั้นมหาโหด · บอส DEF สูงถึง 995 · ดรอปเกียร์ +5
+                  5 ขั้นมหาโหด · DEF สูงถึง 34,000 · เกราะลดดาเมจ 70%
                 </span>
               </span>
             </button>
@@ -2629,7 +2894,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     </h1>
                     <p className="text-xs text-[#7A5E42]">
                       {subTab === 'EXTREME_ABYSS'
-                        ? 'บอสค่าพลังสมดุล 1–999 · DEF สูงถึง 995 พร้อมสกิลลด ATK/DEF ทีม · ใช้สูตร Damage = ATK - DEF (ต้องตีบวกอาวุธ +13 ถึง +20!)'
+                        ? 'บอส 5 ขั้นมหาโหด (ATK 6,000–42,000 · DEF 5,200–34,000) · สูตรขั้นต่ำ 5% ATK หรือ ATK − DEF×0.8 (ต้องตีบวก +20 & รูปปั้น/ออร่าครบ!)'
                         : subTab === 'MAIN_DUNGEON'
                         ? 'ลงได้ไม่จำกัดครั้ง · เลือกระดับความยากเพื่อฟาร์มเงิน (สูงสุด 10,000 บาท/รอบ) น้ำยา และไอเทมเทพ!'
                         : 'แยกสิทธิ์วันละ 5 ครั้งต่อระดับ · ดรอปอาวุธ-เกราะ Common ถึง God (ตีบวก +1 ถึง +20 ที่โรงตีเหล็ก)!'}
@@ -2642,28 +2907,28 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 <div className="rounded-2xl border border-rose-400 bg-gradient-to-r from-[#2E1065] via-[#4C0519] to-[#450A0A] p-4 text-xs text-amber-100 space-y-1.5">
                   <p className="font-bold text-amber-300 flex items-center gap-1.5">
                     <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
-                    <span>กติกานรกอเวจีไร้ที่สิ้นสุด (ใช้สูตร Damage = AttackerATK - DefenderDEF)</span>
+                    <span>กติกานรกอเวจีไร้ที่สิ้นสุด (ดาเมจขั้นต่ำ 5% ของ ATK หรือ ATK − DEF×0.8)</span>
                   </p>
                   <p>
-                    • บอสทั้ง 5 ขั้นมีค่าป้องกัน <strong>DEF 680 ถึง 995</strong> — หากสัตว์เลี้ยงมี ATK น้อยกว่า DEF บอสจะเข้าเพียง <strong>1 หน่วย!</strong>
+                    • บอสทั้ง 5 ขั้นมี <strong>DEF 5,200 ถึง 34,000</strong> พร้อม <strong>ลดเกราะ/ล้างบัฟ/เกราะลดดาเมจสูงสุด 70%</strong> — หากสัตว์เลี้ยงเจาะเกราะไม่เข้า จะติดเพดาน <strong>5% ของ ATK เท่านั้น!</strong>
                   </p>
                   <p>
-                    • แนะนำให้ใช้สัตว์ระดับ <strong>godS / godSS / godSSS</strong> ควบคู่กับ <strong>อาวุธ-เกราะตีบวก +13 ถึง +20</strong> เพื่อทะลุเกราะ DEF 995 และรับรางวัลเงินสูงสุด 10,000 บาท/รอบ!
+                    • แนะนำให้ใช้สัตว์ระดับ <strong>godS / godSS / godSSS อัปเกรดเต็ม</strong> ควบคู่กับ <strong>อาวุธ-เกราะตีบวก +15 ถึง +20</strong> รูปปั้นในฟาร์ม ออร่า และฉายา เพื่อพิชิตและรับรางวัลเงินสูงสุด 10,000 บาท/รอบ!
                   </p>
                 </div>
               ) : (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-bold text-[#3B2818]">
-                      เลือกระดับความยาก (สมดุลค่าพลัง ATK/DEF 1–999 · เงินรางวัลดรอปสูงสุด 10,000 บาท):
+                      เลือกระดับความยาก (สมดุลตามพลังทีม &amp; บัฟ +20 · เงินรางวัลดรอปสูงสุด 10,000 บาท):
                     </p>
                     <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${activeTierStyle.badgeClass}`}>
                       กำลังเลือก: {activeTierMeta.labelTh} ({activeTierMeta.badgeText})
                     </span>
                   </div>
 
-                  {/* Row 1: Standard - Abyssal */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+                  {/* Row 1: Standard (Low, Mid, High) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {STANDARD_TIERS.map((tierId) => {
                       const meta = DUNGEON_TIERS[tierId];
                       const ui = TIER_UI_STYLES[tierId];
@@ -2705,10 +2970,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     })}
                   </div>
 
-                  {/* Row 2: 4 End-Game Boss Tiers */}
+                  {/* Row 2: 4 High-Difficulty Challenge Tiers */}
                   <div className="space-y-1.5">
                     <p className="text-[11px] font-bold text-rose-900">
-                      ระดับ End-Game มหาโหด 4 ขั้น (ค่าพลัง 1–999 · DEF สูงสุด 945):
+                      ระดับท้าทายมหาโหด 4 ขั้น (สำหรับทีมฟูลบัฟ +20, รูปปั้น, ออร่า &amp; ฉายา 0.1%):
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
                       {ENDGAME_TIERS.map((tierId) => {
@@ -2774,12 +3039,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   const dropWep = boss.dropWeaponId ? EQUIPMENT_ITEMS[boss.dropWeaponId] : null;
                   const dropArm = boss.dropArmorId ? EQUIPMENT_ITEMS[boss.dropArmorId] : null;
 
-                  const lowClears =
-                    (bossClears[getDungeonClearKey(baseId, 'low')] ?? 0) +
-                    (bossClears[baseId] ?? 0);
-                  const midClears = bossClears[getDungeonClearKey(baseId, 'mid')] ?? 0;
-                  const highClears = bossClears[getDungeonClearKey(baseId, 'high')] ?? 0;
-                  const abyssalClears = bossClears[getDungeonClearKey(baseId, 'abyssal')] ?? 0;
+                  const anyTierCleared =
+                    DUNGEON_TIER_ORDER.some((t) => (bossClears[getDungeonClearKey(baseId, t)] ?? 0) > 0) ||
+                    (bossClears[baseId] ?? 0) > 0;
                   const currentTierClears = bossClears[getDungeonClearKey(baseId, selectedTier)] ?? 0;
 
                   const minC = Math.min(BOSS_MAX_COIN_CAP, boss.rewardCoinsMin ?? Math.round(boss.rewardCoins * 0.75));
@@ -2805,7 +3067,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                             {boss.isExtremeAbyss ? 'อเวจีสุดโหด' : activeTierMeta.shortLabelTh}
                           </span>
                           <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${diffStyle.badgeClass}`}>
-                            DEF {boss.def}
+                            DEF {formatCompactNumber(boss.def)}
                           </span>
                         </div>
                       </div>
@@ -2922,7 +3184,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                         </div>
                       )}
 
-                      {(lowClears > 0 || midClears > 0 || highClears > 0 || abyssalClears > 0) && (
+                      {anyTierCleared && (
                         <p className="mt-1.5 text-[10px] font-semibold text-emerald-800 tabular-nums">
                           ชนะระดับนี้ {currentTierClears} ครั้ง
                         </p>
@@ -2944,14 +3206,14 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   <p className="text-xs text-[#7A5E42] tabular-nums">
                     {subTab === 'ENDLESS_TOWER' ? (
                       <>
-                        ดาเมจสุทธิต่อหอคอยชั้น {prepTowerFloor.floor} (DEF {prepTowerFloor.maxDef}):{' '}
+                        ดาเมจสุทธิต่อหอคอยชั้น {prepTowerFloor.floor} (DEF {formatCompactNumber(prepTowerFloor.maxDef)}):{' '}
                         <strong className="text-[#3B2818]">
                           {formatCompactNumber(effectiveTowerPrepAtk)}
                         </strong>
                       </>
                     ) : (
                       <>
-                        ดาเมจสุทธิต่อบอสนี้ (DEF {selectedBoss.def}):{' '}
+                        ดาเมจสุทธิต่อบอสนี้ (DEF {formatCompactNumber(selectedBoss.def)}):{' '}
                         <strong className={effectivePrepAtk <= activePartySource.length ? 'text-rose-700' : 'text-[#3B2818]'}>
                           {formatCompactNumber(effectivePrepAtk)} / เทิร์น
                         </strong>
@@ -3002,8 +3264,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-300 bg-gradient-to-r from-rose-950 to-purple-950 px-3.5 py-2.5 text-xs text-amber-100">
                   <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
                   <span>
-                    <strong>คำเตือนพลังป้องกัน (DEF {selectedBoss.def}):</strong> สัตว์บางตัวในทีมมี ATK น้อยกว่า DEF บอส จะตีเข้าเพียง{' '}
-                    <strong>1 หน่วย!</strong> แนะนำให้นำสัตว์ระดับสูงและ<strong>ตีบวกอาวุธระดับ +13 ถึง +20</strong> ที่โรงตีเหล็ก!
+                    <strong>คำเตือนเกราะหนา (DEF {formatCompactNumber(selectedBoss.def)}):</strong> สัตว์บางตัวในทีมยังไม่ทะลุ 80% ของ DEF บอส จะตีเข้าเฉพาะ<strong>ขั้นต่ำ 5% ของ ATK เท่านั้น!</strong> แนะนำให้อัปเกรดสัตว์และ<strong>ตีบวกอาวุธ +15 ถึง +20</strong> พร้อมบัฟรูปปั้น/ออร่า!
                   </span>
                 </div>
               )}
@@ -3035,11 +3296,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     const totalChildHp = Math.round(child.maxHp * effectivePetHpMult) + gearBonusHp;
                     const totalChildAtk = Math.round(child.atk * effectivePetAtkMult) + gearBonusAtk;
                     const totalChildDef = Math.round(child.def * petStatMultiplier) + gearBonusDef;
-                    const effEnemyDef = getDefenderEffectiveDef(
-                      subTab === 'ENDLESS_TOWER' ? prepTowerFloor.maxDef : selectedBoss.def,
-                      passiveId
-                    );
-                    const canPierce = totalChildAtk > effEnemyDef;
+                    const targetEnemyDef =
+                      subTab === 'ENDLESS_TOWER' ? prepTowerFloor.maxDef : selectedBoss.def;
+                    const targetDrPct =
+                      subTab === 'ENDLESS_TOWER' ? 0 : selectedBoss.damageReductionPct ?? 0;
+                    const effEnemyDef = getDefenderEffectiveDef(targetEnemyDef, passiveId);
+                    const hitPreview = computeDungeonDamage(totalChildAtk, effEnemyDef, targetDrPct);
+                    const canPierce = !hitPreview.usedMinimumFloor;
                     return (
                       <button
                         key={child.id}
@@ -3074,12 +3337,12 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                           </p>
                           <p
                             className={`text-[10px] font-bold ${
-                              canPierce ? 'text-emerald-700' : 'text-rose-600'
+                              canPierce ? 'text-emerald-700' : 'text-amber-700'
                             }`}
                           >
                             {canPierce
-                              ? `✓ ตีเข้า (${formatCompactNumber(totalChildAtk - effEnemyDef)}/ฮิต)`
-                              : '✕ ดาเมจ 1 (ATK <= DEF)'}
+                              ? `✓ ทะลุเกราะ (${formatCompactNumber(hitPreview.damage)}/ฮิต)`
+                              : `⚠ ขั้นต่ำ 5% (${formatCompactNumber(hitPreview.damage)}/ฮิต)`}
                           </p>
                           {passive && (
                             <p className="text-[10px] font-semibold text-amber-800 truncate">
@@ -3238,7 +3501,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                       DIFFICULTY_STYLES[selectedBoss.difficulty].badgeClass
                     }`}
                   >
-                    DEF {selectedBoss.def}
+                    DEF {formatCompactNumber(selectedBoss.def)}
                   </span>
                 </div>
               </div>
@@ -3274,7 +3537,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between tabular-nums">
-                  <span>พลังบอส (1–999)</span>
+                  <span>พลังบอส</span>
                   <span className="font-bold text-rose-800">
                     HP {formatCompactNumber(selectedBoss.maxHp)} · ATK {formatCompactNumber(selectedBoss.atk)} · DEF {formatCompactNumber(selectedBoss.def)}
                   </span>
@@ -3339,7 +3602,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               </div>
 
               <div className="mt-4 rounded-xl border border-[#EADBC8] bg-[#FAF4EA] p-3 text-[11px] leading-relaxed text-[#5C4028] space-y-1">
-                <p className="font-bold text-[#3B2818]">กติกาการต่อสู้ (Damage = ATK - DEF):</p>
+                <p className="font-bold text-[#3B2818]">กติกาต่อสู้ (ขั้นต่ำ 5% ATK หรือ ATK − DEF×0.8):</p>
                 {selectedBoss.skillDescTh ? (
                   <p>• สกิลพิเศษ: <strong>{selectedBoss.skillDescTh}</strong></p>
                 ) : (
@@ -3549,14 +3812,18 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     const targetDef = isTowerMode
                       ? currentTowerFloor.maxDef ?? 0
                       : selectedBoss.def ?? 0;
+                    const targetDrPct = isTowerMode ? 0 : selectedBoss.damageReductionPct ?? 0;
                     const effTargetDef = getDefenderEffectiveDef(targetDef, unit.passiveSkill);
+                    const baseAtkToUse =
+                      (unit.dispelledTurns ?? 0) > 0 ? unit.dispelledAtk ?? unit.atk : unit.atk;
                     const effUnitAtk = Math.round(
-                      unit.atk *
+                      baseAtkToUse *
                         ((unit.atkDebuffTurns ?? 0) > 0
                           ? Math.max(0.1, 1 - (unit.atkDebuffPct ?? 25) / 100)
                           : 1)
                     );
-                    const canPierceDef = effUnitAtk > effTargetDef;
+                    const hitRes = computeDungeonDamage(effUnitAtk, effTargetDef, targetDrPct);
+                    const canPierceDef = !hitRes.usedMinimumFloor;
                     return (
                       <button
                         key={unit.id}
@@ -3610,9 +3877,15 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                               )
                             )}
                             {isStunned && (
-                              <span className="inline-flex items-center gap-1 rounded bg-yellow-400 px-1.5 py-0.5 font-bold text-yellow-950">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-bold ${
+                                  unit.isFrozen
+                                    ? 'bg-cyan-300 text-cyan-950'
+                                    : 'bg-yellow-400 text-yellow-950'
+                                }`}
+                              >
                                 <Zap className="h-2.5 w-2.5" />
-                                มึนงง (ข้าม 1 เทิร์น)
+                                {unit.isFrozen ? '❄️ แช่แข็ง (ข้าม 1 เทิร์น)' : 'มึนงง (ข้าม 1 เทิร์น)'}
                               </span>
                             )}
                             {isDefBroken && (
@@ -3639,12 +3912,12 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                               className={`rounded px-1.5 py-0.5 font-semibold ${
                                 canPierceDef
                                   ? 'bg-emerald-500/30 text-emerald-200'
-                                  : 'bg-rose-500/30 text-rose-200'
+                                  : 'bg-amber-500/30 text-amber-200'
                               }`}
                             >
                               {canPierceDef
-                                ? `เจาะ DEF (${formatCompactNumber(effUnitAtk - effTargetDef)}/ฮิต)`
-                                : 'ดาเมจ 1 (ATK <= DEF)'}
+                                ? `เจาะ DEF (${formatCompactNumber(hitRes.damage)}/ฮิต)`
+                                : `ขั้นต่ำ 5% (${formatCompactNumber(hitRes.damage)}/ฮิต)`}
                             </span>
                             {passive && (
                               <span className="text-amber-200 truncate">★ {passive.nameTh}</span>
@@ -3768,7 +4041,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
 
                         <div className="flex items-center justify-between gap-2 text-[11px] pt-0.5">
                           <span className="text-amber-200 font-semibold">
-                            ชาร์จท่าไม้ตายหมู่บอส (×5):
+                            ชาร์จท่าไม้ตายหมู่บอส (×{activeUltMult}):
                           </span>
                           <div className="flex items-center gap-1">
                             {Array.from({ length: activeUltEvery }, (_, idx) => (
@@ -3787,10 +4060,21 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                           </div>
                         </div>
 
-                        <div className="inline-flex items-center justify-center gap-1 rounded-lg bg-black/60 border border-red-500/60 px-2.5 py-1 text-[10px] font-semibold text-rose-100">
+                        <div className="inline-flex items-center justify-center gap-1 rounded-lg bg-black/60 border border-red-500/60 px-2.5 py-1 text-[10px] font-semibold text-rose-100 tabular-nums">
                           <Zap className="h-3 w-3 text-red-400 shrink-0" />
-                          <span>ลดบัฟทีม + ลดเกราะ -50% + ไม้ตายหมู่ ×5</span>
+                          <span>
+                            ATK {formatCompactNumber(currentTowerFloor.totalAtk)} · DEF {formatCompactNumber(currentTowerFloor.maxDef)} · ไม้ตายหมู่ ×{activeUltMult}
+                          </span>
                         </div>
+
+                        {activeTowerBossSkill && (
+                          <div className="inline-flex items-center justify-center gap-1 rounded-lg bg-amber-950/85 border border-amber-400/70 px-2.5 py-1 text-[10px] font-bold text-amber-200">
+                            <Sparkles className="h-3 w-3 text-amber-300 shrink-0" />
+                            <span>
+                              สกิลผู้พิทักษ์: {TOWER_BOSS_SPECIAL_SKILLS[activeTowerBossSkill].shortLabelTh} ({TOWER_BOSS_SPECIAL_SKILLS[activeTowerBossSkill].descTh})
+                            </span>
+                          </div>
+                        )}
 
                         {isUltimateNextTurn && curHp > 0 && phase === 'BATTLE' && (
                           <div className="flex items-center justify-center gap-1.5 rounded-xl bg-red-700/95 border border-amber-300 px-3 py-1.5 text-[11px] font-bold text-white animate-pulse">
@@ -3880,6 +4164,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                       <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
                       <span>
                         ATK {formatCompactNumber(selectedBoss.atk)} · DEF {formatCompactNumber(selectedBoss.def)}
+                        {(selectedBoss.damageReductionPct ?? 0) > 0
+                          ? ` · ลดดาเมจ ${selectedBoss.damageReductionPct}%`
+                          : ''}
                         {selectedBoss.hasAbyssalDebuffs ? ' + สะท้อน 12%' : ''}
                       </span>
                     </div>
@@ -3887,24 +4174,36 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     {isUltimateNextTurn && bossHp > 0 && phase === 'BATTLE' && (
                       <div className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-600/90 border border-amber-300 px-3 py-1.5 text-[11px] font-bold text-white animate-pulse">
                         <AlertTriangle className="h-3.5 w-3.5 text-amber-300 shrink-0" />
-                        <span>เทิร์นหน้าบอสจะปล่อยท่าไม้ตาย ×{selectedBoss.ultimateMultiplier}!</span>
+                        <span>
+                          เทิร์นหน้าบอสจะปล่อยท่าไม้ตาย{selectedBoss.isUltimateAoe ? 'หมู่' : ''} ×{selectedBoss.ultimateMultiplier}!
+                        </span>
                       </div>
                     )}
                   </div>
 
                   <div className="relative mt-4 flex items-center justify-center">
-                    {(selectedBoss.isExtremeAbyss || selectedBoss.hasAbyssalDebuffs) && bossHp > 0 && (
-                      <div
-                        aria-hidden="true"
-                        className={`pointer-events-none absolute -inset-3 rounded-full blur-md opacity-70 animate-aura-pulse ${
-                          selectedBossTier === 'cosmic_creator' || selectedBaseBossId === 'extreme_abyss_5'
-                            ? 'bg-gradient-to-tr from-purple-500/45 via-rose-500/45 to-amber-400/50'
-                            : selectedBossTier === 'void_monarch' || selectedBaseBossId === 'extreme_abyss_4'
-                            ? 'bg-gradient-to-tr from-indigo-600/45 to-purple-500/45'
-                            : 'bg-gradient-to-tr from-rose-600/45 to-amber-500/40'
-                        }`}
-                      />
-                    )}
+                    {(selectedBoss.isExtremeAbyss ||
+                      selectedBoss.hasAbyssalDebuffs ||
+                      selectedBossTier === 'nightmare' ||
+                      selectedBossTier === 'abyssal' ||
+                      selectedBossTier === 'ragnarok' ||
+                      selectedBossTier === 'transcendence') &&
+                      bossHp > 0 && (
+                        <div
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute -inset-3 rounded-full blur-md opacity-70 animate-aura-pulse ${
+                            selectedBossTier === 'transcendence' ||
+                            selectedBossTier === 'cosmic_creator' ||
+                            selectedBaseBossId === 'extreme_abyss_5'
+                              ? 'bg-gradient-to-tr from-purple-500/45 via-rose-500/45 to-amber-400/50'
+                              : selectedBossTier === 'ragnarok' ||
+                                selectedBossTier === 'void_monarch' ||
+                                selectedBaseBossId === 'extreme_abyss_4'
+                              ? 'bg-gradient-to-tr from-indigo-600/45 to-purple-500/45'
+                              : 'bg-gradient-to-tr from-rose-600/45 to-amber-500/40'
+                          }`}
+                        />
+                      )}
                     <BossSprite
                       bossId={selectedBaseBossId}
                       size={150}
@@ -4131,8 +4430,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 {isTowerMode ? currentTowerFloor.titleTh : selectedBoss.nameTh}!
               </h3>
               <p className="mt-1 text-sm text-rose-900">
-                {(isTowerMode ? currentTowerFloor.maxDef : selectedBoss.def) >= 400
-                  ? 'บอสนี้มีค่าป้องกัน (DEF) สูงมาก ลองอัปเกรดสัตว์ God/godS/godSS/godSSS และตีบวกอาวุธ-ชุดเกราะระดับ +13 ถึง +20 เพื่อเจาะเกราะ DEF นะ!'
+                {(isTowerMode ? currentTowerFloor.maxDef : selectedBoss.def) >= 4500
+                  ? 'บอสนี้มีค่าป้องกัน (DEF) และสกิลโหดมาก ลองอัปเกรดสัตว์ godS/godSS/godSSS เต็มขั้น ตีบวกอาวุธ-เกราะ +15 ถึง +20 พร้อมอัปรูปปั้น ออร่า และฉายาเพื่อเจาะเกราะนะ!'
                   : 'ลองสวมใส่อุปกรณ์ระดับสูงขึ้น ตีบวกเพิ่ม ATK/DEF หรือสลับตัวถึกมารับดาเมจ'}
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-3">

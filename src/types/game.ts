@@ -169,7 +169,10 @@ export type BossDifficulty =
   | 'Hard'
   | 'Hell'
   | 'Impossible'
+  | 'Nightmare'
   | 'Abyssal'
+  | 'Ragnarok'
+  | 'Transcendence'
   | 'Destroyer'
   | 'Primordial'
   | 'VoidMonarch'
@@ -289,13 +292,20 @@ export type EquipmentBossMechanic =
   | 'endgame_destroyer'
   | 'endgame_primordial'
   | 'endgame_void'
-  | 'endgame_cosmic';
+  | 'endgame_cosmic'
+  | 'tier_nightmare'
+  | 'tier_abyssal'
+  | 'tier_ragnarok'
+  | 'tier_transcendence';
 
 export type DungeonTier =
   | 'low'
   | 'mid'
   | 'high'
+  | 'nightmare'
   | 'abyssal'
+  | 'ragnarok'
+  | 'transcendence'
   | 'destroyer'
   | 'primordial'
   | 'void_monarch'
@@ -305,11 +315,10 @@ export const DUNGEON_TIER_ORDER: DungeonTier[] = [
   'low',
   'mid',
   'high',
+  'nightmare',
   'abyssal',
-  'destroyer',
-  'primordial',
-  'void_monarch',
-  'cosmic_creator',
+  'ragnarok',
+  'transcendence',
 ];
 
 export interface DungeonTierMeta {
@@ -331,7 +340,7 @@ export const DUNGEON_TIERS: Record<DungeonTier, DungeonTierMeta> = {
     badgeText: '1× เริ่มต้น',
     statMult: 1,
     coinMult: 1,
-    summaryTh: 'ค่าพลังสมดุล 1–999 · เหมาะสำหรับสัตว์เลี้ยง Common ถึง Rare และอุปกรณ์เริ่มต้น',
+    summaryTh: 'ค่าพลังเริ่มต้น · เหมาะสำหรับสัตว์เลี้ยง Common ถึง Rare และอุปกรณ์พื้นฐาน',
     requirementHintTh: 'ทีม Common / Rare พร้อมเกราะพื้นฐาน',
   },
   mid: {
@@ -341,7 +350,7 @@ export const DUNGEON_TIERS: Record<DungeonTier, DungeonTierMeta> = {
     badgeText: 'ATK/DEF 100–350',
     statMult: 1.8,
     coinMult: 1.8,
-    summaryTh: 'บอส ATK & DEF ระดับกลาง · ดรอปไอเทม Legendary, หินตีบวก (โอกาสต่ำ) & อุปกรณ์ระดับกลาง',
+    summaryTh: 'บอส ATK & DEF ระดับกลาง · ดรอปไอเทม Legendary, หินตีบวก & อุปกรณ์ระดับกลาง',
     requirementHintTh: 'ทีม Rare / Legendary + อุปกรณ์ตีบวก +1 ถึง +7',
   },
   high: {
@@ -351,65 +360,122 @@ export const DUNGEON_TIERS: Record<DungeonTier, DungeonTierMeta> = {
     badgeText: 'ATK/DEF 250–520',
     statMult: 2.8,
     coinMult: 2.8,
-    summaryTh: 'บอส ATK & DEF สูง · ดรอปไอเทม God, หินตีบวก (โอกาสต่ำ) & อุปกรณ์ระดับสูง',
+    summaryTh: 'บอส ATK & DEF สูง · ดรอปไอเทม God, หินตีบวก & อุปกรณ์ระดับสูง',
     requirementHintTh: 'ทีม Legendary / God + อุปกรณ์ตีบวก +5 ถึง +10',
+  },
+  nightmare: {
+    id: 'nightmare',
+    labelTh: 'ระดับฝันร้าย (Nightmare)',
+    shortLabelTh: 'ฝันร้าย',
+    badgeText: 'ATK 5K · DEF 4.5K',
+    statMult: 8,
+    coinMult: 5,
+    summaryTh:
+      'ขั้น 1 · บอส ATK 5,000 | DEF 4,500 | HP 250,000 · สัตว์เลี้ยงที่ไม่มีของตีบวกและบัฟจะตีแทบไม่เข้า!',
+    requirementHintTh: 'ทีม godS–godSSS พร้อมอาวุธ-เกราะตีบวก +10 ขึ้นไป + บัฟรูปปั้น & คอสตูม',
   },
   abyssal: {
     id: 'abyssal',
-    labelTh: 'ระดับอเวจี (Abyssal)',
-    shortLabelTh: 'ระดับอเวจี',
-    badgeText: 'DEF 550–700',
-    statMult: 4.5,
-    coinMult: 4,
+    labelTh: 'ระดับขุมนรกอเวจี (Abyssal)',
+    shortLabelTh: 'ขุมนรกอเวจี',
+    badgeText: 'ATK 12K · DEF 10K',
+    statMult: 16,
+    coinMult: 6.5,
     summaryTh:
-      'บอส ATK 550–700 · DEF 550–700 · สกิลลด ATK/DEF ทีม + พิษคำสาป · ดรอปอุปกรณ์ Mythic-God!',
-    requirementHintTh: 'ทีม godS / godSS พร้อมอาวุธ-เกราะตีบวก +8 ถึง +12',
+      'ขั้น 2 · บอส ATK 12,000 | DEF 10,000 | HP 1,000,000 + สกิลลดเกราะ DEF ทีมเรา 30%!',
+    requirementHintTh: 'ทีม godSS / godSSS + อุปกรณ์ตีบวก +13 ถึง +16 + รูปปั้นและออร่า',
+  },
+  ragnarok: {
+    id: 'ragnarok',
+    labelTh: 'ระดับจุดจบแห่งทวยเทพ (Ragnarok)',
+    shortLabelTh: 'จุดจบทวยเทพ',
+    badgeText: 'ATK 22K · DEF 18K',
+    statMult: 28,
+    coinMult: 8,
+    summaryTh:
+      'ขั้น 3 · บอส ATK 22,000 | DEF 18,000 | HP 3,500,000 + ลบล้างบัฟทีม + พิษ 15% Max HP ทุกเทิร์น!',
+    requirementHintTh: 'ทีม godSSS + อุปกรณ์ +16 ถึง +18 + บัฟรูปปั้น + ฉายา & ออร่า',
+  },
+  transcendence: {
+    id: 'transcendence',
+    labelTh: 'ระดับไร้เทียมทาน (Transcendence)',
+    shortLabelTh: 'ไร้เทียมทาน',
+    badgeText: 'ATK 35K · DEF 28K',
+    statMult: 45,
+    coinMult: 10,
+    summaryTh:
+      'ขั้น 4 สูงสุด · บอส ATK 35,000 | DEF 28,000 | HP 10,000,000 + เกราะลดดาเมจ 70% + ไม้ตายหมู่ ×2.5 ทุก 3 เทิร์น!',
+    requirementHintTh: 'End-Game สูงสุด: ทีม godSSS + อาวุธเกราะ +18 ถึง +20 + บัฟครบชุด!',
   },
   destroyer: {
     id: 'destroyer',
-    labelTh: 'ผู้ทำลายล้าง (Destroyer)',
-    shortLabelTh: 'ผู้ทำลายล้าง',
-    badgeText: 'DEF 730',
-    statMult: 6,
+    labelTh: 'ระดับฝันร้าย (Nightmare)',
+    shortLabelTh: 'ฝันร้าย',
+    badgeText: 'ATK 5K · DEF 4.5K',
+    statMult: 8,
     coinMult: 5,
     summaryTh:
-      'End-Game ขั้น 1 · บอส ATK 740 | DEF 730 | ดาเมจหักลบ DEF ตรงตัว · ดรอปอุปกรณ์ Tier 5 Mythic-God!',
-    requirementHintTh: 'ทีม godSS / godSSS + อาวุธเกราะตีบวก +10 ถึง +13',
+      'ขั้น 1 · บอส ATK 5,000 | DEF 4,500 | HP 250,000 · สัตว์เลี้ยงที่ไม่มีของตีบวกและบัฟจะตีแทบไม่เข้า!',
+    requirementHintTh: 'ทีม godS–godSSS พร้อมอาวุธ-เกราะตีบวก +10 ขึ้นไป',
   },
   primordial: {
     id: 'primordial',
-    labelTh: 'จอมมารบรรพกาล (Primordial)',
-    shortLabelTh: 'จอมมารบรรพกาล',
-    badgeText: 'DEF 810',
-    statMult: 8,
-    coinMult: 6,
+    labelTh: 'ระดับขุมนรกอเวจี (Abyssal)',
+    shortLabelTh: 'ขุมนรกอเวจี',
+    badgeText: 'ATK 12K · DEF 10K',
+    statMult: 16,
+    coinMult: 6.5,
     summaryTh:
-      'End-Game ขั้น 2 · บอส ATK 820 | DEF 810 + สกิลดูดเลือด 10% ทุกเทิร์นที่โจมตี!',
-    requirementHintTh: 'ทีม godSSS + อาวุธเกราะตีบวก +13 ขึ้นไป',
+      'ขั้น 2 · บอส ATK 12,000 | DEF 10,000 | HP 1,000,000 + สกิลลด DEF ทีม 30%!',
+    requirementHintTh: 'ทีม godSS / godSSS + อุปกรณ์ตีบวก +13 ขึ้นไป',
   },
   void_monarch: {
     id: 'void_monarch',
-    labelTh: 'ราชันย์ความว่างเปล่า (Void Monarch)',
-    shortLabelTh: 'ราชันย์ว่างเปล่า',
-    badgeText: 'DEF 880',
-    statMult: 10,
-    coinMult: 7,
+    labelTh: 'ระดับจุดจบแห่งทวยเทพ (Ragnarok)',
+    shortLabelTh: 'จุดจบทวยเทพ',
+    badgeText: 'ATK 22K · DEF 18K',
+    statMult: 28,
+    coinMult: 8,
     summaryTh:
-      'End-Game ขั้น 3 · บอส ATK 900 | DEF 880 + สกิลลดพลังโจมตีและเกราะทีม!',
-    requirementHintTh: 'ทีม godSSS + อาวุธเกราะตีบวก +15 ขึ้นไป',
+      'ขั้น 3 · บอส ATK 22,000 | DEF 18,000 | HP 3,500,000 + ลบล้างบัฟ + พิษ 15%/เทิร์น!',
+    requirementHintTh: 'ทีม godSSS + อุปกรณ์ตีบวก +16 ขึ้นไป',
   },
   cosmic_creator: {
     id: 'cosmic_creator',
-    labelTh: 'พระเจ้าผู้สร้างโลก (Cosmic Creator)',
-    shortLabelTh: 'พระเจ้าสร้างโลก',
-    badgeText: 'DEF 945',
-    statMult: 12,
-    coinMult: 8,
+    labelTh: 'ระดับไร้เทียมทาน (Transcendence)',
+    shortLabelTh: 'ไร้เทียมทาน',
+    badgeText: 'ATK 35K · DEF 28K',
+    statMult: 45,
+    coinMult: 10,
     summaryTh:
-      'End-Game ขั้น 4 สูงสุด · บอส ATK 960 | DEF 945 + พิษ & ฟื้นฟูเลือดต่อเนื่อง!',
-    requirementHintTh: 'ทีม godSSS + อุปกรณ์ตีบวก +16 ถึง +20 เพื่อเจาะ DEF 945',
+      'ขั้น 4 สูงสุด · บอส ATK 35,000 | DEF 28,000 | HP 10,000,000 + ลดดาเมจ 70% + ไม้ตายหมู่ ×2.5 ทุก 3 เทิร์น!',
+    requirementHintTh: 'ทีม godSSS + อุปกรณ์ตีบวก +18 ถึง +20',
   },
 };
+
+/**
+ * Shared Minimum Damage Floor Formula:
+ * Math.max(Math.floor(ATK * 0.05), ATK - (DEF * 0.8)), floored at 1 if ATK > 0.
+ * Optionally applies defender damageReductionPct (e.g. Transcendence 70% DR armor).
+ */
+export function computeDungeonDamage(
+  rawAtk: number,
+  defenderDef: number,
+  damageReductionPct: number = 0
+): { damage: number; usedMinimumFloor: boolean; preReductionDamage: number } {
+  const safeAtk = Math.max(0, rawAtk);
+  if (safeAtk <= 0) {
+    return { damage: 0, usedMinimumFloor: false, preReductionDamage: 0 };
+  }
+  const minFloor = Math.max(1, Math.floor(safeAtk * 0.05));
+  const rawAfterDef = Math.round(safeAtk - Math.max(0, defenderDef) * 0.8);
+  const usedMinimumFloor = rawAfterDef < minFloor;
+  const preReductionDamage = Math.max(minFloor, rawAfterDef);
+  const drMult =
+    damageReductionPct > 0 ? Math.max(0.05, 1 - damageReductionPct / 100) : 1;
+  const damage = Math.max(1, Math.round(preReductionDamage * drMult));
+  return { damage, usedMinimumFloor, preReductionDamage };
+}
 
 export interface BossDef {
   id: string;
@@ -430,9 +496,11 @@ export interface BossDef {
   abyssalArmorPct?: number;
   damageReductionPct?: number;
   lifestealPct?: number;
+  hasDispelSkill?: boolean;
   dispelAtkDebuffPct?: number;
   defDebuffSkillPct?: number;
   poisonMaxHpPct?: number;
+  isUltimateAoe?: boolean;
   selfHealEveryTurns?: number;
   selfHealAmount?: number;
   hasAbyssalDebuffs?: boolean;
@@ -2944,187 +3012,189 @@ export const EXTREME_ABYSS_BOSSES: BossDef[] = [
   {
     id: 'extreme_abyss_1',
     stage: 1,
-    difficulty: 'Abyssal',
+    difficulty: 'Nightmare',
     dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · ขั้น 1',
     nameTh: 'ขุนพลอสูรเถ้าถ่านอเวจี',
-    subtitleTh: 'นรกอเวจีขั้นต้น · ATK 760 | DEF 680 | ลด ATK/DEF ทีม -15%',
-    maxHp: 28000,
-    atk: 760,
-    def: 680,
+    subtitleTh: 'นรกอเวจีขั้นต้น · ATK 6,000 | DEF 5,200 | ลด DEF ทีม -20%',
+    maxHp: 350000,
+    atk: 6000,
+    def: 5200,
     hasArmor: false,
-    dispelAtkDebuffPct: 15,
-    defDebuffSkillPct: 15,
+    defDebuffSkillPct: 20,
     hasAbyssalDebuffs: true,
     isExtremeAbyss: true,
-    mechanic: 'abyssal_nightmare',
-    skillTitleTh: 'คำสาปเถ้าถ่านอเวจี (-15% ATK/DEF)',
-    skillDescTh: 'บอส DEF 680 · ทุก 2 เทิร์นลด ATK & DEF ทีมเรา -15% ต้องอาศัยสัตว์ God+ และเกราะตีบวก!',
+    mechanic: 'tier_nightmare',
+    skillTitleTh: 'คำสาปเถ้าถ่านอเวจี (-20% DEF)',
+    skillDescTh: 'บอส ATK 6,000 · DEF 5,200 · ลดเกราะ DEF ทีมเรา -20%',
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 1.65,
-    rewardCoins: 4500,
-    rewardCoinsMin: 3000,
-    rewardCoinsMax: 5500,
-    rewardPotions: 4,
-    rewardDragonPotions: 1,
+    ultimateMultiplier: 1.75,
+    rewardCoins: 5500,
+    rewardCoinsMin: 3500,
+    rewardCoinsMax: 6500,
+    rewardPotions: 5,
+    rewardDragonPotions: 2,
     rewardGodEssence: 1,
-    godEssenceChance: 0.45,
+    godEssenceChance: 0.55,
     rewardEnhanceStones: 1,
-    enhanceStoneChance: 0.15,
-    recommendedAtk: 850,
-    dropGearTier: 4,
-    dropWeaponId: 'eq_weapon_4',
-    dropArmorId: 'eq_armor_4',
-    mythicGearChance: 0.45,
+    enhanceStoneChance: 0.2,
+    recommendedAtk: 6500,
+    dropGearTier: 5,
+    dropWeaponId: 'eq_weapon_5',
+    dropArmorId: 'eq_armor_5',
+    mythicGearChance: 0.55,
   },
   {
     id: 'extreme_abyss_2',
     stage: 2,
-    difficulty: 'Destroyer',
+    difficulty: 'Abyssal',
     dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · ขั้น 2',
     nameTh: 'แม่ทัพเพลิงกาฬโลหิตเดือด',
-    subtitleTh: 'นรกอเวจีขั้น 2 · ATK 840 | DEF 790 | ลด ATK/DEF ทีม -20%',
-    maxHp: 46000,
-    atk: 840,
-    def: 790,
+    subtitleTh: 'นรกอเวจีขั้น 2 · ATK 13,500 | DEF 11,500 | ลด DEF ทีม -30%',
+    maxHp: 1250000,
+    atk: 13500,
+    def: 11500,
     hasArmor: false,
-    dispelAtkDebuffPct: 20,
-    defDebuffSkillPct: 20,
+    defDebuffSkillPct: 30,
     hasAbyssalDebuffs: true,
     isExtremeAbyss: true,
-    mechanic: 'endgame_destroyer',
-    skillTitleTh: 'เพลิงโลหิตกร่อนเกราะ (-20% ATK/DEF)',
-    skillDescTh: 'บอส DEF 790 · ลด ATK & DEF ทีม -20% พร้อมเผาผลาญเลือด 8%/เทิร์น!',
-    poisonMaxHpPct: 8,
+    mechanic: 'tier_abyssal',
+    skillTitleTh: 'เพลิงโลหิตกร่อนเกราะ (-30% DEF)',
+    skillDescTh: 'บอส ATK 13,500 · DEF 11,500 · ลด DEF ทีม -30%!',
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 1.75,
-    rewardCoins: 6000,
-    rewardCoinsMin: 4000,
-    rewardCoinsMax: 7200,
-    rewardPotions: 5,
+    ultimateMultiplier: 1.85,
+    rewardCoins: 6800,
+    rewardCoinsMin: 4500,
+    rewardCoinsMax: 7800,
+    rewardPotions: 6,
     rewardSacredPotions: 1,
     rewardGodEssence: 1,
     rewardChronoCrystals: 1,
-    chronoCrystalChance: 0.4,
+    chronoCrystalChance: 0.45,
     rewardEnhanceStones: 1,
-    enhanceStoneChance: 0.18,
-    recommendedAtk: 980,
-    dropGearTier: 4,
-    dropWeaponId: 'eq_weapon_4',
-    dropArmorId: 'eq_armor_4',
-    mythicGearChance: 0.65,
+    enhanceStoneChance: 0.25,
+    recommendedAtk: 13500,
+    dropGearTier: 5,
+    dropWeaponId: 'eq_weapon_5',
+    dropArmorId: 'eq_armor_5',
+    mythicGearChance: 0.7,
   },
   {
     id: 'extreme_abyss_3',
     stage: 3,
-    difficulty: 'Primordial',
+    difficulty: 'Ragnarok',
     dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · ขั้น 3',
     nameTh: 'ราชันย์มรณะแห่งห้วงอเวจี',
-    subtitleTh: 'นรกอเวจีขั้น 3 · ATK 910 | DEF 885 | ลด ATK/DEF ทีม -25%',
-    maxHp: 72000,
-    atk: 910,
-    def: 885,
+    subtitleTh: 'นรกอเวจีขั้น 3 · ATK 24,000 | DEF 19,500 | ล้างบัฟ + พิษ 15%',
+    maxHp: 4000000,
+    atk: 24000,
+    def: 19500,
     hasArmor: false,
-    lifestealPct: 10,
-    dispelAtkDebuffPct: 25,
-    defDebuffSkillPct: 25,
-    poisonMaxHpPct: 10,
+    hasDispelSkill: true,
+    dispelAtkDebuffPct: 20,
+    defDebuffSkillPct: 20,
+    poisonMaxHpPct: 15,
     hasAbyssalDebuffs: true,
     isExtremeAbyss: true,
-    mechanic: 'endgame_primordial',
-    skillTitleTh: 'รัตติกาลกลืนพลัง (-25% ATK/DEF · ดูดเลือด 10%)',
-    skillDescTh: 'บอส DEF 885 · ลด ATK & DEF ทีม -25% และดูดเลือด 10% ต้องอาศัยอาวุธ +13 ขึ้นไปเจาะเกราะ!',
+    mechanic: 'tier_ragnarok',
+    skillTitleTh: 'รัตติกาลกลืนพลัง (ล้างบัฟ + พิษ 15%)',
+    skillDescTh: 'บอส ATK 24,000 · DEF 19,500 · ลบล้างบัฟทีม + พิษ 15% Max HP ทุกเทิร์น!',
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 1.85,
-    rewardCoins: 7500,
-    rewardCoinsMin: 5000,
-    rewardCoinsMax: 8500,
-    rewardPotions: 6,
+    ultimateMultiplier: 2.0,
+    rewardCoins: 8200,
+    rewardCoinsMin: 5500,
+    rewardCoinsMax: 9200,
+    rewardPotions: 7,
     rewardSacredPotions: 2,
-    rewardChronoCrystals: 1,
+    rewardChronoCrystals: 2,
     rewardCosmicHearts: 1,
-    cosmicHeartChance: 0.35,
-    rewardEnhanceStones: 1,
-    enhanceStoneChance: 0.22,
-    recommendedAtk: 1120,
+    cosmicHeartChance: 0.45,
+    rewardEnhanceStones: 2,
+    enhanceStoneChance: 0.28,
+    recommendedAtk: 24000,
     dropGearTier: 5,
     dropWeaponId: 'eq_weapon_5',
     dropArmorId: 'eq_armor_5',
-    mythicGearChance: 0.5,
+    mythicGearChance: 0.85,
   },
   {
     id: 'extreme_abyss_4',
     stage: 4,
-    difficulty: 'VoidMonarch',
+    difficulty: 'Transcendence',
     dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · ขั้น 4',
     nameTh: 'มหาเทพต้องสาปบัลลังก์ตกสวรรค์',
-    subtitleTh: 'นรกอเวจีขั้น 4 · ATK 960 | DEF 950 | ลด ATK/DEF ทีม -30%',
-    maxHp: 105000,
-    atk: 960,
-    def: 950,
+    subtitleTh: 'นรกอเวจีขั้น 4 · ATK 32,000 | DEF 26,000 | ลดดาเมจ 50% + ไม้ตายหมู่',
+    maxHp: 8500000,
+    atk: 32000,
+    def: 26000,
     hasArmor: false,
-    lifestealPct: 12,
-    dispelAtkDebuffPct: 30,
-    defDebuffSkillPct: 30,
+    damageReductionPct: 50,
+    hasDispelSkill: true,
+    dispelAtkDebuffPct: 20,
+    defDebuffSkillPct: 25,
     poisonMaxHpPct: 12,
+    isUltimateAoe: true,
     hasAbyssalDebuffs: true,
     isExtremeAbyss: true,
-    mechanic: 'endgame_void',
-    skillTitleTh: 'คำสาปตกสวรรค์ (-30% ATK/DEF · พิษ 12%)',
-    skillDescTh: 'บอส DEF 950 · ลด ATK & DEF ทีม -30% ท่าไม้ตายตีหมู่รุนแรง ต้องใส่อาวุธ+เกราะ +15 ขึ้นไป!',
+    mechanic: 'tier_transcendence',
+    skillTitleTh: 'คำสาปตกสวรรค์ (ลดดาเมจ 50% · ไม้ตายหมู่ ×2.2)',
+    skillDescTh: 'บอส DEF 26,000 · เกราะลดดาเมจ 50% + ท่าไม้ตายหมู่ ×2.2 ทุก 3 เทิร์น!',
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 1.95,
-    rewardCoins: 8800,
-    rewardCoinsMin: 6000,
-    rewardCoinsMax: 9500,
+    ultimateMultiplier: 2.2,
+    rewardCoins: 9200,
+    rewardCoinsMin: 6500,
+    rewardCoinsMax: 10000,
     rewardPotions: 8,
     rewardSacredPotions: 2,
     rewardChronoCrystals: 2,
     rewardCosmicHearts: 1,
-    cosmicHeartChance: 0.55,
+    cosmicHeartChance: 0.65,
     rewardEnhanceStones: 2,
-    enhanceStoneChance: 0.25,
-    recommendedAtk: 1280,
+    enhanceStoneChance: 0.32,
+    recommendedAtk: 32000,
     dropGearTier: 5,
     dropWeaponId: 'eq_weapon_5',
     dropArmorId: 'eq_armor_5',
-    mythicGearChance: 0.75,
+    mythicGearChance: 0.95,
   },
   {
     id: 'extreme_abyss_5',
     stage: 5,
-    difficulty: 'CosmicCreator',
+    difficulty: 'Transcendence',
     dungeonNameTh: 'นรกอเวจีไร้ที่สิ้นสุด · สูงสุด',
     nameTh: 'องค์มหาเทพสูงสุดแห่งนรกอเวจี',
-    subtitleTh: 'บอสสูงสุด · ATK 999 | DEF 995 | ลด ATK/DEF ทีม -35%',
-    maxHp: 155000,
-    atk: 999,
-    def: 995,
+    subtitleTh: 'บอสสูงสุด · ATK 42,000 | DEF 34,000 | ลดดาเมจ 70% + ไม้ตายหมู่ ×2.5',
+    maxHp: 18000000,
+    atk: 42000,
+    def: 34000,
     hasArmor: false,
+    damageReductionPct: 70,
     lifestealPct: 15,
-    dispelAtkDebuffPct: 35,
-    defDebuffSkillPct: 35,
-    poisonMaxHpPct: 14,
-    selfHealEveryTurns: 4,
-    selfHealAmount: 4500,
+    hasDispelSkill: true,
+    dispelAtkDebuffPct: 25,
+    defDebuffSkillPct: 30,
+    poisonMaxHpPct: 15,
+    isUltimateAoe: true,
     hasAbyssalDebuffs: true,
     isExtremeAbyss: true,
-    mechanic: 'endgame_cosmic',
-    skillTitleTh: 'กฎแห่งนรกอเวจีนิรันดร์ (DEF 995 · ลด ATK/DEF -35%)',
-    skillDescTh: 'บอส DEF 995 เกือบ 999! ลด ATK & DEF ทีม -35% + ฮีลตัวเองทุก 4 เทิร์น ต้องมีอาวุธ +13 ถึง +20 เจาะเกราะ!',
+    mechanic: 'tier_transcendence',
+    skillTitleTh: 'กฎแห่งนิรันดร์ (ลดดาเมจ 70% · ไม้ตายหมู่ ×2.5)',
+    skillDescTh: 'บอส DEF 34,000 · เกราะลดดาเมจ 70% + ท่าไม้ตายหมู่ ×2.5 ทุก 3 เทิร์น + ดูดเลือด 15%!',
     ultimateEveryTurns: 3,
-    ultimateMultiplier: 2.1,
-    rewardCoins: 9800,
-    rewardCoinsMin: 7000,
+    ultimateMultiplier: 2.5,
+    rewardCoins: 10000,
+    rewardCoinsMin: 8000,
     rewardCoinsMax: 10000,
     rewardPotions: 10,
     rewardSacredPotions: 3,
-    rewardGodEssence: 2,
-    rewardChronoCrystals: 2,
+    rewardGodEssence: 3,
+    rewardChronoCrystals: 3,
     rewardCosmicHearts: 2,
-    cosmicHeartChance: 0.8,
-    rewardEnhanceStones: 2,
-    enhanceStoneChance: 0.28,
-    recommendedAtk: 1500,
+    cosmicHeartChance: 0.9,
+    rewardEnhanceStones: 3,
+    enhanceStoneChance: 0.4,
+    rewardAdvEnhanceStones: 1,
+    advEnhanceStoneChance: 0.25,
+    recommendedAtk: 42000,
     dropGearTier: 5,
     dropWeaponId: 'eq_weapon_5',
     dropArmorId: 'eq_armor_5',
@@ -3137,17 +3207,28 @@ export function getDungeonClearKey(bossId: string, tier: DungeonTier): string {
 }
 
 export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
-  const tierMeta = DUNGEON_TIERS[tier];
+  const normalizedTier: DungeonTier =
+    tier === 'destroyer'
+      ? 'nightmare'
+      : tier === 'primordial'
+      ? 'abyssal'
+      : tier === 'void_monarch'
+      ? 'ragnarok'
+      : tier === 'cosmic_creator'
+      ? 'transcendence'
+      : tier;
+  const tierMeta = DUNGEON_TIERS[normalizedTier];
+
   if (baseBoss.isExtremeAbyss) {
     return {
       ...baseBoss,
       baseBossId: baseBoss.id,
-      tier,
+      tier: normalizedTier,
       tierLabelTh: 'นรกอเวจีไร้ที่สิ้นสุด',
     };
   }
 
-  if (tier === 'low') {
+  if (normalizedTier === 'low') {
     return {
       ...baseBoss,
       baseBossId: baseBoss.id,
@@ -3159,238 +3240,221 @@ export function getScaledBoss(baseBoss: BossDef, tier: DungeonTier): BossDef {
     };
   }
 
-  if (tier === 'abyssal') {
-    const atkByStage: Record<number, number> = { 1: 520, 2: 590, 3: 650, 4: 710 };
-    const defByStage: Record<number, number> = { 1: 480, 2: 550, 3: 615, 4: 675 };
-    const hpByStage: Record<number, number> = { 1: 14000, 2: 18500, 3: 24000, 4: 30000 };
-    const abyssalAtk = atkByStage[baseBoss.stage] ?? 620;
-    const abyssalDef = defByStage[baseBoss.stage] ?? 580;
-    const abyssalHp = hpByStage[baseBoss.stage] ?? 22000;
-    const abyssalWeaponId = baseBoss.stage >= 3 || baseBoss.isEquipmentDungeon ? 'eq_weapon_5' : 'eq_weapon_4';
-    const abyssalArmorId = baseBoss.stage >= 3 || baseBoss.isEquipmentDungeon ? 'eq_armor_5' : 'eq_armor_4';
-
-    return {
-      ...baseBoss,
-      baseBossId: baseBoss.id,
-      tier: 'abyssal',
-      statMultiplier: tierMeta.statMult,
-      tierLabelTh: tierMeta.labelTh,
-      difficulty: 'Abyssal',
-      subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK ${abyssalAtk} · DEF ${abyssalDef})`,
-      maxHp: abyssalHp,
-      atk: abyssalAtk,
-      def: abyssalDef,
-      hasArmor: false,
-      dispelAtkDebuffPct: 18,
-      defDebuffSkillPct: 18,
-      poisonMaxHpPct: 8,
-      hasAbyssalDebuffs: true,
-      mechanic: 'abyssal_nightmare',
-      skillTitleTh: 'คำสาปอเวจี (-18% ATK/DEF · พิษ 8%)',
-      skillDescTh: `บอส DEF ${abyssalDef} · ลด ATK & DEF ทีม -18% และพิษ 8% Max HP/เทิร์น`,
-      rewardCoins: 4200,
-      rewardCoinsMin: 2500,
-      rewardCoinsMax: 5200,
-      rewardPotions: 5,
-      rewardDragonPotions: 2,
-      rewardSacredPotions: 1,
-      rewardGodEssence: 1,
-      godEssenceChance: 0.45,
-      rewardChronoCrystals: 1,
-      chronoCrystalChance: 0.25,
-      rewardCosmicHearts: 1,
-      cosmicHeartChance: baseBoss.stage >= 3 ? 0.25 : 0.1,
-      rewardEnhanceStones: 1,
-      enhanceStoneChance: 0.14,
-      rewardMaterials: { plank: 12, peg: 12, nail: 8, stone: 6, hammer: 2 },
-      rareLandItemLabelTh: 'คลังมหาสมบัติอเวจี (ไม้ +12, หมุด +12, หิน +6, ค้อนทอง +2)',
-      recommendedAtk: Math.round(abyssalDef + 140),
-      dropGearTier: 5,
-      dropWeaponId: abyssalWeaponId,
-      dropArmorId: abyssalArmorId,
-      mythicGearChance: baseBoss.isEquipmentDungeon ? 0.85 : 0.45,
-    };
-  }
-
   if (
-    tier === 'destroyer' ||
-    tier === 'primordial' ||
-    tier === 'void_monarch' ||
-    tier === 'cosmic_creator'
+    normalizedTier === 'nightmare' ||
+    normalizedTier === 'abyssal' ||
+    normalizedTier === 'ragnarok' ||
+    normalizedTier === 'transcendence'
   ) {
-    const endGameWeaponId = 'eq_weapon_5';
-    const endGameArmorId = 'eq_armor_5';
-    const stageAdd = (baseBoss.stage - 1) * 14;
+    const endWeaponId = baseBoss.isEquipmentDungeon || baseBoss.stage >= 2 ? 'eq_weapon_5' : 'eq_weapon_4';
+    const endArmorId = baseBoss.isEquipmentDungeon || baseBoss.stage >= 2 ? 'eq_armor_5' : 'eq_armor_4';
 
-    if (tier === 'destroyer') {
-      const bAtk = Math.min(999, 730 + stageAdd);
-      const bDef = Math.min(999, 705 + stageAdd);
+    if (normalizedTier === 'nightmare') {
+      const atk = 5000;
+      const def = 4500;
+      const hp = 250000;
       return {
         ...baseBoss,
         baseBossId: baseBoss.id,
-        tier: 'destroyer',
+        tier: 'nightmare',
         statMultiplier: tierMeta.statMult,
         tierLabelTh: tierMeta.labelTh,
-        difficulty: 'Destroyer',
-        subtitleTh: `${baseBoss.dungeonNameTh} · End-Game 1 (ATK ${bAtk} · DEF ${bDef})`,
-        maxHp: 32000 + baseBoss.stage * 4500,
-        atk: bAtk,
-        def: bDef,
+        difficulty: 'Nightmare',
+        subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK 5,000 · DEF 4,500)`,
+        maxHp: hp,
+        atk,
+        def,
         hasArmor: false,
-        dispelAtkDebuffPct: 20,
-        defDebuffSkillPct: 15,
-        mechanic: 'endgame_destroyer',
-        skillTitleTh: 'ทำลายล้างไร้ปราณี (-20% ATK · -15% DEF)',
-        skillDescTh: `บอส DEF ${bDef} · โจมตีรุนแรงพร้อมลด ATK/DEF ทีม`,
+        damageReductionPct: 0,
+        lifestealPct: 0,
+        hasDispelSkill: false,
+        dispelAtkDebuffPct: 0,
+        defDebuffSkillPct: 0,
+        poisonMaxHpPct: 0,
+        isUltimateAoe: false,
+        hasAbyssalDebuffs: false,
+        mechanic: 'tier_nightmare',
+        skillTitleTh: 'เกราะฝันร้าย (DEF 4,500)',
+        skillDescTh: 'ATK 5,000 · DEF 4,500 · HP 250,000 · สัตว์เลี้ยงไร้ของตีบวกและบัฟจะตีเข้าขั้นต่ำ!',
+        ultimateEveryTurns: 3,
+        ultimateMultiplier: 1.65,
         rewardCoins: 5500,
         rewardCoinsMin: 3500,
         rewardCoinsMax: 6500,
-        rewardPotions: 6,
+        rewardPotions: 5,
         rewardDragonPotions: 2,
         rewardSacredPotions: 1,
         rewardGodEssence: 1,
+        godEssenceChance: 0.6,
         rewardChronoCrystals: 1,
-        chronoCrystalChance: 0.4,
-        rewardCosmicHearts: 1,
-        cosmicHeartChance: 0.25,
+        chronoCrystalChance: 0.35,
         rewardEnhanceStones: 1,
-        enhanceStoneChance: 0.16,
-        rewardMaterials: { plank: 16, peg: 16, nail: 12, stone: 8, hammer: 3 },
-        rareLandItemLabelTh: 'หีบสมบัติผู้ทำลายล้าง (ไม้ +16, หมุด +16, หิน +8, ค้อน +3)',
-        recommendedAtk: Math.round(bDef + 180),
+        enhanceStoneChance: 0.25,
+        rewardMaterials: { plank: 14, peg: 14, nail: 10, stone: 8, hammer: 3 },
+        rareLandItemLabelTh: 'หีบสมบัติฝันร้าย (ไม้ +14, หมุด +14, หิน +8, ค้อน +3)',
+        recommendedAtk: 5000,
         dropGearTier: 5,
-        dropWeaponId: endGameWeaponId,
-        dropArmorId: endGameArmorId,
-        mythicGearChance: 0.65,
+        dropWeaponId: endWeaponId,
+        dropArmorId: endArmorId,
+        mythicGearChance: baseBoss.isEquipmentDungeon ? 0.9 : 0.65,
       };
     }
 
-    if (tier === 'primordial') {
-      const bAtk = Math.min(999, 800 + stageAdd);
-      const bDef = Math.min(999, 780 + stageAdd);
+    if (normalizedTier === 'abyssal') {
+      const atk = 12000;
+      const def = 10000;
+      const hp = 1000000;
       return {
         ...baseBoss,
         baseBossId: baseBoss.id,
-        tier: 'primordial',
+        tier: 'abyssal',
         statMultiplier: tierMeta.statMult,
         tierLabelTh: tierMeta.labelTh,
-        difficulty: 'Primordial',
-        subtitleTh: `${baseBoss.dungeonNameTh} · End-Game 2 (ATK ${bAtk} · DEF ${bDef})`,
-        maxHp: 46000 + baseBoss.stage * 6000,
-        atk: bAtk,
-        def: bDef,
+        difficulty: 'Abyssal',
+        subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK 12,000 · DEF 10,000)`,
+        maxHp: hp,
+        atk,
+        def,
         hasArmor: false,
-        lifestealPct: 10,
-        dispelAtkDebuffPct: 22,
-        defDebuffSkillPct: 20,
-        mechanic: 'endgame_primordial',
-        skillTitleTh: 'โลหิตบรรพกาล (ดูดเลือด 10% · ลด ATK/DEF)',
-        skillDescTh: `บอส DEF ${bDef} · ดูดเลือด 10% และลดพลังทีม`,
-        rewardCoins: 6800,
-        rewardCoinsMin: 4500,
-        rewardCoinsMax: 7800,
-        rewardPotions: 7,
+        damageReductionPct: 0,
+        lifestealPct: 0,
+        hasDispelSkill: false,
+        dispelAtkDebuffPct: 0,
+        defDebuffSkillPct: 30,
+        poisonMaxHpPct: 0,
+        isUltimateAoe: false,
+        hasAbyssalDebuffs: false,
+        mechanic: 'tier_abyssal',
+        skillTitleTh: 'คำสาปขุมนรกอเวจี (ลด DEF ทีม -30%)',
+        skillDescTh: 'ATK 12,000 · DEF 10,000 · HP 1,000,000 · สกิลลดพลังป้องกัน DEF ทีมเรา 30%!',
+        ultimateEveryTurns: 3,
+        ultimateMultiplier: 1.8,
+        rewardCoins: 7200,
+        rewardCoinsMin: 5000,
+        rewardCoinsMax: 8200,
+        rewardPotions: 6,
         rewardDragonPotions: 3,
         rewardSacredPotions: 2,
         rewardGodEssence: 2,
         rewardChronoCrystals: 1,
         rewardCosmicHearts: 1,
-        cosmicHeartChance: 0.45,
-        rewardEnhanceStones: 1,
-        enhanceStoneChance: 0.2,
-        rewardMaterials: { plank: 20, peg: 20, nail: 14, stone: 10, hammer: 4 },
-        rareLandItemLabelTh: 'คลังจอมมารบรรพกาล (ไม้ +20, หมุด +20, หิน +10, ค้อน +4)',
-        recommendedAtk: Math.round(bDef + 220),
+        cosmicHeartChance: 0.4,
+        rewardEnhanceStones: 2,
+        enhanceStoneChance: 0.3,
+        rewardMaterials: { plank: 18, peg: 18, nail: 14, stone: 10, hammer: 4 },
+        rareLandItemLabelTh: 'คลังขุมนรกอเวจี (ไม้ +18, หมุด +18, หิน +10, ค้อน +4)',
+        recommendedAtk: 10500,
         dropGearTier: 5,
-        dropWeaponId: endGameWeaponId,
-        dropArmorId: endGameArmorId,
-        mythicGearChance: 0.8,
+        dropWeaponId: 'eq_weapon_5',
+        dropArmorId: 'eq_armor_5',
+        mythicGearChance: baseBoss.isEquipmentDungeon ? 1.0 : 0.8,
       };
     }
 
-    if (tier === 'void_monarch') {
-      const bAtk = Math.min(999, 875 + stageAdd);
-      const bDef = Math.min(999, 855 + stageAdd);
+    if (normalizedTier === 'ragnarok') {
+      const atk = 22000;
+      const def = 18000;
+      const hp = 3500000;
       return {
         ...baseBoss,
         baseBossId: baseBoss.id,
-        tier: 'void_monarch',
+        tier: 'ragnarok',
         statMultiplier: tierMeta.statMult,
         tierLabelTh: tierMeta.labelTh,
-        difficulty: 'VoidMonarch',
-        subtitleTh: `${baseBoss.dungeonNameTh} · End-Game 3 (ATK ${bAtk} · DEF ${bDef})`,
-        maxHp: 64000 + baseBoss.stage * 7500,
-        atk: bAtk,
-        def: bDef,
+        difficulty: 'Ragnarok',
+        subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK 22,000 · DEF 18,000)`,
+        maxHp: hp,
+        atk,
+        def,
         hasArmor: false,
-        dispelAtkDebuffPct: 28,
+        damageReductionPct: 0,
+        lifestealPct: 0,
+        hasDispelSkill: true,
+        dispelAtkDebuffPct: 20,
         defDebuffSkillPct: 25,
-        mechanic: 'endgame_void',
-        skillTitleTh: 'ความว่างเปล่ากลืนกิน (-28% ATK · -25% DEF)',
-        skillDescTh: `บอส DEF ${bDef} · ลด ATK 28% และ DEF 25% ของทีมเรา`,
-        rewardCoins: 8000,
-        rewardCoinsMin: 5500,
-        rewardCoinsMax: 9000,
+        poisonMaxHpPct: 15,
+        isUltimateAoe: false,
+        hasAbyssalDebuffs: false,
+        mechanic: 'tier_ragnarok',
+        skillTitleTh: 'พิพากษาทวยเทพ (ล้างบัฟ + พิษ 15% Max HP/เทิร์น)',
+        skillDescTh:
+          'ATK 22,000 · DEF 18,000 · HP 3,500,000 · ลบล้างบัฟ (Dispel) + ติดพิษ 15% Max HP ทุกเทิร์น!',
+        ultimateEveryTurns: 3,
+        ultimateMultiplier: 2.0,
+        rewardCoins: 8600,
+        rewardCoinsMin: 6000,
+        rewardCoinsMax: 9500,
         rewardPotions: 8,
-        rewardDragonPotions: 3,
+        rewardDragonPotions: 4,
         rewardSacredPotions: 2,
         rewardGodEssence: 2,
         rewardChronoCrystals: 2,
         rewardCosmicHearts: 1,
-        cosmicHeartChance: 0.65,
+        cosmicHeartChance: 0.7,
         rewardEnhanceStones: 2,
-        enhanceStoneChance: 0.22,
-        rewardMaterials: { plank: 24, peg: 24, nail: 18, stone: 12, hammer: 5 },
-        rareLandItemLabelTh: 'คลังราชันย์ความว่างเปล่า (ไม้ +24, หมุด +24, หิน +12, ค้อน +5)',
-        recommendedAtk: Math.round(bDef + 260),
+        enhanceStoneChance: 0.35,
+        rewardAdvEnhanceStones: 1,
+        advEnhanceStoneChance: 0.15,
+        rewardMaterials: { plank: 24, peg: 24, nail: 18, stone: 14, hammer: 5 },
+        rareLandItemLabelTh: 'คลังจุดจบทวยเทพ (ไม้ +24, หมุด +24, หิน +14, ค้อน +5)',
+        recommendedAtk: 19000,
         dropGearTier: 5,
-        dropWeaponId: endGameWeaponId,
-        dropArmorId: endGameArmorId,
+        dropWeaponId: 'eq_weapon_5',
+        dropArmorId: 'eq_armor_5',
         mythicGearChance: 0.9,
       };
     }
 
-    // Cosmic Creator (Level 4 End-Game Boss, within 1-999 range)
-    const cAtk = Math.min(999, 935 + stageAdd);
-    const cDef = Math.min(999, 920 + stageAdd);
+    // Transcendence (Level 4 Impossible Challenge Tier)
+    const atk = 35000;
+    const def = 28000;
+    const hp = 10000000;
     return {
       ...baseBoss,
       baseBossId: baseBoss.id,
-      tier: 'cosmic_creator',
+      tier: 'transcendence',
       statMultiplier: tierMeta.statMult,
       tierLabelTh: tierMeta.labelTh,
-      difficulty: 'CosmicCreator',
-      subtitleTh: `${baseBoss.dungeonNameTh} · End-Game 4 (ATK ${cAtk} · DEF ${cDef})`,
-      maxHp: 88000 + baseBoss.stage * 9000,
-      atk: cAtk,
-      def: cDef,
+      difficulty: 'Transcendence',
+      subtitleTh: `${baseBoss.dungeonNameTh} · ${tierMeta.labelTh} (ATK 35,000 · DEF 28,000)`,
+      maxHp: hp,
+      atk,
+      def,
       hasArmor: false,
-      dispelAtkDebuffPct: 32,
-      defDebuffSkillPct: 30,
-      poisonMaxHpPct: 12,
-      selfHealEveryTurns: 4,
-      selfHealAmount: 3000,
-      mechanic: 'endgame_cosmic',
-      skillTitleTh: 'พันธนาการผู้สร้าง (-32% ATK · -30% DEF · พิษ 12%)',
-      skillDescTh: `บอส DEF ${cDef} · พิษเผาเลือด 12% ทุกเทิร์น และฟื้นฟูเลือดตัวเองทุก 4 เทิร์น!`,
-      rewardCoins: 9200,
-      rewardCoinsMin: 6500,
+      damageReductionPct: 70,
+      lifestealPct: 0,
+      hasDispelSkill: false,
+      dispelAtkDebuffPct: 0,
+      defDebuffSkillPct: 0,
+      poisonMaxHpPct: 0,
+      isUltimateAoe: true,
+      hasAbyssalDebuffs: false,
+      mechanic: 'tier_transcendence',
+      skillTitleTh: 'เกราะไร้เทียมทาน (ลดดาเมจ 70% · ไม้ตายหมู่ ×2.5 ทุก 3 เทิร์น)',
+      skillDescTh:
+        'ATK 35,000 · DEF 28,000 · HP 10,000,000 · เกราะลดความเสียหาย 70% + ท่าไม้ตายหมู่ ×2.5 ทุก 3 เทิร์น!',
+      ultimateEveryTurns: 3,
+      ultimateMultiplier: 2.5,
+      rewardCoins: 10000,
+      rewardCoinsMin: 7500,
       rewardCoinsMax: 10000,
       rewardPotions: 10,
-      rewardDragonPotions: 4,
+      rewardDragonPotions: 5,
       rewardSacredPotions: 3,
       rewardGodEssence: 3,
-      rewardChronoCrystals: 2,
+      rewardChronoCrystals: 3,
       rewardCosmicHearts: 2,
-      cosmicHeartChance: 0.85,
-      rewardEnhanceStones: 2,
-      enhanceStoneChance: 0.25,
-      rewardMaterials: { plank: 30, peg: 30, nail: 20, stone: 15, hammer: 6 },
-      rareLandItemLabelTh: 'สมบัติพระเจ้าผู้สร้างโลก (ไม้ +30, หมุด +30, หิน +15, ค้อน +6)',
-      recommendedAtk: Math.round(cDef + 320),
+      cosmicHeartChance: 0.9,
+      rewardEnhanceStones: 3,
+      enhanceStoneChance: 0.45,
+      rewardAdvEnhanceStones: 1,
+      advEnhanceStoneChance: 0.3,
+      rewardMaterials: { plank: 30, peg: 30, nail: 22, stone: 16, hammer: 6 },
+      rareLandItemLabelTh: 'มหาสมบัติไร้เทียมทาน (ไม้ +30, หมุด +30, หิน +16, ค้อน +6)',
+      recommendedAtk: 30000,
       dropGearTier: 5,
-      dropWeaponId: endGameWeaponId,
-      dropArmorId: endGameArmorId,
+      dropWeaponId: 'eq_weapon_5',
+      dropArmorId: 'eq_armor_5',
       mythicGearChance: 1.0,
     };
   }
@@ -3573,6 +3637,39 @@ export interface TowerEnemyTemplate {
   damageReductionPct: number;
 }
 
+export type TowerBossSpecialSkillId = 'lifesteal_20' | 'reflect_15' | 'freeze_one';
+
+export interface TowerBossSpecialSkillMeta {
+  id: TowerBossSpecialSkillId;
+  nameTh: string;
+  shortLabelTh: string;
+  descTh: string;
+}
+
+export const TOWER_BOSS_SPECIAL_SKILLS: Record<
+  TowerBossSpecialSkillId,
+  TowerBossSpecialSkillMeta
+> = {
+  lifesteal_20: {
+    id: 'lifesteal_20',
+    nameTh: 'ดูดเลือด 20%',
+    shortLabelTh: '🩸 ดูดเลือด 20%',
+    descTh: 'บอสฟื้นฟู HP 20% ของดาเมจที่ทำได้ทุกครั้งที่โจมตี',
+  },
+  reflect_15: {
+    id: 'reflect_15',
+    nameTh: 'สะท้อนดาเมจ 15%',
+    shortLabelTh: '🪞 สะท้อนดาเมจ 15%',
+    descTh: 'สะท้อน 15% ของดาเมจที่บอสได้รับกลับใส่สัตว์เลี้ยงที่โจมตี',
+  },
+  freeze_one: {
+    id: 'freeze_one',
+    nameTh: 'แช่แข็งสัตว์เลี้ยง 1 ตัว',
+    shortLabelTh: '❄️ แช่แข็ง 1 ตัว',
+    descTh: 'ทุกเทิร์นบอสจะสุ่มแช่แข็งสัตว์เลี้ยง 1 ตัวในเทิร์นนั้น (ข้ามเทิร์นโจมตี)',
+  },
+};
+
 export interface TowerFloorConfig {
   floor: number;
   isBossFloor: boolean;
@@ -3585,6 +3682,7 @@ export interface TowerFloorConfig {
   maxDef: number;
   damageReductionPct: number;
   bossSkillsTh?: string;
+  eligibleBossSpecialSkills?: TowerBossSpecialSkillId[];
   ultimateEveryTurns: number;
   ultimateMultiplier: number;
   rewardCoins: number;
@@ -3636,7 +3734,7 @@ const TOWER_GUARDIAN_BOSS_NAMES: Record<number, string> = {
   20: 'ราชาโกเลมศิลาผู้พิทักษ์ชั้น 20',
   30: 'แม่ทัพค้างคาวเลือดผู้พิทักษ์ชั้น 30',
   40: 'มังกรดำเพลิงนรกผู้พิทักษ์ชั้น 40',
-  50: 'อัศวินทมิฬแห่งหอคอยชั้น 50',
+  50: 'อัศวินทมิฬแห่งหอคอยชั้น 50 (ระดับขุมนรกอเวจี)',
   60: 'จอมมารเงาอเวจีผู้พิทักษ์ชั้น 60',
   70: 'เทพสงครามสุริยคราสชั้น 70',
   80: 'จักรพรรดิมังกรความว่างเปล่าชั้น 80',
@@ -3650,33 +3748,64 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
   const zone =
     [...TOWER_ZONE_NAMES].reverse().find((z) => floor >= z.minFloor) ?? TOWER_ZONE_NAMES[0];
 
-  // Smooth 1-999 ATK/DEF progression across Floor 1 -> Floor 100
   const progress = (floor - 1) / (TOWER_MAX_FLOORS - 1);
-  const rawCurveHp = Math.round(350 + Math.pow(progress, 2.05) * 62000);
+  // Two-stage smooth curve anchored at Floor 50 = Abyssal (12k ATK / 10k DEF / 1M HP) and Floor 100 = 40k ATK / 32k DEF / 15M HP
+  const lowT = Math.min(1, Math.max(0, (floor - 1) / 49));
+  const highU = Math.min(1, Math.max(0, (floor - 50) / 50));
 
   if (isBossFloor) {
-    const bossHp = floor === 100 ? 78000 : Math.round(rawCurveHp * 1.35);
-    const bossAtk = Math.min(999, Math.round(75 + Math.pow(progress, 1.05) * 905));
-    const bossDef = Math.min(999, Math.round(35 + Math.pow(progress, 1.1) * 920));
+    const bossHp =
+      floor === 100
+        ? 15000000
+        : floor === 50
+        ? 1000000
+        : floor < 50
+        ? Math.round(1500 + Math.pow(lowT, 2.35) * (1000000 - 1500))
+        : Math.round(1000000 + Math.pow(highU, 1.55) * (15000000 - 1000000));
+
+    const bossAtk =
+      floor === 100
+        ? 40000
+        : floor === 50
+        ? 12000
+        : floor < 50
+        ? Math.round(120 + Math.pow(lowT, 1.85) * (12000 - 120))
+        : Math.round(12000 + Math.pow(highU, 1.1) * (40000 - 12000));
+
+    const bossDef =
+      floor === 100
+        ? 32000
+        : floor === 50
+        ? 10000
+        : floor < 50
+        ? Math.round(50 + Math.pow(lowT, 1.85) * (10000 - 50))
+        : Math.round(10000 + Math.pow(highU, 1.1) * (32000 - 10000));
+
     const bossName =
       TOWER_GUARDIAN_BOSS_NAMES[floor] ?? `บอสผู้พิทักษ์หอคอยชั้น ${floor}`;
 
     const rewardCoins = Math.min(
       BOSS_MAX_COIN_CAP,
-      Math.round(900 + Math.pow(progress, 1.1) * 8600)
+      Math.round(1200 + Math.pow(progress, 1.05) * 8800)
     );
     const rewardEnhanceStones = floor >= 70 ? 2 : floor >= 30 ? 1 : 0;
-    const rewardAdvEnhanceStones = 0;
-    const rewardGodEssence = floor >= 40 ? 1 : 0;
-    const rewardChronoCrystals = floor >= 70 ? 1 : 0;
-    const rewardCosmicHearts = floor === 100 ? 1 : 0;
+    const rewardAdvEnhanceStones = floor === 100 ? 2 : floor >= 80 ? 1 : 0;
+    const rewardGodEssence = floor >= 40 ? (floor >= 80 ? 2 : 1) : 0;
+    const rewardChronoCrystals = floor >= 60 ? (floor >= 90 ? 2 : 1) : 0;
+    const rewardCosmicHearts = floor === 100 ? 2 : floor >= 80 ? 1 : 0;
     const rewardTowerPetBoxes = floor === 100 ? 2 : 1;
     const dropGearDefIds: string[] =
-      floor >= 70
+      floor >= 60
         ? ['eq_weapon_5', 'eq_armor_5']
         : floor >= 40
         ? ['eq_weapon_4', 'eq_armor_4']
         : [];
+
+    const hasRandomSpecialPool = floor >= 60;
+    const eligibleBossSpecialSkills: TowerBossSpecialSkillId[] | undefined = hasRandomSpecialPool
+      ? ['lifesteal_20', 'reflect_15', 'freeze_one']
+      : undefined;
+    const ultMult = floor === 100 ? 2.5 : floor >= 60 ? 2.0 : 1.8;
 
     return {
       floor,
@@ -3700,10 +3829,12 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
       totalAtk: bossAtk,
       maxDef: bossDef,
       damageReductionPct: 0,
-      bossSkillsTh:
-        `ATK ${bossAtk} · DEF ${bossDef} · สกิลลด ATK/DEF ทีม (-20%) + ท่าไม้ตายแรง 1.8 เท่า (ทุก 3 เทิร์น)`,
+      eligibleBossSpecialSkills,
+      bossSkillsTh: hasRandomSpecialPool
+        ? `ATK ${formatCompactNumber(bossAtk)} · DEF ${formatCompactNumber(bossDef)} · สุ่มสกิลพิเศษทุกเข้าสู้ (ดูดเลือด 20% / สะท้อนดาเมจ 15% / แช่แข็ง 1 ตัว) + ไม้ตายหมู่ ×${ultMult}`
+        : `ATK ${formatCompactNumber(bossAtk)} · DEF ${formatCompactNumber(bossDef)} · สกิลลด ATK/DEF ทีม + ท่าไม้ตายหมู่ ×${ultMult} (ทุก 3 เทิร์น)`,
       ultimateEveryTurns: 3,
-      ultimateMultiplier: 1.8,
+      ultimateMultiplier: ultMult,
       rewardCoins,
       rewardEnhanceStones,
       rewardAdvEnhanceStones,
@@ -3712,15 +3843,24 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
       rewardCosmicHearts,
       rewardTowerPetBoxes,
       dropGearDefIds,
-      recommendedAtk: Math.round(bossDef + 95),
+      recommendedAtk: Math.round(bossDef * 0.9),
     };
   }
 
-  // Normal Multi-Monster Wave floor (3 to 5 enemies simultaneously, each 1-999 ATK/DEF)
+  // Normal Multi-Monster Wave floor (3 to 5 enemies simultaneously)
   const waveSize = 3 + ((floor - 1) % 3); // 3, 4, 5 monsters
-  const totalHp = Math.round(rawCurveHp * 0.85);
-  const baseMobAtk = Math.min(999, Math.round(28 + Math.pow(progress, 1.05) * 760));
-  const baseMobDef = Math.min(999, Math.round(8 + Math.pow(progress, 1.1) * 740));
+  const totalHp =
+    floor < 50
+      ? Math.round(1200 + Math.pow(lowT, 2.35) * (850000 - 1200))
+      : Math.round(850000 + Math.pow(highU, 1.55) * (11500000 - 850000));
+  const baseMobAtk =
+    floor < 50
+      ? Math.round(60 + Math.pow(lowT, 1.85) * (9600 - 60))
+      : Math.round(9600 + Math.pow(highU, 1.1) * (32000 - 9600));
+  const baseMobDef =
+    floor < 50
+      ? Math.round(25 + Math.pow(lowT, 1.85) * (8000 - 25))
+      : Math.round(8000 + Math.pow(highU, 1.1) * (26000 - 8000));
 
   const roleMultipliers =
     waveSize === 3
@@ -3732,8 +3872,8 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
   const enemies: TowerEnemyTemplate[] = Array.from({ length: waveSize }, (_, idx) => {
     const mult = roleMultipliers[idx] ?? 1;
     const mobHp = Math.max(90, Math.round((totalHp / waveSize) * mult));
-    const mobAtk = Math.max(15, Math.min(999, Math.round(baseMobAtk * (1.12 - idx * 0.05))));
-    const mobDef = Math.max(5, Math.min(999, Math.round(baseMobDef * (1.1 - idx * 0.04))));
+    const mobAtk = Math.max(15, Math.round(baseMobAtk * (1.08 - idx * 0.04)));
+    const mobDef = Math.max(5, Math.round(baseMobDef * (1.06 - idx * 0.04)));
     const spriteId = zone.sprites[idx % zone.sprites.length];
     const baseName = zone.mobNames[idx % zone.mobNames.length];
     return {
@@ -3753,7 +3893,7 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
   const maxMobDef = Math.max(...enemies.map((e) => e.def));
   const rewardCoins = Math.min(
     BOSS_MAX_COIN_CAP,
-    Math.round(180 + Math.pow(progress, 1.05) * 3800)
+    Math.round(220 + Math.pow(progress, 1.05) * 4500)
   );
 
   return {
@@ -3777,7 +3917,7 @@ export function getTowerFloorConfig(floorRaw: number): TowerFloorConfig {
     rewardCosmicHearts: 0,
     rewardTowerPetBoxes: 0,
     dropGearDefIds: [],
-    recommendedAtk: Math.round(maxMobDef + 60),
+    recommendedAtk: Math.round(maxMobDef * 0.85),
   };
 }
 
