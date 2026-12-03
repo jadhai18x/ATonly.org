@@ -585,7 +585,11 @@ export interface AscensionPityState {
   godSSS: number;
 }
 
-export type CosmicTitleId = 'farm_deity' | 'god_slayer' | 'immortal_king';
+export type CosmicTitleId =
+  | 'farm_deity'
+  | 'god_slayer'
+  | 'immortal_king'
+  | 'world_creator_admin';
 export type CharacterAuraId = 'heavenly_wings' | 'solar_halo' | 'dark_lightning';
 
 export interface CosmicTitleDef {
@@ -648,6 +652,7 @@ export interface GameState {
   equippedAura?: CharacterAuraId | null;
   divineGachaPity?: number;
   divineGachaTotalPulls?: number;
+  isAdminMode?: boolean;
   ascensionPity: AscensionPityState;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
@@ -1353,16 +1358,17 @@ export function getWorldLayout(farmSize: number): WorldLayout {
   const expansionLevel = Math.max(0, Math.floor((safeSize - STARTER_FARM_SIZE) / EXPAND_STEP));
   const { minRow, maxRow, minCol, maxCol } = getUnlockedBounds(safeSize);
 
-  // Keep Ranch & Dungeon at classic cols 16..35 until farm east edge approaches col 15, then shift smoothly east
-  const ranchStartCol = Math.max(16, maxCol + 2);
-  const ranchEndCol = ranchStartCol + 9;
-  const dungeonStartCol = ranchStartCol + 10;
-  const dungeonEndCol = dungeonStartCol + 9;
+  const marketStallCol = maxCol + 2;
+  const worldMinRow = Math.min(0, minRow - 3);
+  const worldMaxRow = Math.max(15, maxRow + 3);
+  const worldMinCol = Math.min(0, minCol - 3);
+  const worldMaxCol = maxCol + 6;
 
-  const worldMinRow = Math.min(0, minRow - 2);
-  const worldMaxRow = Math.max(15, maxRow + 2);
-  const worldMinCol = Math.min(0, minCol - 2);
-  const worldMaxCol = dungeonEndCol;
+  // Kept for compatibility across legacy layout helpers
+  const ranchStartCol = maxCol + 2;
+  const ranchEndCol = worldMaxCol;
+  const dungeonStartCol = worldMaxCol;
+  const dungeonEndCol = worldMaxCol;
 
   return {
     farmSize: safeSize,
@@ -1375,18 +1381,18 @@ export function getWorldLayout(farmSize: number): WorldLayout {
     ranchEndCol,
     dungeonStartCol,
     dungeonEndCol,
-    roadMinCol: 4,
-    roadMaxCol: dungeonEndCol - 2,
+    roadMinCol: minCol,
+    roadMaxCol: maxCol + 5,
     worldMinRow,
     worldMaxRow,
     worldMinCol,
     worldMaxCol,
     worldCols: worldMaxCol - worldMinCol + 1,
     worldRows: worldMaxRow - worldMinRow + 1,
-    ranchPavilion: { row: 4, col: ranchStartCol + 4, size: 2 },
-    marketStall: { row: 5, col: dungeonStartCol + 1, size: 1 },
-    dungeonPortal: { row: 4, col: dungeonStartCol + 5, size: 2 },
-    npcStartCol: dungeonEndCol - 1,
+    ranchPavilion: { row: 4, col: maxCol + 2, size: 2 },
+    marketStall: { row: 5, col: marketStallCol, size: 1 },
+    dungeonPortal: { row: 4, col: maxCol + 4, size: 2 },
+    npcStartCol: maxCol + 5,
   };
 }
 
@@ -1397,18 +1403,7 @@ export function isTileUnlocked(row: number, col: number, farmSize: number): bool
 
 export function isFixedWorldLandmark(row: number, col: number, farmSize: number): boolean {
   const layout = getWorldLayout(farmSize);
-  const inPavilion =
-    row >= layout.ranchPavilion.row &&
-    row < layout.ranchPavilion.row + layout.ranchPavilion.size &&
-    col >= layout.ranchPavilion.col &&
-    col < layout.ranchPavilion.col + layout.ranchPavilion.size;
-  const inStall = row === layout.marketStall.row && col === layout.marketStall.col;
-  const inPortal =
-    row >= layout.dungeonPortal.row &&
-    row < layout.dungeonPortal.row + layout.dungeonPortal.size &&
-    col >= layout.dungeonPortal.col &&
-    col < layout.dungeonPortal.col + layout.dungeonPortal.size;
-  return inPavilion || inStall || inPortal;
+  return row === layout.marketStall.row && col === layout.marketStall.col;
 }
 
 export function isTileWalkable(row: number, col: number, farmSize: number): boolean {
@@ -1421,31 +1416,32 @@ export function isTileWalkable(row: number, col: number, farmSize: number): bool
   ) {
     return false;
   }
-  // Left Zone: unlocked infinite farm grid
+  // Unlocked infinite farm grid
   if (isTileUnlocked(row, col, farmSize)) return true;
-  // Connecting scenic road from farm plaza through ranch to dungeon plaza
+  // Connecting scenic road from farm gate to NPC market stall
   if (row >= 6 && row <= 8 && col >= layout.roadMinCol && col <= layout.roadMaxCol) {
     return true;
   }
-  // Middle Zone: Animal Ranch meadow
+  // Farm-side NPC market plaza & roaming meadow beside east gate
   if (
-    col >= layout.ranchStartCol &&
-    col <= layout.ranchEndCol &&
-    row >= 3 &&
-    row <= 12
-  ) {
-    return true;
-  }
-  // Right Zone: NPC Market & Dungeon entrance plaza
-  if (
-    col >= layout.dungeonStartCol &&
-    col <= layout.dungeonEndCol - 1 &&
-    row >= 3 &&
-    row <= 12
+    col >= layout.maxCol + 1 &&
+    col <= layout.maxCol + 5 &&
+    row >= 4 &&
+    row <= 11
   ) {
     return true;
   }
   return false;
+}
+
+export function isWithinWorldBounds(row: number, col: number, farmSize: number): boolean {
+  const layout = getWorldLayout(farmSize);
+  return (
+    row >= layout.worldMinRow &&
+    row <= layout.worldMaxRow &&
+    col >= layout.worldMinCol &&
+    col <= layout.worldMaxCol
+  );
 }
 
 export const SPECIES_ORDER: AnimalSpeciesId[] = ['pig', 'sheep', 'chick', 'cow', 'bunny'];
@@ -1642,10 +1638,17 @@ export const DIVINE_ASCENSION_BOX_PRICE = 100_000_000;
 export const DIVINE_ASCENSION_JACKPOT_RATE = 0.001; // 0.1%
 export const DIVINE_ASCENSION_PITY_MAX = 1000;
 
+export const DIVINE_BOX_TITLE_ORDER: CosmicTitleId[] = [
+  'farm_deity',
+  'god_slayer',
+  'immortal_king',
+];
+
 export const COSMIC_TITLE_ORDER: CosmicTitleId[] = [
   'farm_deity',
   'god_slayer',
   'immortal_king',
+  'world_creator_admin',
 ];
 
 export const COSMIC_TITLES: Record<CosmicTitleId, CosmicTitleDef> = {
@@ -1687,6 +1690,19 @@ export const COSMIC_TITLES: Record<CosmicTitleId, CosmicTitleDef> = {
     bossArmorPiercePct: 0,
     turnRegenPct: 10,
     themeColors: ['#38BDF8', '#C084FC', '#FDE047'],
+  },
+  world_creator_admin: {
+    id: 'world_creator_admin',
+    nameTh: 'ผู้สร้างโลก (ADMIN)',
+    tagTh: '[ผู้สร้างโลก (ADMIN)]',
+    descriptionTh: 'ฉายาลับสูงสุดแห่งผู้ดูแลระบบ เปล่งแสงสีรุ้งเรืองแสงรอบตัวและมอบพลังสูงสุดทุกด้าน',
+    statSummaryTh: 'รายได้ +999% · ATK/HP +100% · เจาะเกราะ +35% · ฟื้นฟู 25%/เทิร์น',
+    incomeBonusPct: 999,
+    petAtkBonusPct: 100,
+    petHpBonusPct: 100,
+    bossArmorPiercePct: 35,
+    turnRegenPct: 25,
+    themeColors: ['#F43F5E', '#FACC15', '#06B6D4'],
   },
 };
 
@@ -1997,6 +2013,11 @@ export const PET_PRODUCTION_SECONDS_BY_LEVEL: Record<number, number> = {
   12: 4,
 };
 
+export function getPetProductionSeconds(levelRaw?: number): number {
+  const lvl = Math.max(1, Math.min(99, Math.floor(Number(levelRaw ?? 1) || 1)));
+  return PET_PRODUCTION_SECONDS_BY_LEVEL[Math.min(PET_MAX_LEVEL, lvl)] ?? 4;
+}
+
 export const PET_UPGRADE_COSTS: Record<number, PetUpgradeCost> = {
   2: {
     targetLevel: 2,
@@ -2163,7 +2184,7 @@ export function checkPetUpgradeRequirements(
   const parsedLevel = Number(currentLevelRaw ?? 1);
   const currentLevel = Math.max(
     1,
-    Math.min(PET_MAX_LEVEL, Number.isFinite(parsedLevel) ? Math.floor(parsedLevel) : 1)
+    Math.min(99, Number.isFinite(parsedLevel) ? Math.floor(parsedLevel) : 1)
   );
 
   if (currentLevel >= PET_MAX_LEVEL) {
@@ -2172,7 +2193,7 @@ export function checkPetUpgradeRequirements(
       nextUpgrade: null,
       canUpgrade: false,
       issues: [],
-      summaryMessageTh: `สัตว์เลี้ยงอยู่ระดับสูงสุด (Lv.${PET_MAX_LEVEL}) แล้ว`,
+      summaryMessageTh: `สัตว์เลี้ยงอยู่ระดับสูงสุด (Lv.${currentLevel}) แล้ว`,
     };
   }
 
@@ -3829,6 +3850,7 @@ export const INITIAL_GAME_STATE: GameState = {
   equippedAura: null,
   divineGachaPity: 0,
   divineGachaTotalPulls: 0,
+  isAdminMode: false,
   ascensionPity: {
     godS: 0,
     godSS: 0,

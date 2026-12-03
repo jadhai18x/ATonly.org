@@ -4,7 +4,7 @@ import {
   CHARACTER_AURAS,
   CHARACTER_AURA_ORDER,
   COSMIC_TITLES,
-  COSMIC_TITLE_ORDER,
+  DIVINE_BOX_TITLE_ORDER,
   CharacterAuraId,
   CharacterConfig,
   CosmicTitleId,
@@ -37,8 +37,11 @@ export const CosmeticsModal: React.FC<CosmeticsModalProps> = ({
   onGoToDivineBox,
 }) => {
   const buffs = getCosmeticBuffs(equippedTitle, equippedAura);
-  const ownedTotal = unlockedTitles.length + unlockedAuras.length;
-  const maxTotal = COSMIC_TITLE_ORDER.length + CHARACTER_AURA_ORDER.length;
+  const visibleTitleOrder: CosmicTitleId[] = unlockedTitles.includes('world_creator_admin')
+    ? [...DIVINE_BOX_TITLE_ORDER, 'world_creator_admin']
+    : DIVINE_BOX_TITLE_ORDER;
+  const ownedTotal = unlockedTitles.filter((t) => visibleTitleOrder.includes(t)).length + unlockedAuras.length;
+  const maxTotal = visibleTitleOrder.length + CHARACTER_AURA_ORDER.length;
 
   return (
     <div className="space-y-6">
@@ -287,7 +290,7 @@ export const CosmeticsModal: React.FC<CosmeticsModalProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          {COSMIC_TITLE_ORDER.map((titleId) => {
+          {visibleTitleOrder.map((titleId) => {
             const def = COSMIC_TITLES[titleId];
             const unlocked = unlockedTitles.includes(titleId);
             const isEquipped = equippedTitle === titleId;

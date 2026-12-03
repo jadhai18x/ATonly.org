@@ -25,21 +25,36 @@ export const CharacterNameplate: React.FC<{
   const displayName = (name || 'นักผจญภัย').trim() || 'นักผจญภัย';
 
   if (titleDef) {
+    const isAdminTitle = titleDef.id === 'world_creator_admin';
     return (
       <div
         className={`pointer-events-none flex flex-col items-center whitespace-nowrap select-none ${
           compact ? 'gap-0' : 'gap-0.5'
         }`}
       >
-        <div className="rounded-lg bg-[#0F172A]/85 px-2 py-0.5 shadow-[0_0_14px_rgba(250,204,21,0.45)] border border-amber-300/60 backdrop-blur-[2px]">
-          <span
-            className={`rainbow-cosmic-text block font-display font-extrabold tracking-wide ${
-              compact ? 'text-[9px] leading-tight' : 'text-[11px] leading-tight'
-            }`}
-          >
-            {titleDef.tagTh}
-          </span>
-        </div>
+        {isAdminTitle ? (
+          <div className="rounded-lg bg-gradient-to-r from-rose-500 via-amber-400 via-emerald-400 to-cyan-400 p-[1.5px] shadow-[0_0_20px_rgba(236,72,153,0.9)]">
+            <div className="rounded-[6px] bg-[#0F172A]/95 px-2.5 py-0.5">
+              <span
+                className={`rainbow-cosmic-text block font-display font-extrabold tracking-wide ${
+                  compact ? 'text-[9px] leading-tight' : 'text-[11px] leading-tight'
+                }`}
+              >
+                {titleDef.tagTh}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-lg bg-[#0F172A]/90 px-2 py-0.5 shadow-[0_0_14px_rgba(250,204,21,0.45)] border border-amber-300/60">
+            <span
+              className={`rainbow-cosmic-text block font-display font-extrabold tracking-wide ${
+                compact ? 'text-[9px] leading-tight' : 'text-[11px] leading-tight'
+              }`}
+            >
+              {titleDef.tagTh}
+            </span>
+          </div>
+        )}
         <span
           className={`rainbow-cosmic-text font-display font-extrabold tracking-tight ${
             compact ? 'text-[10px] leading-tight' : 'text-xs leading-tight'

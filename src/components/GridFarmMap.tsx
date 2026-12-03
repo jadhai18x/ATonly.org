@@ -1,23 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Coins,
   Droplets,
   Expand,
-  Flame,
-  Gift,
   Hammer,
-  Hand,
   Home,
-  MapPin,
   Package,
   PawPrint,
+  Settings,
   Sparkles,
   Sprout,
-  UserCheck,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   ANIMAL_PRODUCTS,
-  ANIMAL_SPECIES,
   ActiveTool,
   AnimalProductId,
   BUILDINGS,
@@ -43,7 +41,7 @@ import {
   getPetProductReward,
   getWorldLayout,
   isTileUnlocked,
-  isTileWalkable,
+  isWithinWorldBounds,
   normalizeRarity,
 } from '../types/game';
 import { AnimalSprite } from './AnimalArtwork';
@@ -54,7 +52,6 @@ import {
   AnimalPenSprite,
   AnimalProductIcon,
   BuildingPreviewIcon,
-  DungeonPortalSprite,
   FarmHouseSprite,
   FarmStallSprite,
   FenceSprite,
@@ -63,7 +60,6 @@ import {
   GardenLampSprite,
   NpcCustomerSprite,
   PetShrineSprite,
-  RanchPavilionSprite,
   SacredFountainSprite,
   WarehouseSprite,
   WindmillSprite,
@@ -89,19 +85,15 @@ interface GridFarmMapProps {
   animalProducts: Record<AnimalProductId, number>;
   materials: Record<MaterialId, number>;
   npcCustomer: NpcCustomerOrder | null;
-  nextNpcAtMs: number;
-  lastNpcRewardNote: string | null;
   activeTool: ActiveTool;
   plantAllCropId: CropId;
   buildKind: BuildItemKind | null;
   quickPickerEntityId: string | null;
   popups: FloatingPopup[];
   isAnyModalOpen: boolean;
-  onSelectTool: (tool: ActiveTool) => void;
   onSelectPlantAllCrop: (cropId: CropId) => void;
   onSelectBuildKind: (kind: BuildItemKind | null) => void;
   onWalkToTile: (row: number, col: number) => void;
-  onWalkToZone: (zone: 'FARM' | 'RANCH' | 'DUNGEON') => void;
   onPlaceBuilding: (row: number, col: number, kind: BuildItemKind) => void;
   onExpandLand: () => void;
   onEntityClick: (entityId: string) => void;
@@ -117,10 +109,12 @@ interface GridFarmMapProps {
   onSellToNpc: () => void;
   onDismissNpc: () => void;
   onGoToRanch: () => void;
-  onOpenDungeon: () => void;
+  onOpenGmPrompt: () => void;
 }
 
 const TILE_PX = 54;
+const DEFAULT_ZOOM = 1;
+const MAX_ZOOM = 2.4;
 
 interface RoamPoint {
   dx: number;
@@ -148,19 +142,15 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   animalProducts,
   materials,
   npcCustomer,
-  nextNpcAtMs,
-  lastNpcRewardNote,
   activeTool,
   plantAllCropId,
   buildKind,
   quickPickerEntityId,
   popups,
   isAnyModalOpen,
-  onSelectTool,
   onSelectPlantAllCrop,
   onSelectBuildKind,
   onWalkToTile,
-  onWalkToZone,
   onPlaceBuilding,
   onExpandLand,
   onEntityClick,
@@ -176,16 +166,32 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   onSellToNpc,
   onDismissNpc,
   onGoToRanch,
-  onOpenDungeon,
+  onOpenGmPrompt,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const worldLayerRef = useRef<HTMLDivElement | null>(null);
   const threeGroundRef = useRef<FarmThreeGroundHandle | null>(null);
-  const cameraRef = useRef<{ x: number; y: number; initialized: boolean }>({
+  const cameraRef = useRef<{ x: number; y: number; zoom: number; initialized: boolean }>({
     x: 0,
     y: 0,
+    zoom: DEFAULT_ZOOM,
     initialized: false,
   });
+  const targetZoomRef = useRef<number>(DEFAULT_ZOOM);
+  const pinchRef = useRef<{
+    active: boolean;
+    lastDist: number;
+    suppressClickUntil: number;
+  }>({
+    active: false,
+    lastDist: 0,
+    suppressClickUntil: 0,
+  });
+  const isAnyModalOpenRef = useRef<boolean>(isAnyModalOpen);
+  isAnyModalOpenRef.current = isAnyModalOpen;
+  const onWalkToTileRef = useRef(onWalkToTile);
+  onWalkToTileRef.current = onWalkToTile;
+
   const playerPosRef = useRef(playerPos);
   playerPosRef.current = playerPos;
   const hasSpeedAura = Boolean(equippedAura);
@@ -196,6 +202,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
 
+  const [zoomDisplayPct, setZoomDisplayPct] = useState<number>(100);
   const [hoverTile, setHoverTile] = useState<{ row: number; col: number } | null>(null);
   const [isBuildMenuOpen, setIsBuildMenuOpen] = useState<boolean>(false);
   const [roamPositions, setRoamPositions] = useState<Record<string, RoamPoint>>({});
@@ -203,7 +210,48 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   const [npcWalkPhase, setNpcWalkPhase] = useState<'ENTERING' | 'WAITING'>('ENTERING');
   const [isNpcOrderOpen, setIsNpcOrderOpen] = useState<boolean>(false);
 
-  // Smooth rAF Camera Follow centered on playerPos, clamped to dynamic infinite world bounds
+  const computeMinZoom = (vw: number, vh: number, l: ReturnType<typeof getWorldLayout>) => {
+    const worldW = l.worldCols * TILE_PX;
+    const worldH = l.worldRows * TILE_PX;
+    if (vw <= 0 || vh <= 0 || worldW <= 0 || worldH <= 0) return 0.35;
+    const fitWholeWorld = Math.min(vw / worldW, vh / worldH) * 0.92;
+    return Math.max(0.16, Math.min(0.45, fitWholeWorld));
+  };
+
+  const applyTargetZoom = (nextZoom: number) => {
+    const vp = viewportRef.current;
+    const vw = vp ? vp.clientWidth : window.innerWidth;
+    const vh = vp ? vp.clientHeight : window.innerHeight;
+    const minZoom = computeMinZoom(vw, vh, layoutRef.current);
+    const clamped = Math.max(minZoom, Math.min(MAX_ZOOM, nextZoom));
+    targetZoomRef.current = clamped;
+    setZoomDisplayPct(Math.round(clamped * 100));
+  };
+
+  const handleZoomIn = () => {
+    applyTargetZoom(targetZoomRef.current * 1.25);
+  };
+
+  const handleZoomOut = () => {
+    applyTargetZoom(targetZoomRef.current / 1.25);
+  };
+
+  const handleZoomReset = () => {
+    applyTargetZoom(DEFAULT_ZOOM);
+  };
+
+  // Clamp zoom gracefully if world grows/resizes
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const minZ = computeMinZoom(vp.clientWidth, vp.clientHeight, layout);
+    if (targetZoomRef.current < minZ) {
+      targetZoomRef.current = minZ;
+      setZoomDisplayPct(Math.round(minZ * 100));
+    }
+  }, [layout]);
+
+  // Smooth rAF Camera Follow & Smooth Zoom centered on playerPos, clamped to dynamic infinite world bounds
   useEffect(() => {
     let rafId = 0;
 
@@ -215,6 +263,15 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         const vh = vp.clientHeight;
         const p = playerPosRef.current;
         const l = layoutRef.current;
+        const cam = cameraRef.current;
+
+        const minZ = computeMinZoom(vw, vh, l);
+        const goalZoom = Math.max(minZ, Math.min(MAX_ZOOM, targetZoomRef.current));
+        const dz = goalZoom - cam.zoom;
+        cam.zoom = Math.abs(dz) < 0.0005 ? goalZoom : cam.zoom + dz * 0.18;
+
+        const viewWorldW = vw / cam.zoom;
+        const viewWorldH = vh / cam.zoom;
 
         const minCamX = l.worldMinCol * TILE_PX;
         const maxCamX = (l.worldMaxCol + 1) * TILE_PX;
@@ -228,16 +285,15 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         const focusY = (p.row + 0.5) * TILE_PX;
 
         const targetX =
-          worldWidth <= vw
-            ? minCamX - (vw - worldWidth) / 2
-            : Math.max(minCamX, Math.min(maxCamX - vw, focusX - vw / 2));
+          worldWidth <= viewWorldW
+            ? minCamX - (viewWorldW - worldWidth) / 2
+            : Math.max(minCamX, Math.min(maxCamX - viewWorldW, focusX - viewWorldW / 2));
 
         const targetY =
-          worldHeight <= vh
-            ? minCamY - (vh - worldHeight) / 2
-            : Math.max(minCamY, Math.min(maxCamY - vh, focusY - vh / 2));
+          worldHeight <= viewWorldH
+            ? minCamY - (viewWorldH - worldHeight) / 2
+            : Math.max(minCamY, Math.min(maxCamY - viewWorldH, focusY - viewWorldH / 2));
 
-        const cam = cameraRef.current;
         if (!cam.initialized) {
           cam.x = targetX;
           cam.y = targetY;
@@ -250,14 +306,84 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
           cam.y = Math.abs(dy) < 0.35 ? targetY : cam.y + dy * lerp;
         }
 
-        worldEl.style.transform = `translate3d(${-cam.x.toFixed(2)}px, ${-cam.y.toFixed(2)}px, 0)`;
-        threeGroundRef.current?.syncCamera(cam.x, cam.y);
+        worldEl.style.transform = `scale(${cam.zoom.toFixed(5)}) translate3d(${-cam.x.toFixed(2)}px, ${-cam.y.toFixed(2)}px, 0)`;
+        threeGroundRef.current?.syncCamera(cam.x, cam.y, cam.zoom);
       }
       rafId = window.requestAnimationFrame(tickCamera);
     };
 
     rafId = window.requestAnimationFrame(tickCamera);
     return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  // Mouse Wheel & Mobile Two-Finger Pinch-to-Zoom on the game viewport
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (isAnyModalOpenRef.current) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest('[data-hud-scrollable="true"]')) {
+        return;
+      }
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0014);
+      const minZ = computeMinZoom(vp.clientWidth, vp.clientHeight, layoutRef.current);
+      const next = Math.max(minZ, Math.min(MAX_ZOOM, targetZoomRef.current * factor));
+      targetZoomRef.current = next;
+      setZoomDisplayPct(Math.round(next * 100));
+    };
+
+    const getTouchDist = (t1: Touch, t2: Touch) =>
+      Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (isAnyModalOpenRef.current) return;
+      if (e.touches.length === 2) {
+        pinchRef.current.active = true;
+        pinchRef.current.lastDist = getTouchDist(e.touches[0], e.touches[1]);
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (isAnyModalOpenRef.current) return;
+      if (e.touches.length === 2 && pinchRef.current.active) {
+        e.preventDefault();
+        const dist = getTouchDist(e.touches[0], e.touches[1]);
+        const prevDist = pinchRef.current.lastDist;
+        if (prevDist > 10 && dist > 10) {
+          const ratio = dist / prevDist;
+          const minZ = computeMinZoom(vp.clientWidth, vp.clientHeight, layoutRef.current);
+          const next = Math.max(minZ, Math.min(MAX_ZOOM, targetZoomRef.current * ratio));
+          targetZoomRef.current = next;
+          setZoomDisplayPct(Math.round(next * 100));
+        }
+        pinchRef.current.lastDist = dist;
+        pinchRef.current.suppressClickUntil = performance.now() + 260;
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchRef.current.active = false;
+        pinchRef.current.lastDist = 0;
+      }
+    };
+
+    vp.addEventListener('wheel', handleWheel, { passive: false });
+    vp.addEventListener('touchstart', handleTouchStart, { passive: true });
+    vp.addEventListener('touchmove', handleTouchMove, { passive: false });
+    vp.addEventListener('touchend', handleTouchEnd, { passive: true });
+    vp.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+
+    return () => {
+      vp.removeEventListener('wheel', handleWheel);
+      vp.removeEventListener('touchstart', handleTouchStart);
+      vp.removeEventListener('touchmove', handleTouchMove);
+      vp.removeEventListener('touchend', handleTouchEnd);
+      vp.removeEventListener('touchcancel', handleTouchEnd);
+    };
   }, []);
 
   // Smooth walk-in transition when a new NPC customer arrives
@@ -273,12 +399,28 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
     return () => window.clearTimeout(timer);
   }, [npcCustomer?.id]);
 
-  // Keyboard WASD / Arrow movement across all 3 zones (paused while modals open)
+  // Unrestricted Keyboard WASD / Arrow movement + Zoom shortcuts (+/- / 0)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isAnyModalOpen) return;
+      if (isAnyModalOpenRef.current) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        handleZoomIn();
+        return;
+      }
+      if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        handleZoomOut();
+        return;
+      }
+      if (e.key === '0') {
+        e.preventDefault();
+        handleZoomReset();
+        return;
+      }
 
       let dr = 0;
       let dc = 0;
@@ -289,12 +431,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
       else return;
 
       e.preventDefault();
-      onWalkToTile(playerPos.row + dr, playerPos.col + dc);
+      onWalkToTileRef.current(playerPosRef.current.row + dr, playerPosRef.current.col + dc);
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAnyModalOpen, playerPos.row, playerPos.col, onWalkToTile]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Build lookup set of occupied tiles for fast placement validation (Left Zone)
   const occupiedTileKeys = useMemo(() => {
@@ -407,7 +550,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roamingKeysSignature, penCount]);
 
-  // Animals roaming freely in Middle Zone Ranch Meadow (cols 17..24, rows 9..11 & 4..5 sides)
+  // Animals roaming freely in the farm-side meadow next to the east gate
   const meadowAnimals = useMemo(() => {
     const list: Array<{
       key: string;
@@ -425,7 +568,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
     if (meadowAnimals.length === 0) return;
 
     const pickMeadowPoint = (prev?: RoamPoint): RoamPoint => {
-      const dx = Math.round(Math.random() * (7.2 * TILE_PX));
+      const dx = Math.round(Math.random() * (3.2 * TILE_PX));
       const dy = Math.round(Math.random() * (2.6 * TILE_PX));
       return {
         dx,
@@ -508,7 +651,6 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
     () => getFarmBuildingBuffs(mapEntities, houseLevel, pets, equippedTitle),
     [mapEntities, houseLevel, pets, equippedTitle]
   );
-  const cropPriceMultiplier = buildingBuffs.cropSellMultiplier;
 
   const expansionCost = useMemo(
     () => getExpansionCost(expansionLevel, farmSize),
@@ -567,8 +709,6 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
     };
   }, [npcCustomer, harvested, fruitCount, animalProducts, nowMs]);
 
-  const nextNpcSec = Math.max(0, Math.ceil((nextNpcAtMs - nowMs) / 1000));
-
   const renderNpcItemIcon = (order: NpcCustomerOrder, size: number) => {
     if (order.itemKind === 'crop' && order.cropId) {
       return <CropIcon cropId={order.cropId} size={size} />;
@@ -583,8 +723,10 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
     const vp = viewportRef.current;
     if (!vp) return null;
     const rect = vp.getBoundingClientRect();
-    const worldX = clientX - rect.left + cameraRef.current.x;
-    const worldY = clientY - rect.top + cameraRef.current.y;
+    const cam = cameraRef.current;
+    const zoom = cam.zoom || 1;
+    const worldX = (clientX - rect.left) / zoom + cam.x;
+    const worldY = (clientY - rect.top) / zoom + cam.y;
     const col = Math.floor(worldX / TILE_PX);
     const row = Math.floor(worldY / TILE_PX);
     if (
@@ -600,8 +742,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
   const walkToPointerTile = (clientX: number, clientY: number) => {
     if (buildKind) return;
+    if (performance.now() < pinchRef.current.suppressClickUntil) return;
     const tile = resolveTileFromPointer(clientX, clientY);
-    if (tile && isTileWalkable(tile.row, tile.col, farmSize)) {
+    if (tile && isWithinWorldBounds(tile.row, tile.col, farmSize)) {
       onWalkToTile(tile.row, tile.col);
     }
   };
@@ -615,14 +758,20 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   const hoverBuildValid =
     buildKind && hoverTile ? canPlaceAt(hoverTile.row, hoverTile.col, buildKind) : false;
   const hoverWalkable = hoverTile
-    ? isTileWalkable(hoverTile.row, hoverTile.col, farmSize)
+    ? isWithinWorldBounds(hoverTile.row, hoverTile.col, farmSize)
     : false;
+
+  const viewportW = viewportRef.current?.clientWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1280);
+  const viewportH = viewportRef.current?.clientHeight ?? (typeof window !== 'undefined' ? window.innerHeight : 720);
+  const currentMinZoomPct = Math.round(computeMinZoom(viewportW, viewportH, layout) * 100);
+  const isMinZoom = zoomDisplayPct <= currentMinZoomPct + 1;
+  const isMaxZoom = zoomDisplayPct >= Math.round(MAX_ZOOM * 100) - 1;
 
   return (
     <div
       ref={viewportRef}
-      className={`relative h-full w-full overflow-hidden bg-[#527C3E] select-none ${
-        hoverTile ? (buildKind || hoverWalkable ? 'cursor-pointer' : 'cursor-not-allowed') : ''
+      className={`relative w-screen h-screen overflow-hidden bg-[#527C3E] select-none touch-none ${
+        hoverTile ? (buildKind || hoverWalkable ? 'cursor-pointer' : 'cursor-default') : ''
       }`}
       onPointerMove={(e) => {
         const tile = resolveTileFromPointer(e.clientX, e.clientY);
@@ -634,12 +783,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
       }}
       onPointerLeave={() => setHoverTile(null)}
       onClick={(e) => {
+        if (performance.now() < pinchRef.current.suppressClickUntil) return;
         onCloseQuickPicker();
         const tile = resolveTileFromPointer(e.clientX, e.clientY);
         if (!tile) return;
         if (buildKind) {
           onPlaceBuilding(tile.row, tile.col, buildKind);
-        } else if (isTileWalkable(tile.row, tile.col, farmSize)) {
+        } else if (isWithinWorldBounds(tile.row, tile.col, farmSize)) {
           onWalkToTile(tile.row, tile.col);
         }
       }}
@@ -647,13 +797,14 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
       {/* Three.js InstancedMesh 3D Ground, Wooden Fences & Outer Forest Layer */}
       <FarmThreeGround ref={threeGroundRef} farmSize={farmSize} tilePx={TILE_PX} />
 
-      {/* Smooth GPU-Translated Interactive Entity & Character Layer */}
+      {/* Smooth GPU-Translated & Scaled Interactive Entity & Character Layer */}
       <div
         ref={worldLayerRef}
         className="pointer-events-none absolute left-0 top-0 z-10 will-change-transform"
         style={{
           width: layout.worldCols * TILE_PX,
           height: layout.worldRows * TILE_PX,
+          transformOrigin: '0 0',
         }}
       >
         {/* O(1) Single Hover / Build Placement Footprint Highlight */}
@@ -685,7 +836,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
           />
         )}
 
-        {/* Zone Signposts along the top edge of each zone */}
+        {/* Farm Zone Signpost */}
         <div
           className="pointer-events-none absolute z-10 flex items-center gap-1.5 rounded-xl border border-[#8B5E3C] bg-[#FFFDF7]/94 px-3 py-1 text-xs font-bold text-[#3B2818] shadow-md whitespace-nowrap"
           style={{
@@ -694,23 +845,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
           }}
         >
           <Home className="h-3.5 w-3.5 text-amber-600" />
-          <span>โซนฟาร์มผัก & บ้าน ({farmSize}×{farmSize})</span>
-        </div>
-
-        <div
-          className="pointer-events-none absolute z-10 flex items-center gap-1.5 rounded-xl border border-[#8B5E3C] bg-[#FFFDF7]/94 px-3 py-1 text-xs font-bold text-[#3B2818] shadow-md whitespace-nowrap"
-          style={{ left: (layout.ranchStartCol + 3.2) * TILE_PX, top: 2.6 * TILE_PX }}
-        >
-          <PawPrint className="h-3.5 w-3.5 text-rose-500" />
-          <span>โซนคอกสัตว์ & ผสมพันธุ์</span>
-        </div>
-
-        <div
-          className="pointer-events-none absolute z-10 flex items-center gap-1.5 rounded-xl border border-[#475569] bg-[#FFFDF7]/94 px-3 py-1 text-xs font-bold text-[#1E293B] shadow-md whitespace-nowrap"
-          style={{ left: (layout.dungeonStartCol + 2.4) * TILE_PX, top: 2.6 * TILE_PX }}
-        >
-          <Flame className="h-3.5 w-3.5 text-purple-600" />
-          <span>โซนตลาด NPC & ดันเจียน</span>
+          <span>โซนฟาร์มผัก &amp; บ้าน ({farmSize}×{farmSize})</span>
         </div>
 
         {/* Left Zone: Placed 2.5D Structures Layer (Plots, Fruit Trees, 2x2 Pens, 2x2 House) */}
@@ -953,45 +1088,10 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
           );
         })}
 
-        {/* Middle Zone: Ranch Breeding Pavilion (Clickable -> Opens Breeding Modal) */}
-        <div
-          style={{
-            left: layout.ranchPavilion.col * TILE_PX,
-            top: layout.ranchPavilion.row * TILE_PX,
-            width: layout.ranchPavilion.size * TILE_PX,
-            height: layout.ranchPavilion.size * TILE_PX,
-          }}
-          className={`pointer-events-none absolute z-10 transition-opacity duration-150 ${
-            isPlayerInsideArea(
-              layout.ranchPavilion.row,
-              layout.ranchPavilion.col,
-              layout.ranchPavilion.size
-            )
-              ? 'opacity-65'
-              : 'opacity-100'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              walkToPointerTile(e.clientX, e.clientY);
-              onGoToRanch();
-            }}
-            title="คลิกเพื่อเปิดโรงผสมพันธุ์สัตว์"
-            className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-1 focus:outline-none"
-          >
-            <RanchPavilionSprite />
-            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-md border border-rose-300 bg-[#FFFDF7] px-2 py-0.5 text-[10px] font-bold text-rose-900 shadow-xs whitespace-nowrap">
-              โรงผสมพันธุ์สัตว์
-            </span>
-          </button>
-        </div>
-
-        {/* Middle Zone: Roaming Animals in the Open Meadow */}
+        {/* Roaming Animals in the Farm-Side Meadow */}
         {meadowAnimals.map((item) => {
-          const point = meadowRoamPositions[item.key] ?? { dx: 60, dy: 30, flip: false };
-          const baseLeft = (layout.ranchStartCol + 0.8) * TILE_PX;
+          const point = meadowRoamPositions[item.key] ?? { dx: 40, dy: 30, flip: false };
+          const baseLeft = (layout.maxCol + 1.0) * TILE_PX;
           const baseTop = 9 * TILE_PX;
           const species = item.pet ? item.pet.species : item.breeder!.species;
           const rarity = item.pet ? normalizeRarity(item.pet.rarity) : undefined;
@@ -1236,7 +1336,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
           return null;
         })}
 
-        {/* Right Zone: Farm Market Stall */}
+        {/* Farm East Gate: Farm Market Stall */}
         <div
           className={`pointer-events-none absolute z-10 flex flex-col items-center justify-center transition-opacity duration-150 ${
             isPlayerInsideArea(
@@ -1269,41 +1369,6 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             <FarmStallSprite size={48} />
             <span className="-mt-1 rounded bg-[#FFFDF7]/95 px-1.5 py-0.5 text-[9px] font-bold text-[#5C4028] shadow-xs whitespace-nowrap">
               แผงขายของ NPC
-            </span>
-          </button>
-        </div>
-
-        {/* Right Zone: Dungeon Portal Arch (Clickable -> Opens Dungeon Modal) */}
-        <div
-          style={{
-            left: layout.dungeonPortal.col * TILE_PX,
-            top: layout.dungeonPortal.row * TILE_PX,
-            width: layout.dungeonPortal.size * TILE_PX,
-            height: layout.dungeonPortal.size * TILE_PX,
-          }}
-          className={`pointer-events-none absolute z-10 transition-opacity duration-150 ${
-            isPlayerInsideArea(
-              layout.dungeonPortal.row,
-              layout.dungeonPortal.col,
-              layout.dungeonPortal.size
-            )
-              ? 'opacity-65'
-              : 'opacity-100'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              walkToPointerTile(e.clientX, e.clientY);
-              onOpenDungeon();
-            }}
-            title="คลิกเพื่อเข้าสู่ดันเจียนต่อสู้บอส 4 ระดับ"
-            className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-1 focus:outline-none"
-          >
-            <DungeonPortalSprite />
-            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-md border border-purple-400 bg-[#1E1B4B] px-2 py-0.5 text-[10px] font-bold text-amber-200 shadow-md whitespace-nowrap">
-              ทางเข้าดันเจียน
             </span>
           </button>
         </div>
@@ -1384,7 +1449,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
         {/* Player Character Sprite rendered cleanly IN FRONT of all buildings/structures */}
         <div
-          className={`pointer-events-none absolute z-40 transition-all ease-out ${
+          className={`pointer-events-none absolute z-[60] transition-all ease-out ${
             hasSpeedAura ? 'duration-[95ms]' : 'duration-150'
           }`}
           style={{
@@ -1392,6 +1457,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             top: playerPos.row * TILE_PX - 12,
             width: TILE_PX + 8,
             height: TILE_PX + 8,
+            zIndex: 60,
           }}
         >
           {popups
@@ -1426,102 +1492,237 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         </div>
       </div>
 
-      {/* Floating Bottom-Left/Center Tool & Action Dock */}
+      {/* 1. Top-Left HUD: Coins, House Level (clickable), and Expand Land */}
       <div
-        className="pointer-events-none absolute bottom-3 left-3 right-3 sm:right-[272px] z-30 flex flex-col items-start sm:items-center gap-2"
+        className="pointer-events-none fixed top-3 left-3 z-30 flex flex-col items-start gap-1.5 max-w-[calc(100vw-180px)]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Anchored NPC Order Popover Card */}
-        {isNpcOrderOpen && npcCustomer && npcOrderDetails && (
-          <div className="pointer-events-auto w-[340px] max-w-full rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7]/96 p-4 shadow-2xl">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#EADBC8] bg-[#FAF4EA]">
-                  <NpcCustomerSprite persona={npcCustomer.persona} size={40} />
-                </div>
-                <div>
-                  <p className="font-display text-sm font-bold text-[#3B2818]">
-                    {npcCustomer.persona.nameTh}
-                  </p>
-                  <p className="text-[11px] text-[#7A5E42] tabular-nums">
-                    {npcCustomer.persona.roleTh} · รออีก {npcOrderDetails.remainingWaitSec} วิ
-                  </p>
-                </div>
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-[#DFCBB0]/85 bg-[#FFFDF7]/86 px-3 py-2 shadow-lg">
+          {/* Coins */}
+          <div
+            className="inline-flex items-center gap-1.5 pr-1 text-sm font-bold text-[#3B2818] tabular-nums whitespace-nowrap"
+            title="จำนวนเงินคงเหลือ"
+          >
+            <Coins className="h-4 w-4 text-amber-500 shrink-0" />
+            <span className="font-display">{coins.toLocaleString('th-TH')}</span>
+            <span className="text-xs font-semibold text-[#7A5E42]">บาท</span>
+          </div>
+
+          <div className="h-5 w-px bg-[#DFCBB0]" aria-hidden="true" />
+
+          {/* House Level (opens infinite house upgrade modal) */}
+          <button
+            type="button"
+            onClick={onOpenHouseModal}
+            title="คลิกเพื่ออัปเกรดบ้าน"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-[#3B2818] hover:bg-amber-100 cursor-pointer whitespace-nowrap tabular-nums transition-colors"
+          >
+            <Home className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+            <span>บ้าน Lv.{houseLevel}</span>
+          </button>
+
+          {/* Expand Land */}
+          <button
+            type="button"
+            onClick={onExpandLand}
+            title={`ขยายพื้นที่ฟาร์ม (${farmSize}×${farmSize} → ${expansionCost.nextFarmSize}×${expansionCost.nextFarmSize}) · ไม้ ${materials.plank}/${expansionCost.planks} · หมุด ${materials.peg}/${expansionCost.pegs} · เงิน ${coins.toLocaleString('th-TH')}/${expansionCost.coins.toLocaleString('th-TH')}฿`}
+            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-bold transition-colors whitespace-nowrap tabular-nums cursor-pointer ${
+              canExpand
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
+                : 'border border-[#E6D6C0] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#EFE3D2]'
+            }`}
+          >
+            <Expand className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              ขยายพื้นที่ {farmSize}×{farmSize}→{expansionCost.nextFarmSize}×{expansionCost.nextFarmSize}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. Top-Right HUD: Camera Zoom Controls (+ / Reset / -) */}
+      <div
+        className="pointer-events-none fixed top-3 right-3 z-30"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="pointer-events-auto inline-flex items-center gap-1 rounded-2xl border border-[#DFCBB0]/85 bg-[#FFFDF7]/86 p-1 shadow-lg"
+          role="group"
+          aria-label="ปุ่มซูมเข้า-ออกมุมกล้อง"
+        >
+          <button
+            type="button"
+            onClick={handleZoomOut}
+            disabled={isMinZoom}
+            title="ซูมออก (เห็นภาพรวมฟาร์ม)"
+            aria-label="ซูมออก"
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
+              isMinZoom
+                ? 'text-stone-400 cursor-not-allowed'
+                : 'bg-[#FAF4EA] text-[#3B2818] hover:bg-[#EFE3D2] cursor-pointer'
+            }`}
+          >
+            <ZoomOut className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleZoomReset}
+            title="รีเซ็ตระยะซูมมาตรฐาน (100%)"
+            aria-label="รีเซ็ตระยะซูมมาตรฐาน"
+            className="inline-flex h-9 min-w-[52px] items-center justify-center rounded-xl border border-[#E6D6C0] bg-white/90 px-2 text-xs font-bold text-[#3B2818] hover:bg-[#FAF4EA] cursor-pointer tabular-nums"
+          >
+            {zoomDisplayPct}%
+          </button>
+
+          <button
+            type="button"
+            onClick={handleZoomIn}
+            disabled={isMaxZoom}
+            title="ซูมเข้า (ดูตัวละครและออร่าใกล้ๆ)"
+            aria-label="ซูมเข้า"
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
+              isMaxZoom
+                ? 'text-stone-400 cursor-not-allowed'
+                : 'bg-[#5C3D24] text-white hover:bg-[#4A301C] cursor-pointer'
+            }`}
+          >
+            <ZoomIn className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Secret GM / Admin Access Button at Bottom-Left Corner */}
+      <div
+        className="pointer-events-none fixed bottom-[76px] left-3 z-30"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onOpenGmPrompt}
+          title="เข้าสู่ระบบผู้ดูแล (GM)"
+          aria-label="ปุ่ม GM สำหรับผู้ดูแลระบบ"
+          className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-[#DFCBB0]/80 bg-[#FFFDF7]/80 px-2.5 py-1.5 text-[11px] font-bold text-[#5C4028] shadow-md hover:bg-[#FFFDF7] hover:text-[#3B2818] cursor-pointer transition-colors"
+        >
+          <Settings className="h-3.5 w-3.5 text-[#7A5E42]" />
+          <span>GM</span>
+        </button>
+      </div>
+
+      {/* Anchored NPC Order Popover Card (only opens when clicking NPC customer/stall on map) */}
+      {isNpcOrderOpen && npcCustomer && npcOrderDetails && (
+        <div
+          className="pointer-events-auto fixed bottom-[120px] left-3 z-30 w-[320px] max-w-[calc(100vw-24px)] rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7]/96 p-4 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#EADBC8] bg-[#FAF4EA]">
+                <NpcCustomerSprite persona={npcCustomer.persona} size={40} />
               </div>
-              <button
-                type="button"
-                onClick={() => setIsNpcOrderOpen(false)}
-                className="rounded-lg p-1 text-[#7A5E42] hover:bg-[#FAF4EA] cursor-pointer"
-                aria-label="ปิดออเดอร์ NPC"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div>
+                <p className="font-display text-sm font-bold text-[#3B2818]">
+                  {npcCustomer.persona.nameTh}
+                </p>
+                <p className="text-[11px] text-[#7A5E42] tabular-nums">
+                  {npcCustomer.persona.roleTh} · รออีก {npcOrderDetails.remainingWaitSec} วิ
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsNpcOrderOpen(false)}
+              className="rounded-lg p-1 text-[#7A5E42] hover:bg-[#FAF4EA] cursor-pointer"
+              aria-label="ปิดออเดอร์ NPC"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-            <div className="mt-3 rounded-xl border border-[#EADBC8] bg-[#FAF4EA] p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-2 text-xs font-bold text-[#3B2818]">
-                  {renderNpcItemIcon(npcCustomer, 24)}
-                  <span>
-                    ขอซื้อ {npcOrderDetails.itemNameTh} ×{npcCustomer.quantity}
-                  </span>
-                </span>
-                <span
-                  className={`text-xs font-bold tabular-nums ${
-                    npcOrderDetails.canSell ? 'text-emerald-700' : 'text-rose-700'
-                  }`}
-                >
-                  มี {npcOrderDetails.ownedCount} / {npcCustomer.quantity}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between text-[11px] text-[#5C4028] tabular-nums border-t border-[#E6D6C0] pt-2">
-                <span>เงินที่จะได้รับ:</span>
-                <strong className="text-amber-800">+{npcCustomer.totalPrice} บาท</strong>
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-emerald-800">
+          <div className="mt-3 rounded-xl border border-[#EADBC8] bg-[#FAF4EA] p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-xs font-bold text-[#3B2818]">
+                {renderNpcItemIcon(npcCustomer, 24)}
                 <span>
-                  รางวัลพิเศษ (สุ่ม {buildingBuffs.npcBonusMultiplier > 1 ? '×2 โกดัง!' : '1 ชิ้น'}):
+                  ขอซื้อ {npcOrderDetails.itemNameTh} ×{npcCustomer.quantity}
                 </span>
-                <span className="font-semibold">ไม้กระดาน / ตะปู / หมุดปักเขต</span>
-              </div>
-            </div>
-
-            <div className="mt-3 flex items-center gap-2">
-              <button
-                type="button"
-                disabled={!npcOrderDetails.canSell}
-                onClick={() => {
-                  onSellToNpc();
-                  setIsNpcOrderOpen(false);
-                }}
-                className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  npcOrderDetails.canSell
-                    ? 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer'
-                    : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+              </span>
+              <span
+                className={`text-xs font-bold tabular-nums ${
+                  npcOrderDetails.canSell ? 'text-emerald-700' : 'text-rose-700'
                 }`}
               >
-                {npcOrderDetails.canSell
-                  ? `ขายให้ลูกค้า (+${npcCustomer.totalPrice}฿)`
-                  : 'สินค้ายังไม่พอ'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onDismissNpc();
-                  setIsNpcOrderOpen(false);
-                }}
-                className="min-h-[38px] rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-3 py-1.5 text-xs font-semibold text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer whitespace-nowrap"
-              >
-                ขอผ่าน
-              </button>
+                มี {npcOrderDetails.ownedCount} / {npcCustomer.quantity}
+              </span>
             </div>
+
+            <div className="flex items-center justify-between text-[11px] text-[#5C4028] tabular-nums border-t border-[#E6D6C0] pt-2">
+              <span>เงินที่จะได้รับ:</span>
+              <strong className="text-amber-800">+{npcCustomer.totalPrice} บาท</strong>
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-emerald-800">
+              <span>
+                รางวัลพิเศษ (สุ่ม {buildingBuffs.npcBonusMultiplier > 1 ? '×2 โกดัง!' : '1 ชิ้น'}):
+              </span>
+              <span className="font-semibold">ไม้กระดาน / ตะปู / หมุดปักเขต</span>
+            </div>
+          </div>
+
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              disabled={!npcOrderDetails.canSell}
+              onClick={() => {
+                onSellToNpc();
+                setIsNpcOrderOpen(false);
+              }}
+              className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                npcOrderDetails.canSell
+                  ? 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer'
+                  : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+              }`}
+            >
+              {npcOrderDetails.canSell
+                ? `ขายให้ลูกค้า (+${npcCustomer.totalPrice}฿)`
+                : 'สินค้ายังไม่พอ'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onDismissNpc();
+                setIsNpcOrderOpen(false);
+              }}
+              className="min-h-[38px] rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-3 py-1.5 text-xs font-semibold text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer whitespace-nowrap"
+            >
+              ขอผ่าน
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Bottom-Right HUD: Build Drawer, Quick Farm Actions & Build Button */}
+      <aside
+        aria-label="แผงปุ่มลัดจัดการแปลงผักและก่อสร้าง"
+        className="pointer-events-none fixed bottom-[76px] right-3 z-30 flex flex-col items-end gap-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Active Build Mode Hint */}
+        {buildKind && (
+          <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-amber-400 bg-amber-50/96 px-3 py-1.5 text-xs font-bold text-amber-950 shadow-lg">
+            <span>กำลังวาง: {BUILDINGS[buildKind].nameTh} (คลิกช่องหญ้าในฟาร์ม)</span>
+            <button
+              type="button"
+              onClick={() => onSelectBuildKind(null)}
+              className="rounded-lg bg-amber-500/25 px-2 py-0.5 text-[11px] font-bold hover:bg-amber-500/40 cursor-pointer"
+            >
+              ยกเลิก
+            </button>
           </div>
         )}
 
         {/* Anchored Floating Build Drawer */}
         {isBuildMenuOpen && (
-          <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-amber-300 bg-[#FFFDF7]/96 p-3.5 shadow-2xl">
+          <div className="pointer-events-auto w-[min(92vw,720px)] rounded-2xl border border-amber-300 bg-[#FFFDF7]/96 p-3.5 shadow-2xl">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-display text-sm font-bold text-[#3B2818]">
@@ -1544,7 +1745,10 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
               </button>
             </div>
 
-            <div className="grid max-h-[42vh] overflow-y-auto pr-1 grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
+            <div
+              data-hud-scrollable="true"
+              className="grid max-h-[38vh] overflow-y-auto pr-1 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2"
+            >
               {BUILDING_ORDER.map((kind) => {
                 const def = BUILDINGS[kind];
                 const isSelected = buildKind === kind;
@@ -1616,193 +1820,6 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
           </div>
         )}
 
-        {/* Translucent Floating Bottom Tool & Action Dock */}
-        <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/94 px-3 py-2 shadow-xl">
-          {/* Primary Tools */}
-          <button
-            type="button"
-            onClick={() => {
-              onSelectBuildKind(null);
-              setIsBuildMenuOpen(false);
-              onSelectTool('SMART');
-            }}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              !buildKind && activeTool === 'SMART'
-                ? 'border-[#8B5E3C] bg-[#5C3D24] text-white'
-                : 'border-[#E6D6C0] bg-[#FAF4EA] text-[#4A3525] hover:bg-[#F2E7D6]'
-            }`}
-          >
-            <Hand className="h-3.5 w-3.5" />
-            <span>มือ</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              onSelectBuildKind(null);
-              setIsBuildMenuOpen(false);
-              onSelectTool('WATER');
-            }}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              !buildKind && activeTool === 'WATER'
-                ? 'border-sky-600 bg-sky-600 text-white'
-                : 'border-[#E6D6C0] bg-[#FAF4EA] text-[#4A3525] hover:bg-sky-50'
-            }`}
-          >
-            <Droplets className="h-3.5 w-3.5" />
-            <span>รดน้ำ</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              onSelectBuildKind(null);
-              setIsBuildMenuOpen(false);
-              onSelectTool('HARVEST');
-            }}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              !buildKind && activeTool === 'HARVEST'
-                ? 'border-emerald-700 bg-emerald-600 text-white'
-                : 'border-[#E6D6C0] bg-[#FAF4EA] text-[#4A3525] hover:bg-emerald-50'
-            }`}
-          >
-            <Sprout className="h-3.5 w-3.5" />
-            <span>เก็บ</span>
-          </button>
-
-          <div className="h-6 w-px bg-[#DFCBB0] shrink-0" aria-hidden="true" />
-
-          {/* Seed Hotbar */}
-          {CROP_ORDER.map((cropId) => {
-            const crop = CROPS[cropId];
-            const count = seeds[cropId];
-            const toolKey: ActiveTool = `SEED_${cropId}`;
-            const isSelected = !buildKind && activeTool === toolKey;
-
-            return (
-              <button
-                key={cropId}
-                type="button"
-                onClick={() => {
-                  onSelectBuildKind(null);
-                  setIsBuildMenuOpen(false);
-                  onSelectTool(toolKey);
-                }}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  isSelected
-                    ? 'border-amber-600 bg-amber-100 text-amber-950 ring-2 ring-amber-400/70'
-                    : count > 0
-                    ? 'border-[#E6D6C0] bg-[#FAF4EA] text-[#4A3525] hover:bg-[#F3E7D4]'
-                    : 'border-stone-200 bg-stone-50 text-stone-400 hover:bg-stone-100'
-                }`}
-              >
-                <SeedPacketIcon cropId={cropId} size={18} />
-                <span className="hidden sm:inline">{crop.nameTh}</span>
-                <span className="tabular-nums rounded bg-white/90 px-1.5 py-0.5 text-[11px] text-[#4A3525]">
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-
-          <div className="h-6 w-px bg-[#DFCBB0] shrink-0" aria-hidden="true" />
-
-          {/* Build Mode Button */}
-          <button
-            type="button"
-            onClick={toggleBuildMenu}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              isBuildMenuOpen
-                ? 'bg-amber-500 text-amber-950 shadow-xs'
-                : 'border border-[#8B5E3C] bg-[#5C3D24] text-white hover:bg-[#4A301C]'
-            }`}
-          >
-            <Hammer className="h-3.5 w-3.5" />
-            <span>สร้างของ</span>
-          </button>
-
-          {/* Infinite Land Expansion Button with Next Size & Scaling Cost */}
-          <button
-            type="button"
-            onClick={onExpandLand}
-            title={`ขยายพื้นที่ฟาร์ม (${farmSize}×${farmSize} → ${expansionCost.nextFarmSize}×${expansionCost.nextFarmSize}) · ไม้ ${materials.plank}/${expansionCost.planks} · หมุด ${materials.peg}/${expansionCost.pegs} · เงิน ${coins.toLocaleString('th-TH')}/${expansionCost.coins.toLocaleString('th-TH')}฿`}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
-              canExpand
-                ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
-                : 'bg-amber-50 text-amber-950 border border-amber-300 hover:bg-amber-100'
-            }`}
-          >
-            <Expand className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              ขยายพื้นที่ {farmSize}×{farmSize}→{expansionCost.nextFarmSize}×{expansionCost.nextFarmSize}
-            </span>
-            <span
-              className={`rounded-lg px-1.5 py-0.5 text-[10px] font-bold ${
-                canExpand ? 'bg-black/20 text-white' : 'bg-white text-[#5C4028] border border-amber-200'
-              }`}
-            >
-              ไม้ {materials.plank}/{expansionCost.planks} · หมุด {materials.peg}/{expansionCost.pegs} · {expansionCost.coins.toLocaleString('th-TH')}฿
-            </span>
-          </button>
-
-          {/* Pet Manager Button */}
-          <button
-            type="button"
-            onClick={() => onOpenPetManager()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
-          >
-            <PawPrint className="h-3.5 w-3.5 text-amber-700" />
-            <span>สัตว์ ({pets.length})</span>
-          </button>
-
-          {/* NPC Customer Live Indicator / Trade Trigger */}
-          {npcCustomer && npcOrderDetails ? (
-            <button
-              type="button"
-              onClick={() => {
-                onWalkToZone('DUNGEON');
-                setIsNpcOrderOpen(true);
-              }}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                npcOrderDetails.canSell
-                  ? 'border-emerald-400 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                  : 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-              }`}
-            >
-              <UserCheck className="h-3.5 w-3.5 text-amber-600" />
-              <span>
-                {npcCustomer.persona.nameTh} (+{npcCustomer.totalPrice}฿)
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onWalkToZone('DUNGEON')}
-              title={lastNpcRewardNote ?? `ลูกค้า NPC คนถัดไปในอีก ${nextNpcSec} วินาที`}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-2.5 py-1.5 text-[11px] font-medium text-[#5C4028] hover:bg-[#EFE3D2] whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
-            >
-              {lastNpcRewardNote ? (
-                <>
-                  <Gift className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>{lastNpcRewardNote}</span>
-                </>
-              ) : (
-                <>
-                  <MapPin className="h-3.5 w-3.5 text-amber-600" />
-                  <span>NPC {nextNpcSec}วิ</span>
-                </>
-              )}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Floating Bottom-Right Quick Farm Actions HUD (Plant All / Water All / Harvest All) */}
-      <aside
-        aria-label="แผงปุ่มลัดจัดการแปลงผัก"
-        className="pointer-events-none absolute bottom-[68px] sm:bottom-3 right-3 z-30 flex flex-col items-end gap-1.5"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Floating Money & Warning Popups anchored above Quick Farm Actions */}
         <div className="relative h-0 w-full">
           {popups
@@ -1825,44 +1842,11 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             ))}
         </div>
 
-        {(cropPriceMultiplier > 1 ||
-          buildingBuffs.growthReductionPct > 0 ||
-          buildingBuffs.petStatBonusPct > 0 ||
-          buildingBuffs.warehouseCount > 0) && (
-          <div className="pointer-events-auto max-w-[260px] rounded-xl border border-purple-300 bg-gradient-to-r from-amber-50/95 via-purple-50/95 to-rose-50/95 px-2.5 py-1.5 text-[10px] font-bold text-purple-950 shadow-md space-y-0.5 tabular-nums">
-            <div className="flex items-center gap-1">
-              <Sparkles className="h-3.5 w-3.5 text-fuchsia-600 shrink-0" />
-              <span>
-                บัฟฟาร์ม: บ้าน+{buildingBuffs.houseIncomePct}%
-                {buildingBuffs.windmillBonusPct > 0 ? ` · โรงสี+${buildingBuffs.windmillBonusPct}%` : ''}
-                {cropPriceMultiplier > 1 ? ` (ผัก×${cropPriceMultiplier})` : ''}
-              </span>
-            </div>
-            {(buildingBuffs.growthReductionPct > 0 ||
-              buildingBuffs.petStatBonusPct > 0 ||
-              buildingBuffs.warehouseCount > 0) && (
-              <p className="text-[10px] text-[#5C4028]">
-                {[
-                  buildingBuffs.growthReductionPct > 0
-                    ? `น้ำพุ -${buildingBuffs.growthReductionPct}% เวลาโต`
-                    : null,
-                  buildingBuffs.petStatBonusPct > 0
-                    ? `รูปปั้น +${buildingBuffs.petStatBonusPct}% พลังสัตว์`
-                    : null,
-                  buildingBuffs.warehouseCount > 0 ? 'โกดัง ×2 ไอเทม NPC' : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="pointer-events-auto w-[256px] rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/94 p-2.5 shadow-xl">
+        <div className="pointer-events-auto w-[256px] rounded-2xl border border-[#DFCBB0]/85 bg-[#FFFDF7]/86 p-2.5 shadow-xl">
           {/* Header + Seed Chooser for Plant All */}
           <div className="mb-2 flex items-center justify-between gap-1.5">
             <span className="font-display text-[11px] font-bold text-[#3B2818] whitespace-nowrap">
-              จัดการแปลงผัก &amp; สัตว์ด่วน
+              คำสั่งด่วน &amp; ก่อสร้าง
             </span>
             <div className="flex items-center gap-1" role="group" aria-label="เลือกเมล็ดสำหรับปลูกทั้งหมด">
               {CROP_ORDER.map((cid) => {
@@ -1887,14 +1871,14 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             </div>
           </div>
 
-          {/* 4 Quick Farm & Pet Action Buttons */}
+          {/* Quick Farm Actions + Build Button */}
           <div className="flex flex-col gap-1.5">
             {/* 1. Plant All */}
             <button
               type="button"
               disabled={emptyPlotsCount === 0}
               onClick={() => onPlantAll(plantAllCropId)}
-              className={`flex w-full min-h-[36px] items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all tabular-nums ${
+              className={`flex w-full min-h-[34px] items-center justify-between gap-2 rounded-xl px-3 py-1 text-xs font-semibold transition-all tabular-nums ${
                 emptyPlotsCount === 0
                   ? 'border border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
                   : coins < totalPlantCost
@@ -1904,9 +1888,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             >
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 <Sprout className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  ปลูกทั้งหมด ({emptyPlotsCount})
-                </span>
+                <span>ปลูกทั้งหมด ({emptyPlotsCount})</span>
               </span>
               <span className="text-[11px] opacity-90 whitespace-nowrap">
                 {emptyPlotsCount > 0 ? `${totalPlantCost.toLocaleString('th-TH')}฿` : 'เต็ม'}
@@ -1918,7 +1900,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
               type="button"
               disabled={needsWaterCount === 0}
               onClick={onWaterAll}
-              className={`flex w-full min-h-[36px] items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all tabular-nums ${
+              className={`flex w-full min-h-[34px] items-center justify-between gap-2 rounded-xl px-3 py-1 text-xs font-semibold transition-all tabular-nums ${
                 needsWaterCount === 0
                   ? 'border border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
                   : 'bg-sky-600 text-white hover:bg-sky-700 shadow-xs cursor-pointer'
@@ -1933,12 +1915,12 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
               </span>
             </button>
 
-            {/* 3. Harvest All -> Store into Inventory */}
+            {/* 3. Harvest All */}
             <button
               type="button"
               disabled={readyHarvestCount === 0}
               onClick={onHarvestAll}
-              className={`flex w-full min-h-[36px] items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all tabular-nums ${
+              className={`flex w-full min-h-[34px] items-center justify-between gap-2 rounded-xl px-3 py-1 text-xs font-semibold transition-all tabular-nums ${
                 readyHarvestCount === 0
                   ? 'border border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
                   : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs cursor-pointer'
@@ -1946,20 +1928,20 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             >
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 <Package className="h-3.5 w-3.5 shrink-0" />
-                <span>เก็บเกี่ยวทั้งหมด ({readyHarvestCount})</span>
+                <span>เก็บผักทั้งหมด ({readyHarvestCount})</span>
               </span>
               <span className="text-[11px] font-bold whitespace-nowrap">
-                {readyHarvestCount > 0 ? `+${readyHarvestCount} เข้าคลัง` : '0 ชิ้น'}
+                {readyHarvestCount > 0 ? `+${readyHarvestCount}` : '0'}
               </span>
             </button>
 
-            {/* 4. Collect All Pet Products -> Instant Coins + Inventory */}
+            {/* 4. Collect All Pet Products */}
             <button
               type="button"
               disabled={readyPets.length === 0}
               onClick={onCollectAllPets}
               title="เก็บผลผลิตจากสัตว์เลี้ยงทุกตัวในฟาร์มพร้อมรับเงินทันที"
-              className={`flex w-full min-h-[38px] items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs font-bold transition-all tabular-nums ${
+              className={`flex w-full min-h-[34px] items-center justify-between gap-2 rounded-xl px-3 py-1 text-xs font-bold transition-all tabular-nums ${
                 readyPets.length === 0
                   ? 'border border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
                   : 'bg-gradient-to-r from-amber-500 to-orange-500 text-amber-950 hover:from-amber-400 hover:to-orange-400 shadow-sm cursor-pointer'
@@ -1976,6 +1958,22 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   ? `+${readyPetPayout.toLocaleString('th-TH')}฿`
                   : 'รอผลิต'}
               </span>
+            </button>
+
+            <div className="my-0.5 h-px bg-[#DFCBB0]" aria-hidden="true" />
+
+            {/* 5. Build Toggle */}
+            <button
+              type="button"
+              onClick={toggleBuildMenu}
+              className={`flex w-full min-h-[36px] items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                isBuildMenuOpen || buildKind
+                  ? 'bg-amber-500 text-amber-950 shadow-xs'
+                  : 'border border-[#8B5E3C] bg-[#5C3D24] text-white hover:bg-[#4A301C]'
+              }`}
+            >
+              <Hammer className="h-3.5 w-3.5" />
+              <span>{isBuildMenuOpen ? 'ปิดเมนูก่อสร้าง' : 'ก่อสร้าง & ตกแต่งฟาร์ม'}</span>
             </button>
           </div>
         </div>

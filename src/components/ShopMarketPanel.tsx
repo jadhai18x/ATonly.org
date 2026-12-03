@@ -13,7 +13,7 @@ import {
   CHARACTER_AURAS,
   CHARACTER_AURA_ORDER,
   COSMIC_TITLES,
-  COSMIC_TITLE_ORDER,
+  DIVINE_BOX_TITLE_ORDER,
   CROPS,
   CROP_ORDER,
   CharacterAuraId,
@@ -885,7 +885,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                       </div>
                     );
                   })}
-                  {COSMIC_TITLE_ORDER.map((id) => {
+                  {DIVINE_BOX_TITLE_ORDER.map((id) => {
                     const owned = unlockedTitles.includes(id);
                     const def = COSMIC_TITLES[id];
                     return (

@@ -284,6 +284,7 @@ interface DungeonArenaProps {
   onPlayHeal: () => void;
   onPlayVictory: () => void;
   onPlayFail: () => void;
+  adminCommand?: { nonce: number; type: 'RESET_DAILY' | 'WARP_TOWER_100' } | null;
 }
 
 const STANDARD_TIERS: DungeonTier[] = ['low', 'mid', 'high', 'abyssal'];
@@ -550,6 +551,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   onPlayHeal,
   onPlayVictory,
   onPlayFail,
+  adminCommand = null,
 }) => {
   const [subTab, setSubTab] = useState<DungeonSubTab>('MAIN_DUNGEON');
   const [selectedTier, setSelectedTier] = useState<DungeonTier>(loadSavedTier);
@@ -695,6 +697,23 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     const interval = window.setInterval(checkDateRollover, 30000);
     return () => window.clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (!adminCommand) return;
+    if (adminCommand.type === 'RESET_DAILY') {
+      const fresh = buildFreshDailyTracker(getLocalDateKey());
+      setDailyTracker(fresh);
+      setDailyResetNotice('Admin: รีเซ็ตสิทธิ์ลงดันเจียนอาวุธ & ชุดเกราะครบทุกระดับเป็น 5/5 ครั้งแล้ว!');
+      window.setTimeout(() => setDailyResetNotice(null), 3500);
+    } else if (adminCommand.type === 'WARP_TOWER_100') {
+      setTowerProgress({ highestClearedFloor: 100, selectedFloor: 100 });
+      setTowerBracket(9);
+      setSubTab('ENDLESS_TOWER');
+      setPhase('PREP');
+      setActiveBattleMode('BOSS');
+      setActiveTowerFloor(null);
+    }
+  }, [adminCommand?.nonce, adminCommand?.type]);
 
   const allBaseBosses = useMemo(
     () => [...DUNGEON_BOSSES, ...EQUIPMENT_DUNGEON_BOSSES, ...EXTREME_ABYSS_BOSSES],

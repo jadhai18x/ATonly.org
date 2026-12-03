@@ -2,25 +2,27 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { User } from '@supabase/supabase-js';
 import {
   Anvil,
+  ArrowLeft,
+  Building2,
   Coins,
-  Crown,
-  Flame,
-  FlaskConical,
   HelpCircle,
+  Lock,
   LogIn,
   LogOut,
-  MapPin,
   Package,
   PawPrint,
+  RefreshCw,
   RotateCcw,
-  Shield,
+  Settings,
   ShieldCheck,
   Sparkles,
+  Sprout,
   Store,
   Swords,
   User as UserIcon,
   Volume2,
   VolumeX,
+  Wrench,
   X,
 } from 'lucide-react';
 import { AdminDashboardModal } from './components/AdminDashboardModal';
@@ -73,9 +75,12 @@ import {
   DIVINE_ASCENSION_BOX_PRICE,
   DIVINE_ASCENSION_JACKPOT_RATE,
   DIVINE_ASCENSION_PITY_MAX,
+  DIVINE_BOX_TITLE_ORDER,
   DRAGON_POTION_PRICE,
+  DUNGEON_TIER_ORDER,
   DivineGachaPullEntry,
   ENHANCE_STONE_PRICE,
+  EQUIPMENT_DUNGEON_BOSSES,
   EQUIPMENT_ITEMS,
   FRUIT_SELL_PRICE,
   FRUIT_TREE_INTERVAL_SEC,
@@ -132,10 +137,10 @@ import {
   getHouseUpgradeConfig,
   getNextFusionTier,
   getPetProductReward,
+  getPetProductionSeconds,
   getPetUpgradeStatGains,
   getWorldLayout,
   isTileUnlocked,
-  isTileWalkable,
   normalizeExpansionNumbers,
   normalizeRarity,
   openTowerPetBox,
@@ -256,6 +261,7 @@ function loadSavedState(): GameState {
         Math.min(DIVINE_ASCENSION_PITY_MAX, Number(parsed.divineGachaPity ?? 0) || 0)
       ),
       divineGachaTotalPulls: Math.max(0, Number(parsed.divineGachaTotalPulls ?? 0) || 0),
+      isAdminMode: Boolean(parsed.isAdminMode),
       ascensionPity: {
         godS: Math.max(0, Number(parsed.ascensionPity?.godS ?? 0) || 0),
         godSS: Math.max(0, Number(parsed.ascensionPity?.godSS ?? 0) || 0),
@@ -311,8 +317,8 @@ function loadSavedState(): GameState {
       motherBreeder: parsed.motherBreeder ?? null,
       offspring: Array.isArray(parsed.offspring)
         ? parsed.offspring.map((pet) => {
-            const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, Number(pet.level ?? 1) || 1));
-            const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[lvl] ?? 15;
+            const lvl = Math.max(1, Math.min(99, Math.floor(Number(pet.level ?? 1) || 1)));
+            const intervalSec = getPetProductionSeconds(lvl);
             const species = ANIMAL_SPECIES[pet.species] ? pet.species : 'pig';
             const rarity = normalizeRarity(pet.rarity);
             const clampedStats = clampPetStatsToRebalance(rarity, {
@@ -458,19 +464,15 @@ function buildRandomNpcOrder(state: GameState, now: number): NpcCustomerOrder {
   };
 }
 
-type ActiveModal =
-  | 'SHOP'
-  | 'INVENTORY'
-  | 'RANCH'
-  | 'DUNGEON'
-  | 'GEAR'
-  | 'CHARACTER'
-  | 'COSMETICS'
-  | null;
+type MainScreenTab = 'FARM' | 'PETS' | 'DUNGEONS' | 'GEAR' | 'SHOP';
+type PetsSubTab = 'MANAGE' | 'BREED' | 'MERGE';
+type ShopSubTab = 'SHOP' | 'COSMETICS' | 'INVENTORY' | 'CHARACTER';
 
 export default function App() {
   const [game, setGame] = useState<GameState>(loadSavedState);
-  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [activeTab, setActiveTab] = useState<MainScreenTab>('FARM');
+  const [petsSubTab, setPetsSubTab] = useState<PetsSubTab>('MANAGE');
+  const [shopSubTab, setShopSubTab] = useState<ShopSubTab>('SHOP');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [activeTool, setActiveTool] = useState<ActiveTool>('SMART');
   const [plantAllCropId, setPlantAllCropId] = useState<CropId>('carrot');
@@ -479,8 +481,8 @@ export default function App() {
   const [gearModalMode, setGearModalMode] = useState<GearPanelMode>('EQUIP');
   const [quickPickerEntityId, setQuickPickerEntityId] = useState<string | null>(null);
   const [popups, setPopups] = useState<FloatingPopup[]>([]);
-  const [statusMessage, setStatusMessage] = useState<string>(
-    'เดินสำรวจได้ 3 โซน (คลิกช่องหญ้าหรือ W A S D) · กล้องจะเลื่อนตามตัวละครอัตโนมัติ'
+  const [, setStatusMessage] = useState<string>(
+    'เดินอิสระได้ทุกจุดในฟาร์มผัก (คลิกช่องหญ้าหรือ W A S D)'
   );
   const [lastBreedOutcome, setLastBreedOutcome] = useState<BreedOutcome | null>(null);
   const [lastFusionOutcome, setLastFusionOutcome] = useState<FusionOutcome | null>(null);
@@ -488,11 +490,10 @@ export default function App() {
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [showHelpModal, setShowHelpModal] = useState<boolean>(false);
   const [showHouseModal, setShowHouseModal] = useState<boolean>(false);
-  const [showPetModal, setShowPetModal] = useState<boolean>(false);
   const [selectedPetId, setSelectedPetId] = useState<string | null>(null);
   const [npcCustomer, setNpcCustomer] = useState<NpcCustomerOrder | null>(null);
   const [nextNpcAtMs, setNextNpcAtMs] = useState<number>(() => Date.now() + 6000);
-  const [lastNpcRewardNote, setLastNpcRewardNote] = useState<string | null>(null);
+  const [, setLastNpcRewardNote] = useState<string | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState<boolean>(false);
 
   // Supabase Auth & Cloud Sync State
@@ -504,6 +505,17 @@ export default function App() {
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
   const [showAdminModal, setShowAdminModal] = useState<boolean>(false);
+
+  // Admin / Developer GM Mode State
+  const [showGmModal, setShowGmModal] = useState<boolean>(false);
+  const [gmPasswordInput, setGmPasswordInput] = useState<string>('');
+  const [gmError, setGmError] = useState<string | null>(null);
+  const [showAdminToolsPanel, setShowAdminToolsPanel] = useState<boolean>(false);
+  const [adminToolsFeedback, setAdminToolsFeedback] = useState<string | null>(null);
+  const [adminDungeonCmd, setAdminDungeonCmd] = useState<{
+    nonce: number;
+    type: 'RESET_DAILY' | 'WARP_TOWER_100';
+  } | null>(null);
 
   const popupCounterRef = useRef(0);
   const skipNextCloudSaveRef = useRef(false);
@@ -686,15 +698,15 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [npcCustomer, nextNpcAtMs]);
 
-  // Close active popup modal with Escape key
+  // Return to main Farm View with Escape key
   useEffect(() => {
-    if (!activeModal) return;
+    if (activeTab === 'FARM') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActiveModal(null);
+      if (e.key === 'Escape') setActiveTab('FARM');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeModal]);
+  }, [activeTab]);
 
   useEffect(() => {
     const current = Date.now();
@@ -779,23 +791,19 @@ export default function App() {
   const handleWalkToTile = useCallback((row: number, col: number) => {
     setGame((prev) => {
       const size = prev.farmSize ?? prev.unlockedSize;
-      if (!isTileWalkable(row, col, size)) return prev;
-      return { ...prev, playerPos: { row, col } };
-    });
-  }, []);
-
-  const handleWalkToZone = useCallback((zone: 'FARM' | 'RANCH' | 'DUNGEON') => {
-    setGame((prev) => {
-      const size = prev.farmSize ?? prev.unlockedSize;
       const layout = getWorldLayout(size);
-      const target =
-        zone === 'FARM'
-          ? { row: 7, col: 5 }
-          : zone === 'RANCH'
-          ? { row: 7, col: layout.ranchStartCol + 4 }
-          : { row: 7, col: layout.dungeonStartCol + 2 };
-      if (!isTileWalkable(target.row, target.col, size)) return prev;
-      return { ...prev, playerPos: target };
+      const clampedRow = Math.max(
+        layout.worldMinRow,
+        Math.min(layout.worldMaxRow, Math.round(row))
+      );
+      const clampedCol = Math.max(
+        layout.worldMinCol,
+        Math.min(layout.worldMaxCol, Math.round(col))
+      );
+      if (prev.playerPos.row === clampedRow && prev.playerPos.col === clampedCol) {
+        return prev;
+      }
+      return { ...prev, playerPos: { row: clampedRow, col: clampedCol } };
     });
   }, []);
 
@@ -970,8 +978,7 @@ export default function App() {
           kind === 'pen' && currentPens === 0
             ? prev.offspring.map((pet) => {
                 if (pet.productReadyAt != null) return pet;
-                const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, pet.level ?? 1));
-                const sec = PET_PRODUCTION_SECONDS_BY_LEVEL[lvl] ?? 15;
+                const sec = getPetProductionSeconds(pet.level);
                 return { ...pet, productReadyAt: now + sec * 1000 };
               })
             : prev.offspring;
@@ -1715,7 +1722,7 @@ export default function App() {
               kind: 'aura' as const,
               id,
             })),
-            ...COSMIC_TITLE_ORDER.filter((id) => !ownedTitles.has(id)).map((id) => ({
+            ...DIVINE_BOX_TITLE_ORDER.filter((id) => !ownedTitles.has(id)).map((id) => ({
               kind: 'title' as const,
               id,
             })),
@@ -2109,7 +2116,8 @@ export default function App() {
     if (petId) {
       setSelectedPetId(petId);
     }
-    setShowPetModal(true);
+    setPetsSubTab('MANAGE');
+    setActiveTab('PETS');
   }, []);
 
   const handleBuyPet = useCallback(
@@ -2292,8 +2300,7 @@ export default function App() {
           prev.houseLevel,
           prev.equippedTitle ?? null
         );
-        const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, target.level ?? 1));
-        const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[lvl] ?? 15;
+        const intervalSec = getPetProductionSeconds(target.level);
 
         farmSound.playHarvest();
         pushPopup(petId, `+${reward.quantity} ${reward.productNameTh}`, 'harvest');
@@ -2384,8 +2391,7 @@ export default function App() {
         nextProducts[reward.productId] =
           (nextProducts[reward.productId] ?? 0) + reward.quantity;
 
-        const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, p.level ?? 1));
-        const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[lvl] ?? 15;
+        const intervalSec = getPetProductionSeconds(p.level);
         return {
           ...p,
           productReadyAt: now + intervalSec * 1000,
@@ -2591,8 +2597,214 @@ export default function App() {
     setStatusMessage('ได้รับเมล็ดแครอทเริ่มต้นฟรี +1 แล้ว!');
   };
 
+  // --- Admin / Developer Max-Out Helper ---
+  const applyAdminMaxOut = useCallback(
+    (prev: GameState, overrideCharacter?: CharacterConfig): GameState => {
+      const now = Date.now();
+      const targetSize = 30;
+      const nextFarmSize = Math.max(prev.farmSize ?? 8, targetSize);
+      const { farmSize, expansionLevel } = normalizeExpansionNumbers(nextFarmSize);
+      const layout = getWorldLayout(farmSize);
+
+      const adminPets: OffspringAnimal[] = [1, 2, 3].map((slot) => ({
+        id: `admin-godsss-${slot}`,
+        name: `เทพดาราเอกภพ (ADMIN #${slot})`,
+        species: 'astral_deity',
+        fatherSpecies: 'astral_deity',
+        motherSpecies: 'astral_deity',
+        rarity: 'godSSS',
+        passiveSkill: 'godsss_omni_double',
+        level: 99,
+        origin: 'bred',
+        productReadyAt: now + 4000,
+        hp: 9999,
+        maxHp: 9999,
+        atk: 999,
+        def: 999,
+        wins: 99,
+        createdAt: now - slot,
+      }));
+
+      const nonAdminPets = prev.offspring.filter((p) => !p.id.startsWith('admin-godsss-'));
+      const mergedOffspring = [...adminPets, ...nonAdminPets].slice(0, 50);
+
+      const adminWeapon: OwnedGearItem = {
+        uid: 'admin-gear-weapon-20',
+        defId: 'eq_weapon_5',
+        quantity: 1,
+        enhanceLevel: MAX_GEAR_ENHANCE_LEVEL,
+        obtainedAt: now,
+      };
+      const adminArmor: OwnedGearItem = {
+        uid: 'admin-gear-armor-20',
+        defId: 'eq_armor_5',
+        quantity: 1,
+        enhanceLevel: MAX_GEAR_ENHANCE_LEVEL,
+        obtainedAt: now,
+      };
+      const filteredGear = prev.gearInventory.filter(
+        (g) => g.uid !== 'admin-gear-weapon-20' && g.uid !== 'admin-gear-armor-20'
+      );
+
+      return {
+        ...prev,
+        isAdminMode: true,
+        character: overrideCharacter ?? prev.character,
+        coins: 999_999_999_999,
+        houseLevel: Math.max(prev.houseLevel ?? 1, 100),
+        unlockedSize: farmSize,
+        farmSize,
+        expansionLevel,
+        playerPos: {
+          row: Math.max(layout.worldMinRow, Math.min(layout.worldMaxRow, prev.playerPos.row)),
+          col: Math.max(layout.worldMinCol, Math.min(layout.worldMaxCol, prev.playerPos.col)),
+        },
+        potions: 9999,
+        dragonPotions: 9999,
+        sacredPotions: 9999,
+        godEssence: 9999,
+        chronoCrystals: 9999,
+        cosmicHearts: 9999,
+        enhanceStones: 9999,
+        advEnhanceStones: 9999,
+        towerPetBoxes: 9999,
+        fruitCount: 9999,
+        seeds: {
+          carrot: 9999,
+          corn: 9999,
+          tomato: 9999,
+        },
+        harvested: {
+          carrot: 9999,
+          corn: 9999,
+          tomato: 9999,
+        },
+        animalProducts: {
+          egg: 9999,
+          milk: 9999,
+          wool: 9999,
+          truffle: 9999,
+          fluff: 9999,
+          dragon_scale: 9999,
+          god_dust: 9999,
+        },
+        materials: {
+          plank: 9999,
+          peg: 9999,
+          nail: 9999,
+          stone: 9999,
+          hammer: 9999,
+        },
+        offspring: mergedOffspring,
+        selectedPartyIds: adminPets.map((p) => p.id),
+        gearInventory: [adminWeapon, adminArmor, ...filteredGear],
+        equippedGear: {
+          weaponUid: adminWeapon.uid,
+          armorUid: adminArmor.uid,
+        },
+        unlockedAuras: [...CHARACTER_AURA_ORDER],
+        unlockedTitles: [...COSMIC_TITLE_ORDER],
+        equippedAura: prev.equippedAura ?? 'heavenly_wings',
+        equippedTitle: 'world_creator_admin',
+      };
+    },
+    []
+  );
+
+  const activateAdminMode = useCallback(
+    (sourceLabel: string, overrideCharacter?: CharacterConfig) => {
+      farmSound.playBreedSuccess();
+      setGame((prev) => applyAdminMaxOut(prev, overrideCharacter));
+      pushPopup('player-hud', 'เปิดโหมด ADMIN สูงสุด!', 'coin');
+      setStatusMessage(
+        `เปิดโหมด Admin (${sourceLabel}) แล้ว! เสกเงิน 999B, บ้าน Lv.100, ฟาร์ม 30×30, ไอเทม 9,999, สัตว์ godSSS Lv.99 & อุปกรณ์ +20 ครบ!`
+      );
+    },
+    [applyAdminMaxOut, pushPopup]
+  );
+
+  const handleGmPasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (gmPasswordInput.trim() === 'admin999') {
+      activateAdminMode('รหัสผ่าน GM');
+      setShowGmModal(false);
+      setGmPasswordInput('');
+      setGmError(null);
+      setShowAdminToolsPanel(true);
+      setAdminToolsFeedback('เปิดใช้งานโหมด Admin สำเร็จ! เสกทุกอย่างตันสูงสุดเรียบร้อยแล้ว');
+    } else {
+      farmSound.playSoftWarn();
+      setGmError('รหัสผ่านไม่ถูกต้อง (กรุณาลองใหม่อีกครั้ง)');
+    }
+  };
+
+  const handleAdminResetDailyDungeons = () => {
+    const today = (() => {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    })();
+    const remaining: Record<string, number> = {};
+    EQUIPMENT_DUNGEON_BOSSES.forEach((b) => {
+      DUNGEON_TIER_ORDER.forEach((tier) => {
+        remaining[getDungeonClearKey(b.id, tier)] = 5;
+      });
+    });
+    try {
+      window.localStorage.setItem(
+        'happy_meadow_dungeon_daily_v2',
+        JSON.stringify({ dateKey: today, remaining })
+      );
+    } catch {
+      // Ignore storage error
+    }
+    const nonce = Date.now();
+    setAdminDungeonCmd({ nonce, type: 'RESET_DAILY' });
+    farmSound.playHarvest();
+    setAdminToolsFeedback('รีเซ็ตสิทธิ์ลงดันเจียนอาวุธ & ชุดเกราะครบทุกระดับเป็น 5/5 แล้ว!');
+  };
+
+  const handleAdminWarpTower100 = () => {
+    try {
+      window.localStorage.setItem(
+        'happy_meadow_tower_progress_v1',
+        JSON.stringify({ highestClearedFloor: 100, selectedFloor: 100 })
+      );
+    } catch {
+      // Ignore storage error
+    }
+    const nonce = Date.now();
+    setAdminDungeonCmd({ nonce, type: 'WARP_TOWER_100' });
+    farmSound.playBreedSuccess();
+    setShowAdminToolsPanel(false);
+    setActiveTab('DUNGEONS');
+    setStatusMessage('วาร์ปไปหอคอย 100 ชั้น (ชั้นที่ 100) เรียบร้อย!');
+  };
+
+  const handleAdminAddCoins = (amount?: number) => {
+    farmSound.playCoin();
+    setGame((prev) => ({
+      ...prev,
+      coins:
+        typeof amount === 'number'
+          ? Math.min(999_999_999_999, Number(prev.coins ?? 0) + amount)
+          : 999_999_999_999,
+    }));
+    setAdminToolsFeedback(
+      typeof amount === 'number'
+        ? `เสกเงินเพิ่ม +${amount.toLocaleString('th-TH')} บาท เรียบร้อย!`
+        : 'เติมเงินสูงสุด 999,999,999,999 บาท เรียบร้อย!'
+    );
+  };
+
   // --- Character Handler ---
   const handleCharacterChange = (next: CharacterConfig) => {
+    if (next.name.trim() === 'ADMINTEST' && !latestGameRef.current.isAdminMode) {
+      activateAdminMode('ชื่อตัวละคร ADMINTEST', next);
+      return;
+    }
     setGame((prev) => ({ ...prev, character: next }));
   };
 
@@ -3564,7 +3776,6 @@ export default function App() {
     setBuildKind(null);
     setQuickPickerEntityId(null);
     setShowHouseModal(false);
-    setShowPetModal(false);
     setSelectedPetId(null);
     setNpcCustomer(null);
     setNextNpcAtMs(Date.now() + 6000);
@@ -3573,38 +3784,21 @@ export default function App() {
     setLastFusionOutcome(null);
     setLastDivinePulls(null);
     setShowResetConfirm(false);
-    setActiveModal('CHARACTER');
+    setShopSubTab('CHARACTER');
+    setActiveTab('SHOP');
     setStatusMessage('เริ่มฟาร์มใหม่เรียบร้อย แต่งตัวตัวละครและเลือกพ่อแม่พันธุ์ได้เลย!');
   };
 
   const isAnyModalOpen = Boolean(
-    activeModal ||
+    activeTab !== 'FARM' ||
       showAuthModal ||
       showAdminModal ||
+      showGmModal ||
+      showAdminToolsPanel ||
       showHouseModal ||
-      showPetModal ||
       showHelpModal ||
       showResetConfirm
   );
-
-  const worldLayout = useMemo(
-    () => getWorldLayout(game.farmSize ?? game.unlockedSize),
-    [game.farmSize, game.unlockedSize]
-  );
-
-  const currentZoneId: 'FARM' | 'RANCH' | 'DUNGEON' =
-    game.playerPos.col < worldLayout.ranchStartCol
-      ? 'FARM'
-      : game.playerPos.col < worldLayout.dungeonStartCol
-      ? 'RANCH'
-      : 'DUNGEON';
-
-  const currentZoneLabel =
-    currentZoneId === 'FARM'
-      ? `โซนฟาร์มผัก (${worldLayout.farmSize}×${worldLayout.farmSize})`
-      : currentZoneId === 'RANCH'
-      ? 'โซนคอกสัตว์'
-      : 'โซนตลาด & ดันเจียน';
 
   const cosmeticBuffs = useMemo(
     () => getCosmeticBuffs(game.equippedTitle ?? null, game.equippedAura ?? null),
@@ -3631,22 +3825,16 @@ export default function App() {
       0
     );
 
-  const modalTitleMap: Record<Exclude<ActiveModal, null>, string> = {
-    SHOP: 'ร้านค้าและตลาดกลาง',
-    INVENTORY: 'คลังเก็บของ (Inventory)',
-    RANCH: 'คอกสัตว์ & โรงผสมพันธุ์',
-    DUNGEON: 'ดันเจียน & ล่าอุปกรณ์',
-    GEAR:
-      gearModalMode === 'BLACKSMITH'
-        ? 'โรงตีเหล็ก (+1 ถึง +20) & อุปกรณ์'
-        : 'อุปกรณ์สวมใส่ (Gear) & โรงตีเหล็ก',
-    CHARACTER: 'ห้องแต่งตัวตัวละคร',
-    COSMETICS: 'แฟชั่น 3D & ฉายาเรืองแสง (Cosmetics & Titles)',
+  const viewTitleMap: Record<Exclude<MainScreenTab, 'FARM'>, string> = {
+    PETS: 'สัตว์เลี้ยง & คอกผสมพันธุ์',
+    DUNGEONS: 'ดันเจียน & หอคอย 100 ชั้น',
+    GEAR: 'โรงตีเหล็ก (+1 ถึง +20) & อุปกรณ์',
+    SHOP: 'ร้านค้า, กล่องสุ่ม 100M & แฟชั่น',
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#527C3E] text-[#2B241D]">
-      {/* Fullscreen Interactive 3-Zone 2.5D/3D Game World with Smooth Camera Follow */}
+    <div className="relative w-screen h-screen overflow-hidden select-none bg-[#527C3E] text-[#2B241D]">
+      {/* Default Main Screen: Fullscreen 2.5D/3D Farm Zone Only */}
       <GridFarmMap
         character={game.character}
         equippedAura={game.equippedAura ?? null}
@@ -3667,28 +3855,18 @@ export default function App() {
         animalProducts={game.animalProducts}
         materials={game.materials}
         npcCustomer={npcCustomer}
-        nextNpcAtMs={nextNpcAtMs}
-        lastNpcRewardNote={lastNpcRewardNote}
         activeTool={activeTool}
         plantAllCropId={plantAllCropId}
         buildKind={buildKind}
         quickPickerEntityId={quickPickerEntityId}
         popups={popups}
         isAnyModalOpen={isAnyModalOpen}
-        onSelectTool={(tool) => {
-          setActiveTool(tool);
-          if (tool.startsWith('SEED_')) {
-            setPlantAllCropId(tool.replace('SEED_', '') as CropId);
-          }
-          setQuickPickerEntityId(null);
-        }}
         onSelectPlantAllCrop={setPlantAllCropId}
         onSelectBuildKind={(kind) => {
           setBuildKind(kind);
           setQuickPickerEntityId(null);
         }}
         onWalkToTile={handleWalkToTile}
-        onWalkToZone={handleWalkToZone}
         onPlaceBuilding={handlePlaceBuilding}
         onExpandLand={handleExpandLand}
         onEntityClick={handleEntityClick}
@@ -3703,412 +3881,256 @@ export default function App() {
         onCollectAllPets={handleCollectAllPetProducts}
         onSellToNpc={handleSellToNpc}
         onDismissNpc={handleDismissNpc}
-        onGoToRanch={() => setActiveModal('RANCH')}
-        onOpenDungeon={() => setActiveModal('DUNGEON')}
+        onGoToRanch={() => {
+          setPetsSubTab('BREED');
+          setActiveTab('PETS');
+        }}
+        onOpenGmPrompt={() => {
+          if (game.isAdminMode) {
+            setAdminToolsFeedback(null);
+            setShowAdminToolsPanel(true);
+          } else {
+            setGmError(null);
+            setGmPasswordInput('');
+            setShowGmModal(true);
+          }
+        }}
       />
 
-      {/* Floating Top HUD (Translucent Overlay, never pushes world down) */}
-      <header className="pointer-events-none fixed top-3 inset-x-3 z-30 flex flex-col items-center gap-2">
-        <div className="pointer-events-auto flex w-full max-w-[1400px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/94 px-3.5 py-2 shadow-lg">
-          {/* Left: Brand + Live Zone Switcher (Walks camera across 3 zones) */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span className="font-display text-base sm:text-lg font-bold tracking-tight text-[#3B2818] whitespace-nowrap">
-              ฟาร์มตามใจฉัน
-            </span>
-            <span className="hidden xl:inline text-xs font-medium text-[#7A5E42] whitespace-nowrap">
-              · {currentZoneLabel}
-            </span>
+      {/* Discreet Cloud Sync Error Banner (only rendered if an error happens) */}
+      {cloudError && activeTab === 'FARM' && (
+        <div className="fixed top-[68px] left-3 z-30 flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50/96 px-3 py-1.5 text-[11px] font-medium text-rose-900 shadow-md">
+          <span>ซิงค์ข้อมูลไม่สำเร็จ: {cloudError}</span>
+          {authUser && (
+            <button
+              type="button"
+              onClick={() => void hydrateCloudForUser(authUser)}
+              className="rounded-md bg-rose-600 px-2 py-0.5 font-semibold text-white hover:bg-rose-700 cursor-pointer"
+            >
+              ลองใหม่
+            </button>
+          )}
+        </div>
+      )}
 
-            <div className="hidden md:flex items-center gap-1 rounded-xl border border-[#E6D6C0] bg-[#FAF4EA]/85 p-0.5">
+      {/* Full-Screen View Overlay when switching to Tabs 2–5 */}
+      {activeTab !== 'FARM' && (
+        <section
+          aria-label={viewTitleMap[activeTab]}
+          className="fixed inset-0 bottom-[66px] z-40 flex flex-col bg-[#F6F9EE]"
+        >
+          {/* Sticky Top Bar with Prominent Back to Farm Button & Utility Actions */}
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFCBB0] bg-[#FFFDF7] px-3 sm:px-6 py-2.5 shadow-xs shrink-0">
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab('FARM')}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#5C3D24] px-3.5 py-1.5 text-xs sm:text-sm font-bold text-white hover:bg-[#4A301C] shadow-xs cursor-pointer whitespace-nowrap transition-colors"
+              >
+                <ArrowLeft className="h-4 w-4 shrink-0" />
+                <span>กลับสู่ฟาร์มผัก</span>
+              </button>
+
+              <div className="flex flex-col">
+                <h1 className="font-display text-sm sm:text-lg font-bold text-[#3B2818] leading-tight">
+                  {viewTitleMap[activeTab]}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6D6C0] bg-[#FAF4EA] px-2.5 py-1.5 text-xs font-bold text-[#3B2818] tabular-nums whitespace-nowrap">
+                <Coins className="h-3.5 w-3.5 text-amber-500" />
+                <span>{game.coins.toLocaleString('th-TH')} บาท</span>
+              </span>
+
+              {authUser ? (
+                <>
+                  {accountRole === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminModal(true)}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-amber-500 px-2.5 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-400 whitespace-nowrap cursor-pointer"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">แอดมิน</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    aria-label="ออกจากระบบ"
+                    title={`${authUser.email ?? ''} (${accountRole})`}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-2.5 py-1 text-xs font-semibold text-[#5C4028] hover:bg-[#EFE3D2] whitespace-nowrap cursor-pointer"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span className="hidden md:inline">ออกจากระบบ</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowAuthModal(true)}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-amber-500 px-2.5 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-400 whitespace-nowrap cursor-pointer"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>{pendingAuthEmail ? 'ยืนยันอีเมล' : 'เข้าสู่ระบบ'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowHelpModal(true)}
+                aria-label="วิธีเล่น"
+                title="วิธีเล่น"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={isMuted ? 'เปิดเสียงเอฟเฟกต์' : 'ปิดเสียงเอฟเฟกต์'}
+                title={isMuted ? 'เปิดเสียงเอฟเฟกต์' : 'ปิดเสียงเอฟเฟกต์'}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer"
+              >
+                {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(true)}
+                aria-label="เริ่มใหม่"
+                title="เริ่มฟาร์มใหม่"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </header>
+
+          {/* Sub-Tab Bar for Multi-Feature Tabs (PETS & SHOP) */}
+          {activeTab === 'PETS' && (
+            <div className="flex items-center gap-2 overflow-x-auto border-b border-[#E6D6C0] bg-[#FAF4EA] px-3 sm:px-6 py-2 shrink-0">
               {(
                 [
-                  { id: 'FARM', label: 'ฟาร์ม' },
-                  { id: 'RANCH', label: 'คอกสัตว์' },
-                  { id: 'DUNGEON', label: 'ดันเจียน' },
+                  { id: 'MANAGE', label: `จัดการ & อัปเกรดสัตว์ (${game.offspring.length})` },
+                  { id: 'BREED', label: 'คอกผสมพันธุ์สุ่มน้ำยา' },
+                  { id: 'MERGE', label: 'หลอมรวม 3 ตัวเลื่อนขั้น (ถึง godSSS)' },
                 ] as const
-              ).map((z) => {
-                const active = currentZoneId === z.id;
-                return (
-                  <button
-                    key={z.id}
-                    type="button"
-                    onClick={() => handleWalkToZone(z.id)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-[#5C3D24] text-white'
-                        : 'text-[#5C4028] hover:bg-[#EFE3D2]'
-                    }`}
-                  >
-                    <MapPin className="h-3 w-3" />
-                    <span>{z.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Center: Resource Counters */}
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-[#5C4028]">
-            <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums" title="เหรียญทอง">
-              <Coins className="h-4 w-4 text-amber-500" />
-              <strong className="font-display text-[#3B2818]">
-                {game.coins.toLocaleString('th-TH')}
-              </strong>
-            </span>
-            <span className="text-[#C9B397]" aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums" title="น้ำยาผสมพันธุ์ปกติ">
-              <FlaskConical className="h-4 w-4 text-purple-600" />
-              <strong className="font-display text-[#3B2818]">{game.potions}</strong>
-            </span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums" title="น้ำยามังกร (Legendary)">
-              <Flame className="h-4 w-4 text-amber-600" />
-              <strong className="font-display text-[#3B2818]">{game.dragonPotions}</strong>
-            </span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums" title="น้ำยาศักดิ์สิทธิ์ (God)">
-              <Crown className="h-4 w-4 text-rose-600" />
-              <strong className="font-display text-[#3B2818]">{game.sacredPotions}</strong>
-            </span>
-          </div>
-
-          {/* Right: Popup Modal Launchers + Auth & Utility Controls */}
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveModal(activeModal === 'SHOP' ? null : 'SHOP')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeModal === 'SHOP'
-                  ? 'bg-amber-500 text-amber-950'
-                  : 'border border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-              }`}
-            >
-              <Store className="h-3.5 w-3.5" />
-              <span>ร้านค้า</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setActiveModal(activeModal === 'INVENTORY' ? null : 'INVENTORY')
-              }
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
-                activeModal === 'INVENTORY'
-                  ? 'bg-emerald-600 text-white'
-                  : 'border border-emerald-300 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
-              }`}
-            >
-              <Package className="h-3.5 w-3.5" />
-              <span>
-                คลังเก็บของ
-                {totalInventoryProduceCount > 0
-                  ? ` (${totalInventoryProduceCount})`
-                  : ''}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModal(activeModal === 'RANCH' ? null : 'RANCH')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeModal === 'RANCH'
-                  ? 'bg-rose-600 text-white'
-                  : 'border border-rose-200 bg-rose-50 text-rose-900 hover:bg-rose-100'
-              }`}
-            >
-              <PawPrint className="h-3.5 w-3.5" />
-              <span>ผสมพันธุ์</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModal(activeModal === 'DUNGEON' ? null : 'DUNGEON')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeModal === 'DUNGEON'
-                  ? 'bg-purple-700 text-white'
-                  : 'border border-purple-300 bg-purple-50 text-purple-950 hover:bg-purple-100'
-              }`}
-            >
-              <Swords className="h-3.5 w-3.5" />
-              <span>ดันเจียน</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (activeModal === 'GEAR' && gearModalMode === 'EQUIP') {
-                  setActiveModal(null);
-                } else {
-                  setGearModalMode('EQUIP');
-                  setActiveModal('GEAR');
-                }
-              }}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeModal === 'GEAR' && gearModalMode === 'EQUIP'
-                  ? 'bg-amber-600 text-white'
-                  : 'border border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-              }`}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              <span>อุปกรณ์</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (activeModal === 'GEAR' && gearModalMode === 'BLACKSMITH') {
-                  setActiveModal(null);
-                } else {
-                  setGearModalMode('BLACKSMITH');
-                  setActiveModal('GEAR');
-                }
-              }}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeModal === 'GEAR' && gearModalMode === 'BLACKSMITH'
-                  ? 'bg-orange-600 text-white'
-                  : 'border border-orange-300 bg-orange-50 text-orange-950 hover:bg-orange-100'
-              }`}
-            >
-              <Anvil className="h-3.5 w-3.5" />
-              <span>โรงตีเหล็ก</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModal(activeModal === 'CHARACTER' ? null : 'CHARACTER')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeModal === 'CHARACTER'
-                  ? 'bg-[#5C3D24] text-white'
-                  : 'border border-[#DFCBB0] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#EFE3D2]'
-              }`}
-            >
-              <UserIcon className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">ตัวละคร</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModal(activeModal === 'COSMETICS' ? null : 'COSMETICS')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                activeModal === 'COSMETICS'
-                  ? 'bg-gradient-to-r from-purple-700 via-fuchsia-600 to-amber-500 text-white'
-                  : 'border border-fuchsia-300 bg-fuchsia-50 text-purple-950 hover:bg-fuchsia-100'
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>แฟชั่น & ฉายา</span>
-            </button>
-
-            {authUser ? (
-              <>
-                {accountRole === 'admin' && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAdminModal(true)}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-amber-500 px-2.5 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-400 whitespace-nowrap cursor-pointer"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">แอดมิน</span>
-                  </button>
-                )}
+              ).map((sub) => (
                 <button
+                  key={sub.id}
                   type="button"
-                  onClick={handleSignOut}
-                  aria-label="ออกจากระบบ"
-                  title={`${authUser.email ?? ''} (${accountRole})`}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-2.5 py-1 text-xs font-semibold text-[#5C4028] hover:bg-[#EFE3D2] whitespace-nowrap cursor-pointer"
+                  onClick={() => setPetsSubTab(sub.id)}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                    petsSubTab === sub.id
+                      ? 'bg-[#5C3D24] text-white shadow-xs'
+                      : 'border border-[#DFCBB0] bg-white text-[#5C4028] hover:bg-[#EFE3D2]'
+                  }`}
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline">ออกจากระบบ</span>
+                  <PawPrint className="h-3.5 w-3.5" />
+                  <span>{sub.label}</span>
                 </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowAuthModal(true)}
-                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-amber-500 px-2.5 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-400 whitespace-nowrap cursor-pointer"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>{pendingAuthEmail ? 'ยืนยันอีเมล' : 'เข้าสู่ระบบ'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowHelpModal(true)}
-              aria-label="วิธีเล่น"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleMute}
-              aria-label={isMuted ? 'เปิดเสียงเอฟเฟกต์' : 'ปิดเสียงเอฟเฟกต์'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer"
-            >
-              {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowResetConfirm(true)}
-              aria-label="เริ่มใหม่"
-              title="เริ่มฟาร์มใหม่"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Compact Floating Status / Sync Strip */}
-        <div className="pointer-events-none flex flex-wrap items-center justify-center gap-2 max-w-[1100px]">
-          {cloudError && (
-            <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50/96 px-3 py-1 text-[11px] font-medium text-rose-900 shadow-md">
-              <span>ซิงค์ข้อมูลไม่สำเร็จ: {cloudError}</span>
-              {authUser && (
-                <button
-                  type="button"
-                  onClick={() => void hydrateCloudForUser(authUser)}
-                  className="rounded-md bg-rose-600 px-2 py-0.5 font-semibold text-white hover:bg-rose-700 cursor-pointer"
-                >
-                  ลองใหม่
-                </button>
-              )}
+              ))}
             </div>
           )}
 
-          {!cloudError && authReady && !authUser && (
-            <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-[#DFCBB0] bg-[#FFFDF7]/94 px-3 py-1 text-[11px] text-[#5C4028] shadow-sm">
-              <span>
-                {pendingAuthEmail
-                  ? `รอยืนยันอีเมล ${pendingAuthEmail}`
-                  : 'เข้าสู่ระบบเพื่อบันทึกความคืบหน้าลง Supabase อัตโนมัติ'}
-              </span>
+          {activeTab === 'SHOP' && (
+            <div className="flex items-center gap-2 overflow-x-auto border-b border-[#E6D6C0] bg-[#FAF4EA] px-3 sm:px-6 py-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowAuthModal(true)}
-                className="rounded-md bg-amber-500 px-2 py-0.5 font-semibold text-amber-950 hover:bg-amber-400 cursor-pointer"
+                onClick={() => setShopSubTab('SHOP')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  shopSubTab === 'SHOP'
+                    ? 'bg-amber-500 text-amber-950 shadow-xs'
+                    : 'border border-[#DFCBB0] bg-white text-[#5C4028] hover:bg-[#EFE3D2]'
+                }`}
               >
-                {pendingAuthEmail ? 'ยืนยัน' : 'เข้าสู่ระบบ'}
+                <Store className="h-3.5 w-3.5" />
+                <span>ร้านค้า &amp; กล่องสุ่ม 100M</span>
               </button>
-            </div>
-          )}
 
-          <div className="rounded-xl bg-[#2B241D]/82 px-3 py-1 text-[11px] font-medium text-[#FFFDF7] shadow-sm">
-            {statusMessage}
-          </div>
-        </div>
-      </header>
+              <button
+                type="button"
+                onClick={() => setShopSubTab('COSMETICS')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  shopSubTab === 'COSMETICS'
+                    ? 'bg-gradient-to-r from-purple-700 via-fuchsia-600 to-amber-500 text-white shadow-xs'
+                    : 'border border-[#DFCBB0] bg-white text-[#5C4028] hover:bg-[#EFE3D2]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>ออร่า &amp; ฉายาเรืองแสง</span>
+              </button>
 
-      {/* Centered Popup Modal for Shop / Ranch Breeding / Dungeon / Character */}
-      {activeModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-5"
-          onClick={() => setActiveModal(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={modalTitleMap[activeModal]}
-            className="relative flex max-h-[90vh] w-full max-w-[1040px] flex-col overflow-hidden rounded-3xl border border-[#DFCBB0] bg-[#F6F9EE] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header with Close (X) */}
-            <div className="flex items-center justify-between gap-4 border-b border-[#DFCBB0] bg-[#FFFDF7] px-5 py-3.5 shrink-0">
-              <div className="flex items-center gap-3">
-                <h2 className="font-display text-lg font-bold text-[#3B2818]">
-                  {modalTitleMap[activeModal]}
-                </h2>
-                <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#5C4028] tabular-nums">
-                  <Coins className="h-3.5 w-3.5 text-amber-500" />
-                  {game.coins.toLocaleString('th-TH')} บาท
+              <button
+                type="button"
+                onClick={() => setShopSubTab('INVENTORY')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
+                  shopSubTab === 'INVENTORY'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'border border-[#DFCBB0] bg-white text-[#5C4028] hover:bg-[#EFE3D2]'
+                }`}
+              >
+                <Package className="h-3.5 w-3.5" />
+                <span>
+                  คลังเก็บของ
+                  {totalInventoryProduceCount > 0 ? ` (${totalInventoryProduceCount})` : ''}
                 </span>
-              </div>
+              </button>
 
               <button
                 type="button"
-                onClick={() => setActiveModal(null)}
-                aria-label="ปิดหน้าต่าง"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer"
+                onClick={() => setShopSubTab('CHARACTER')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                  shopSubTab === 'CHARACTER'
+                    ? 'bg-[#5C3D24] text-white shadow-xs'
+                    : 'border border-[#DFCBB0] bg-white text-[#5C4028] hover:bg-[#EFE3D2]'
+                }`}
               >
-                <X className="h-5 w-5" />
+                <UserIcon className="h-3.5 w-3.5" />
+                <span>แต่งตัวละคร</span>
               </button>
             </div>
+          )}
 
-            {/* Scrollable Modal Body */}
-            <div className="overflow-y-auto p-4 sm:p-6">
-              {activeModal === 'SHOP' && (
-                <ShopMarketPanel
-                  activeTab={shopTab}
+          {/* Full-Screen Scrollable Content Body */}
+          <div className="flex-1 overflow-y-auto p-3 sm:p-6">
+            <div className="mx-auto w-full max-w-[1180px]">
+              {activeTab === 'PETS' && petsSubTab === 'MANAGE' && (
+                <PetManagerModal
+                  embedded
+                  pets={game.offspring}
+                  selectedPetId={selectedPetId}
+                  selectedPartyIds={game.selectedPartyIds}
+                  penCount={game.mapEntities.filter((e) => e.kind === 'pen').length}
+                  houseLevel={game.houseLevel}
+                  petStatMultiplier={buildingBuffs.petStatMultiplier}
+                  cosmeticPetAtkMultiplier={cosmeticBuffs.petAtkMultiplier}
+                  cosmeticPetHpMultiplier={cosmeticBuffs.petHpMultiplier}
+                  equippedTitle={game.equippedTitle ?? null}
+                  nowMs={nowMs}
                   coins={game.coins}
-                  potions={game.potions}
-                  dragonPotions={game.dragonPotions}
-                  sacredPotions={game.sacredPotions}
-                  godEssence={game.godEssence}
-                  chronoCrystals={game.chronoCrystals}
-                  cosmicHearts={game.cosmicHearts}
-                  enhanceStones={game.enhanceStones}
-                  advEnhanceStones={game.advEnhanceStones}
-                  cropPriceMultiplier={cropPriceMultiplier}
-                  farmIncomeMultiplier={buildingBuffs.farmIncomeMultiplier}
-                  growthTimeMultiplier={buildingBuffs.growthTimeMultiplier}
-                  seeds={game.seeds}
                   harvested={game.harvested}
                   fruitCount={game.fruitCount}
-                  animalProducts={game.animalProducts}
-                  materials={game.materials}
-                  canRescueSeed={canRescueSeed}
-                  divineGachaPity={game.divineGachaPity ?? 0}
-                  divineGachaTotalPulls={game.divineGachaTotalPulls ?? 0}
-                  unlockedAuras={game.unlockedAuras ?? []}
-                  unlockedTitles={game.unlockedTitles ?? []}
-                  lastDivinePulls={lastDivinePulls}
-                  onTabChange={setShopTab}
-                  onBuySeed={handleBuySeed}
-                  onBuyPotion={handleBuyPotion}
-                  onBuyDragonPotion={handleBuyDragonPotion}
-                  onBuySacredPotion={handleBuySacredPotion}
-                  onBuyAscensionMaterial={handleBuyAscensionMaterial}
-                  onBuyEnhanceStone={handleBuyEnhanceStone}
-                  onBuyMaterial={handleBuyMaterial}
-                  onPullDivineBox={handlePullDivineBox}
-                  onOpenCosmetics={() => setActiveModal('COSMETICS')}
-                  onSellCrop={handleSellCrop}
-                  onSellFruit={handleSellFruit}
-                  onSellAnimalProduct={handleSellAnimalProduct}
-                  onSellAll={handleSellAll}
-                  onClaimRescueSeed={handleClaimRescueSeed}
+                  lastFusionOutcome={lastFusionOutcome}
+                  onSelectPet={setSelectedPetId}
+                  onUpgradePet={handleUpgradePet}
+                  onCollectProduct={handleCollectPetProduct}
+                  onBuyPet={handleBuyPet}
+                  onTogglePartyMember={handleTogglePartyMember}
+                  onFuseThreePets={handleFuseThreePets}
+                  onAutoMergeTier={handleAutoMergeTier}
+                  onGoToRanch={() => setPetsSubTab('BREED')}
+                  onClose={() => setActiveTab('FARM')}
                 />
               )}
 
-              {activeModal === 'INVENTORY' && (
-                <InventoryModal
-                  coins={game.coins}
-                  potions={game.potions}
-                  dragonPotions={game.dragonPotions}
-                  sacredPotions={game.sacredPotions}
-                  godEssence={game.godEssence}
-                  chronoCrystals={game.chronoCrystals}
-                  cosmicHearts={game.cosmicHearts}
-                  enhanceStones={game.enhanceStones}
-                  advEnhanceStones={game.advEnhanceStones}
-                  cropPriceMultiplier={cropPriceMultiplier}
-                  farmIncomeMultiplier={buildingBuffs.farmIncomeMultiplier}
-                  seeds={game.seeds}
-                  harvested={game.harvested}
-                  fruitCount={game.fruitCount}
-                  animalProducts={game.animalProducts}
-                  materials={game.materials}
-                  onSellCrop={handleSellCrop}
-                  onSellFruit={handleSellFruit}
-                  onSellAnimalProduct={handleSellAnimalProduct}
-                  onSellAll={handleSellAll}
-                />
-              )}
-
-              {activeModal === 'RANCH' && (
+              {activeTab === 'PETS' && (petsSubTab === 'BREED' || petsSubTab === 'MERGE') && (
                 <RanchBreedingView
+                  initialTab={petsSubTab === 'MERGE' ? 'MERGE' : 'NORMAL'}
                   coins={game.coins}
                   potions={game.potions}
                   dragonPotions={game.dragonPotions}
@@ -4144,11 +4166,11 @@ export default function App() {
                   }
                   onTogglePartyMember={handleTogglePartyMember}
                   onOpenPetManager={handleOpenPetManager}
-                  onGoToDungeon={() => setActiveModal('DUNGEON')}
+                  onGoToDungeon={() => setActiveTab('DUNGEONS')}
                 />
               )}
 
-              {activeModal === 'DUNGEON' && (
+              {activeTab === 'DUNGEONS' && (
                 <DungeonArena
                   character={game.character}
                   offspring={game.offspring}
@@ -4173,10 +4195,14 @@ export default function App() {
                   onOpenTowerPetBox={handleOpenTowerPetBox}
                   onGoToShop={() => {
                     setShopTab('BUY');
-                    setActiveModal('SHOP');
+                    setShopSubTab('SHOP');
+                    setActiveTab('SHOP');
                   }}
                   onTogglePartyMember={handleTogglePartyMember}
-                  onGoToRanch={() => setActiveModal('RANCH')}
+                  onGoToRanch={() => {
+                    setPetsSubTab('BREED');
+                    setActiveTab('PETS');
+                  }}
                   onBattleVictory={handleBattleVictory}
                   onPlayHit={() => farmSound.playHit()}
                   onPlayCritHit={() => farmSound.playCritHit()}
@@ -4184,10 +4210,11 @@ export default function App() {
                   onPlayHeal={() => farmSound.playHeal()}
                   onPlayVictory={() => farmSound.playBreedSuccess()}
                   onPlayFail={() => farmSound.playBreedFail()}
+                  adminCommand={adminDungeonCmd}
                 />
               )}
 
-              {activeModal === 'GEAR' && (
+              {activeTab === 'GEAR' && (
                 <EquipmentGearPanel
                   gearInventory={game.gearInventory}
                   equippedGear={game.equippedGear}
@@ -4198,25 +4225,60 @@ export default function App() {
                   onEquipGear={handleEquipGear}
                   onUnequipGear={handleUnequipGear}
                   onEnhanceGear={handleEnhanceGear}
-                  onGoToEquipmentDungeon={() => setActiveModal('DUNGEON')}
+                  onGoToEquipmentDungeon={() => setActiveTab('DUNGEONS')}
                   onGoToShop={() => {
                     setShopTab('BUY');
-                    setActiveModal('SHOP');
+                    setShopSubTab('SHOP');
+                    setActiveTab('SHOP');
                   }}
                 />
               )}
 
-              {activeModal === 'CHARACTER' && (
-                <CharacterStudio
-                  character={game.character}
-                  hasBreeders={Boolean(game.fatherBreeder && game.motherBreeder)}
-                  onChange={handleCharacterChange}
-                  onGoToFarm={() => setActiveModal(null)}
-                  onGoToRanch={() => setActiveModal('RANCH')}
+              {activeTab === 'SHOP' && shopSubTab === 'SHOP' && (
+                <ShopMarketPanel
+                  activeTab={shopTab}
+                  coins={game.coins}
+                  potions={game.potions}
+                  dragonPotions={game.dragonPotions}
+                  sacredPotions={game.sacredPotions}
+                  godEssence={game.godEssence}
+                  chronoCrystals={game.chronoCrystals}
+                  cosmicHearts={game.cosmicHearts}
+                  enhanceStones={game.enhanceStones}
+                  advEnhanceStones={game.advEnhanceStones}
+                  cropPriceMultiplier={cropPriceMultiplier}
+                  farmIncomeMultiplier={buildingBuffs.farmIncomeMultiplier}
+                  growthTimeMultiplier={buildingBuffs.growthTimeMultiplier}
+                  seeds={game.seeds}
+                  harvested={game.harvested}
+                  fruitCount={game.fruitCount}
+                  animalProducts={game.animalProducts}
+                  materials={game.materials}
+                  canRescueSeed={canRescueSeed}
+                  divineGachaPity={game.divineGachaPity ?? 0}
+                  divineGachaTotalPulls={game.divineGachaTotalPulls ?? 0}
+                  unlockedAuras={game.unlockedAuras ?? []}
+                  unlockedTitles={game.unlockedTitles ?? []}
+                  lastDivinePulls={lastDivinePulls}
+                  onTabChange={setShopTab}
+                  onBuySeed={handleBuySeed}
+                  onBuyPotion={handleBuyPotion}
+                  onBuyDragonPotion={handleBuyDragonPotion}
+                  onBuySacredPotion={handleBuySacredPotion}
+                  onBuyAscensionMaterial={handleBuyAscensionMaterial}
+                  onBuyEnhanceStone={handleBuyEnhanceStone}
+                  onBuyMaterial={handleBuyMaterial}
+                  onPullDivineBox={handlePullDivineBox}
+                  onOpenCosmetics={() => setShopSubTab('COSMETICS')}
+                  onSellCrop={handleSellCrop}
+                  onSellFruit={handleSellFruit}
+                  onSellAnimalProduct={handleSellAnimalProduct}
+                  onSellAll={handleSellAll}
+                  onClaimRescueSeed={handleClaimRescueSeed}
                 />
               )}
 
-              {activeModal === 'COSMETICS' && (
+              {activeTab === 'SHOP' && shopSubTab === 'COSMETICS' && (
                 <CosmeticsModal
                   character={game.character}
                   unlockedTitles={game.unlockedTitles ?? []}
@@ -4227,14 +4289,131 @@ export default function App() {
                   onEquipAura={handleEquipAura}
                   onGoToDivineBox={() => {
                     setShopTab('DIVINE_BOX');
-                    setActiveModal('SHOP');
+                    setShopSubTab('SHOP');
+                  }}
+                />
+              )}
+
+              {activeTab === 'SHOP' && shopSubTab === 'INVENTORY' && (
+                <InventoryModal
+                  coins={game.coins}
+                  potions={game.potions}
+                  dragonPotions={game.dragonPotions}
+                  sacredPotions={game.sacredPotions}
+                  godEssence={game.godEssence}
+                  chronoCrystals={game.chronoCrystals}
+                  cosmicHearts={game.cosmicHearts}
+                  enhanceStones={game.enhanceStones}
+                  advEnhanceStones={game.advEnhanceStones}
+                  cropPriceMultiplier={cropPriceMultiplier}
+                  farmIncomeMultiplier={buildingBuffs.farmIncomeMultiplier}
+                  seeds={game.seeds}
+                  harvested={game.harvested}
+                  fruitCount={game.fruitCount}
+                  animalProducts={game.animalProducts}
+                  materials={game.materials}
+                  onSellCrop={handleSellCrop}
+                  onSellFruit={handleSellFruit}
+                  onSellAnimalProduct={handleSellAnimalProduct}
+                  onSellAll={handleSellAll}
+                />
+              )}
+
+              {activeTab === 'SHOP' && shopSubTab === 'CHARACTER' && (
+                <CharacterStudio
+                  character={game.character}
+                  hasBreeders={Boolean(game.fatherBreeder && game.motherBreeder)}
+                  onChange={handleCharacterChange}
+                  onGoToFarm={() => setActiveTab('FARM')}
+                  onGoToRanch={() => {
+                    setPetsSubTab('BREED');
+                    setActiveTab('PETS');
                   }}
                 />
               )}
             </div>
           </div>
-        </div>
+        </section>
       )}
+
+      {/* 4. Bottom Navigation Bar (5-Tab View Switcher) */}
+      <nav
+        aria-label="แถบเมนูหลักเปลี่ยนหน้า"
+        className="fixed bottom-0 inset-x-0 z-50 h-[66px] border-t border-[#DFCBB0] bg-[#FFFDF7]/92 px-2 sm:px-4 shadow-[0_-6px_20px_rgba(43,36,29,0.12)] flex items-center justify-center"
+      >
+        <div className="grid w-full max-w-[920px] grid-cols-5 gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('FARM')}
+            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-1.5 min-h-[48px] text-[10px] sm:text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'FARM'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'border border-[#E6D6C0] bg-[#FAF4EA] text-[#4A3525] hover:bg-[#EFE3D2]'
+            }`}
+          >
+            <Sprout className="h-4 w-4 shrink-0" />
+            <span className="truncate">หน้าฟาร์ม</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('PETS')}
+            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-1.5 min-h-[48px] text-[10px] sm:text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'PETS'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'border border-[#E6D6C0] bg-[#FAF4EA] text-[#4A3525] hover:bg-rose-50'
+            }`}
+          >
+            <PawPrint className="h-4 w-4 shrink-0" />
+            <span className="truncate">สัตว์เลี้ยง &amp; ผสมพันธุ์</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('DUNGEONS')}
+            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-1.5 min-h-[48px] text-[10px] sm:text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'DUNGEONS'
+                ? 'bg-purple-700 text-white shadow-sm'
+                : 'border border-[#E6D6C0] bg-[#FAF4EA] text-[#4A3525] hover:bg-purple-50'
+            }`}
+          >
+            <Swords className="h-4 w-4 shrink-0" />
+            <span className="truncate">ดันเจียน &amp; หอคอย</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setGearModalMode('BLACKSMITH');
+              setActiveTab('GEAR');
+            }}
+            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-1.5 min-h-[48px] text-[10px] sm:text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'GEAR'
+                ? 'bg-orange-600 text-white shadow-sm'
+                : 'border border-[#E6D6C0] bg-[#FAF4EA] text-[#4A3525] hover:bg-orange-50'
+            }`}
+          >
+            <Anvil className="h-4 w-4 shrink-0" />
+            <span className="truncate">โรงตีเหล็ก &amp; อุปกรณ์</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShopSubTab('SHOP');
+              setActiveTab('SHOP');
+            }}
+            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl px-1.5 py-1.5 min-h-[48px] text-[10px] sm:text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'SHOP'
+                ? 'bg-amber-500 text-amber-950 shadow-sm'
+                : 'border border-[#E6D6C0] bg-[#FAF4EA] text-[#4A3525] hover:bg-amber-50'
+            }`}
+          >
+            <Store className="h-4 w-4 shrink-0" />
+            <span className="truncate">ร้านค้า &amp; แฟชั่น</span>
+          </button>
+        </div>
+      </nav>
 
       {/* Auth Modal */}
       {showAuthModal && (
@@ -4266,41 +4445,10 @@ export default function App() {
           onGoToNpcShop={() => {
             setShowHouseModal(false);
             setShopTab('NPC');
-            setActiveModal('SHOP');
+            setShopSubTab('SHOP');
+            setActiveTab('SHOP');
           }}
           onClose={() => setShowHouseModal(false)}
-        />
-      )}
-
-      {/* Pet Management & Upgrade Modal */}
-      {showPetModal && (
-        <PetManagerModal
-          pets={game.offspring}
-          selectedPetId={selectedPetId}
-          selectedPartyIds={game.selectedPartyIds}
-          penCount={game.mapEntities.filter((e) => e.kind === 'pen').length}
-          houseLevel={game.houseLevel}
-          petStatMultiplier={buildingBuffs.petStatMultiplier}
-          cosmeticPetAtkMultiplier={cosmeticBuffs.petAtkMultiplier}
-          cosmeticPetHpMultiplier={cosmeticBuffs.petHpMultiplier}
-          equippedTitle={game.equippedTitle ?? null}
-          nowMs={nowMs}
-          coins={game.coins}
-          harvested={game.harvested}
-          fruitCount={game.fruitCount}
-          lastFusionOutcome={lastFusionOutcome}
-          onSelectPet={setSelectedPetId}
-          onUpgradePet={handleUpgradePet}
-          onCollectProduct={handleCollectPetProduct}
-          onBuyPet={handleBuyPet}
-          onTogglePartyMember={handleTogglePartyMember}
-          onFuseThreePets={handleFuseThreePets}
-          onAutoMergeTier={handleAutoMergeTier}
-          onGoToRanch={() => {
-            setShowPetModal(false);
-            setActiveModal('RANCH');
-          }}
-          onClose={() => setShowPetModal(false)}
         />
       )}
 
@@ -4402,6 +4550,241 @@ export default function App() {
                 className="min-h-[40px] rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer"
               >
                 ยืนยันเริ่มใหม่
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating [Admin Tools] Button (Visible whenever Admin Mode is active) */}
+      {game.isAdminMode && (
+        <button
+          type="button"
+          onClick={() => {
+            setAdminToolsFeedback(null);
+            setShowAdminToolsPanel(true);
+          }}
+          className={`fixed bottom-[76px] z-50 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 via-amber-500 to-violet-600 p-[1.5px] shadow-[0_0_18px_rgba(236,72,153,0.75)] cursor-pointer transition-transform hover:scale-105 ${
+            activeTab === 'FARM' ? 'left-[74px]' : 'left-3'
+          }`}
+          title="เปิดแผงควบคุม Admin Tools"
+        >
+          <span className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#0F172A]/95 px-3 py-1.5 text-xs font-extrabold text-white whitespace-nowrap">
+            <Wrench className="h-3.5 w-3.5 text-amber-300" />
+            <span className="rainbow-cosmic-text">[Admin Tools]</span>
+          </span>
+        </button>
+      )}
+
+      {/* GM Password Prompt Modal (Method 2) */}
+      {showGmModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          onClick={() => setShowGmModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="gm-login-title"
+            className="w-full max-w-sm rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7] p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-800 border border-amber-300">
+                  <Lock className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 id="gm-login-title" className="font-display text-base font-bold text-[#3B2818]">
+                    เข้าสู่โหมดผู้ดูแลระบบ (GM)
+                  </h2>
+                  <p className="text-[11px] text-[#7A5E42]">
+                    กรอกรหัสผ่านเพื่อปลดล็อกไอดี Admin สูงสุด
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGmModal(false)}
+                className="rounded-lg p-1 text-[#7A5E42] hover:bg-[#FAF4EA] cursor-pointer"
+                aria-label="ปิดหน้าต่าง GM"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleGmPasswordSubmit} className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="gm-password-input"
+                  className="block text-xs font-semibold text-[#5C4028] mb-1.5"
+                >
+                  รหัสผ่าน GM
+                </label>
+                <input
+                  id="gm-password-input"
+                  type="password"
+                  autoFocus
+                  value={gmPasswordInput}
+                  onChange={(e) => {
+                    setGmPasswordInput(e.target.value);
+                    if (gmError) setGmError(null);
+                  }}
+                  placeholder="ใส่รหัสผ่านผู้ดูแลระบบ..."
+                  className="min-h-[42px] w-full rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-3.5 py-2 text-sm font-medium text-[#3B2818] focus:border-amber-500 focus:bg-white focus:outline-none"
+                />
+                {gmError && (
+                  <p className="mt-1.5 text-xs font-semibold text-rose-600">{gmError}</p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowGmModal(false)}
+                  className="min-h-[40px] rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-4 py-2 text-xs font-semibold text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[40px] rounded-xl bg-[#5C3D24] px-4 py-2 text-xs font-bold text-white hover:bg-[#4A301C] cursor-pointer"
+                >
+                  ยืนยันเปิดโหมด Admin
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Floating [Admin Tools] Control Panel Modal */}
+      {showAdminToolsPanel && game.isAdminMode && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          onClick={() => setShowAdminToolsPanel(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-tools-title"
+            className="w-full max-w-md rounded-3xl border border-amber-400/70 bg-[#0F172A] p-6 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-700/80 pb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 via-amber-400 to-cyan-400 text-slate-950">
+                  <Wrench className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 id="admin-tools-title" className="font-display text-lg font-extrabold rainbow-cosmic-text">
+                    [Admin Tools] ศูนย์ควบคุมผู้สร้างโลก
+                  </h2>
+                  <p className="text-xs text-slate-300">
+                    ไอดีทดสอบระดับสูงสุด · ใช้งานได้ทันทีทุกหน้าจอ
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAdminToolsPanel(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                aria-label="ปิดหน้าต่าง Admin Tools"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {adminToolsFeedback && (
+              <div className="mt-3 rounded-xl border border-emerald-400/50 bg-emerald-950/60 px-3.5 py-2 text-xs font-semibold text-emerald-200">
+                {adminToolsFeedback}
+              </div>
+            )}
+
+            <div className="mt-4 space-y-2.5">
+              <button
+                type="button"
+                onClick={handleAdminResetDailyDungeons}
+                className="flex w-full min-h-[46px] items-center justify-between gap-2 rounded-xl border border-sky-400/50 bg-sky-950/60 px-4 py-2.5 text-left text-xs font-bold text-sky-100 hover:bg-sky-900/70 cursor-pointer transition-colors"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <RefreshCw className="h-4 w-4 text-sky-300 shrink-0" />
+                  <span>รีเซ็ตสิทธิ์ดันเจียนรายวัน (5/5 ทุกระดับ)</span>
+                </span>
+                <span className="rounded-md bg-sky-400/20 px-2 py-0.5 text-[10px] text-sky-200">
+                  Reset Quota
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleAdminWarpTower100}
+                className="flex w-full min-h-[46px] items-center justify-between gap-2 rounded-xl border border-purple-400/50 bg-purple-950/60 px-4 py-2.5 text-left text-xs font-bold text-purple-100 hover:bg-purple-900/70 cursor-pointer transition-colors"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-purple-300 shrink-0" />
+                  <span>วาร์ปไปหอคอยชั้น 100 ทันที</span>
+                </span>
+                <span className="rounded-md bg-purple-400/20 px-2 py-0.5 text-[10px] text-purple-200">
+                  Floor 100
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleAdminAddCoins(1_000_000_000)}
+                className="flex w-full min-h-[46px] items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-950/50 px-4 py-2.5 text-left text-xs font-bold text-amber-100 hover:bg-amber-900/60 cursor-pointer transition-colors"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Coins className="h-4 w-4 text-amber-300 shrink-0" />
+                  <span>เสกเงินเพิ่ม (+1,000,000,000 บาท)</span>
+                </span>
+                <span className="rounded-md bg-amber-400/20 px-2 py-0.5 text-[10px] text-amber-200 tabular-nums">
+                  +1B ฿
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleAdminAddCoins()}
+                className="flex w-full min-h-[46px] items-center justify-between gap-2 rounded-xl border border-amber-300/60 bg-amber-500/20 px-4 py-2.5 text-left text-xs font-bold text-amber-100 hover:bg-amber-500/30 cursor-pointer transition-colors"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-yellow-300 shrink-0" />
+                  <span>เติมเงินเต็มเพดาน (999,999,999,999 บาท)</span>
+                </span>
+                <span className="rounded-md bg-amber-400/25 px-2 py-0.5 text-[10px] text-yellow-200 tabular-nums">
+                  999B Max
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  activateAdminMode('Admin Tools Re-Max');
+                  setAdminToolsFeedback(
+                    'เติมบ้าน Lv.100, ฟาร์ม 30×30, ไอเทม 9,999, สัตว์ godSSS Lv.99 & อุปกรณ์ +20 เรียบร้อย!'
+                  );
+                }}
+                className="flex w-full min-h-[46px] items-center justify-between gap-2 rounded-xl border border-emerald-400/50 bg-emerald-950/55 px-4 py-2.5 text-left text-xs font-bold text-emerald-100 hover:bg-emerald-900/65 cursor-pointer transition-colors"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Settings className="h-4 w-4 text-emerald-300 shrink-0" />
+                  <span>เติมบ้าน Lv.100, ที่ดิน 30×30, สัตว์ &amp; ของตันอีกครั้ง</span>
+                </span>
+                <span className="rounded-md bg-emerald-400/20 px-2 py-0.5 text-[10px] text-emerald-200">
+                  Max All
+                </span>
+              </button>
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowAdminToolsPanel(false)}
+                className="min-h-[40px] rounded-xl bg-slate-800 px-5 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
+              >
+                ปิดหน้าต่าง
               </button>
             </div>
           </div>

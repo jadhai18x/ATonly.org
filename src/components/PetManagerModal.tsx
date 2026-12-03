@@ -30,6 +30,7 @@ import {
   SPECIES_ORDER,
   checkPetUpgradeRequirements,
   getPetProductReward,
+  getPetProductionSeconds,
   getPetUpgradeStatGains,
   normalizeRarity,
 } from '../types/game';
@@ -62,6 +63,7 @@ interface PetManagerModalProps {
   onAutoMergeTier: (sourceTier: 'Common' | 'Rare') => void;
   onGoToRanch: () => void;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 export const PetManagerModal: React.FC<PetManagerModalProps> = ({
@@ -88,6 +90,7 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
   onAutoMergeTier,
   onGoToRanch,
   onClose,
+  embedded = false,
 }) => {
   const [viewMode, setViewMode] = useState<'MANAGE' | 'BUY' | 'MERGE'>(
     pets.length === 0 ? 'BUY' : 'MANAGE'
@@ -106,7 +109,7 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
     : null;
   const petLevel = upgradeCheck?.currentLevel ?? 1;
   const nextUpgrade = upgradeCheck?.nextUpgrade ?? null;
-  const prodSec = PET_PRODUCTION_SECONDS_BY_LEVEL[petLevel] ?? 15;
+  const prodSec = getPetProductionSeconds(petLevel);
   const nextProdSec = nextUpgrade
     ? PET_PRODUCTION_SECONDS_BY_LEVEL[nextUpgrade.targetLevel] ?? prodSec
     : null;
@@ -152,36 +155,37 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
   const canUpgrade = Boolean(upgradeCheck?.canUpgrade);
   const missingIssues = upgradeCheck?.issues ?? [];
 
-  return (
+  const content = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      onClick={onClose}
+      role={embedded ? undefined : 'dialog'}
+      aria-modal={embedded ? undefined : 'true'}
+      aria-labelledby="pet-manager-title"
+      className={
+        embedded
+          ? 'w-full rounded-3xl border border-[#DFCBB0] bg-[#FFFDF7] p-5 sm:p-6 shadow-sm'
+          : `w-full ${
+              viewMode === 'MERGE' ? 'max-w-3xl' : 'max-w-2xl'
+            } max-h-[90vh] overflow-y-auto rounded-3xl border border-[#DFCBB0] bg-[#FFFDF7] p-5 sm:p-6 shadow-2xl`
+      }
+      onClick={(e) => e.stopPropagation()}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="pet-manager-title"
-        className={`w-full ${
-          viewMode === 'MERGE' ? 'max-w-3xl' : 'max-w-2xl'
-        } max-h-[90vh] overflow-y-auto rounded-3xl border border-[#DFCBB0] bg-[#FFFDF7] p-5 sm:p-6 shadow-2xl`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE3D2] pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-800 border border-amber-200">
-              <PawPrint className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 id="pet-manager-title" className="font-display text-lg font-bold text-[#3B2818]">
-                จัดการ & อัปเกรดสัตว์เลี้ยง ({pets.length} ตัว)
-              </h2>
-              <p className="text-xs text-[#7A5E42] tabular-nums">
-                คอกสัตว์เลี้ยงที่สร้างไว้: {penCount} คอก · อัปเกรดสัตว์เพื่อเพิ่มพลังลุยดันเจียนและผลิตไอเทมเร็วขึ้น
-              </p>
-            </div>
+      {/* Modal Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE3D2] pb-4">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-800 border border-amber-200">
+            <PawPrint className="h-5 w-5" />
           </div>
+          <div>
+            <h2 id="pet-manager-title" className="font-display text-lg font-bold text-[#3B2818]">
+              จัดการ & อัปเกรดสัตว์เลี้ยง ({pets.length} ตัว)
+            </h2>
+            <p className="text-xs text-[#7A5E42] tabular-nums">
+              คอกสัตว์เลี้ยงที่สร้างไว้: {penCount} คอก · อัปเกรดสัตว์เพื่อเพิ่มพลังลุยดันเจียนและผลิตไอเทมเร็วขึ้น
+            </p>
+          </div>
+        </div>
 
+        {!embedded && (
           <button
             type="button"
             onClick={onClose}
@@ -190,7 +194,8 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
           >
             <X className="h-5 w-5" />
           </button>
-        </div>
+        )}
+      </div>
 
         {/* Sub-navigation Tabs */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -348,7 +353,7 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
             {/* Left Selector List */}
             <div className="max-h-[380px] overflow-y-auto space-y-1.5 pr-1">
               {pets.map((pet) => {
-                const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, pet.level ?? 1));
+                const lvl = Math.max(1, Math.min(99, Math.floor(Number(pet.level ?? 1) || 1)));
                 const isSelected = pet.id === activePet.id;
                 const ready =
                   penCount > 0 &&
@@ -636,13 +641,25 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                 </div>
               ) : (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-center text-xs font-semibold text-emerald-800">
-                  สัตว์เลี้ยงตัวนี้อยู่ระดับสูงสุด (Lv.{PET_MAX_LEVEL}) แล้ว! พลังสูงสุดและผลิตไอเทมเร็วที่สุด
+                  สัตว์เลี้ยงตัวนี้อยู่ระดับสูงสุด (Lv.{Math.max(PET_MAX_LEVEL, petLevel)}) แล้ว! พลังสูงสุดและผลิตไอเทมเร็วที่สุด
                 </div>
               )}
             </div>
           </div>
         )}
       </div>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={onClose}
+    >
+      {content}
     </div>
   );
 };

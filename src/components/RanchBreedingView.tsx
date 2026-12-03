@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpCircle,
@@ -101,6 +101,7 @@ interface RanchBreedingViewProps {
   onTogglePartyMember: (offspringId: string) => void;
   onOpenPetManager: (petId?: string) => void;
   onGoToDungeon: () => void;
+  initialTab?: BreedingTierTab;
 }
 
 export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
@@ -138,13 +139,19 @@ export const RanchBreedingView: React.FC<RanchBreedingViewProps> = ({
   onTogglePartyMember,
   onOpenPetManager,
   onGoToDungeon,
+  initialTab,
 }) => {
   const [starterMale, setStarterMale] = useState<AnimalSpeciesId>('pig');
   const [starterFemale, setStarterFemale] = useState<AnimalSpeciesId>('sheep');
   const [maleName, setMaleName] = useState<string>('เจ้าหมูบึก');
   const [femaleName, setFemaleName] = useState<string>('น้องปุยนุ่น');
 
-  const [breedTab, setBreedTab] = useState<BreedingTierTab>('NORMAL');
+  const [breedTab, setBreedTab] = useState<BreedingTierTab>(initialTab ?? 'NORMAL');
+  useEffect(() => {
+    if (initialTab) {
+      setBreedTab(initialTab);
+    }
+  }, [initialTab]);
   const [legendaryParent1Id, setLegendaryParent1Id] = useState<string>('');
   const [legendaryParent2Id, setLegendaryParent2Id] = useState<string>('');
   const [godParent1Id, setGodParent1Id] = useState<string>('');

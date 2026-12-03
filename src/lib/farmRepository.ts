@@ -19,10 +19,9 @@ import {
   MaterialId,
   OffspringAnimal,
   OwnedGearItem,
-  PET_MAX_LEVEL,
-  PET_PRODUCTION_SECONDS_BY_LEVEL,
   PlotData,
   clampPetStatsToRebalance,
+  getPetProductionSeconds,
   getWorldLayout,
   normalizeExpansionNumbers,
   normalizeRarity,
@@ -48,6 +47,7 @@ export interface PlayerInventoryPayload {
   equippedAura?: CharacterAuraId | null;
   divineGachaPity?: number;
   divineGachaTotalPulls?: number;
+  isAdminMode?: boolean;
   ascensionPity?: {
     godS?: number;
     godSS?: number;
@@ -146,9 +146,9 @@ function sanitizeOffspringList(raw?: OffspringAnimal[]): OffspringAnimal[] {
   if (!Array.isArray(raw)) return [];
   const now = Date.now();
   return raw.slice(0, 50).map((pet) => {
-    const level = clampInt(pet.level, 1, PET_MAX_LEVEL, 1);
+    const level = clampInt(pet.level, 1, 99, 1);
     const rarity = normalizeRarity(pet.rarity);
-    const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[level] ?? 15;
+    const intervalSec = getPetProductionSeconds(level);
     const clampedStats = clampPetStatsToRebalance(rarity, {
       hp: pet.hp,
       maxHp: pet.maxHp,
@@ -286,7 +286,7 @@ function buildPlayerProgressPayload(
   const layout = getWorldLayout(farmSize);
   return {
     user_id: uid,
-    gold: clampInt(state.coins, 0, 100000000000, 100),
+    gold: clampInt(state.coins, 0, 999999999999, 100),
     inventory: {
       ...(email ? { email: email.slice(0, 254) } : {}),
       potions: clampInt(state.potions, 0, 1000000, 2),
@@ -314,6 +314,7 @@ function buildPlayerProgressPayload(
           : null,
       divineGachaPity: clampInt(state.divineGachaPity, 0, DIVINE_ASCENSION_PITY_MAX, 0),
       divineGachaTotalPulls: clampInt(state.divineGachaTotalPulls, 0, 100000000, 0),
+      isAdminMode: Boolean(state.isAdminMode),
       ascensionPity: {
         godS: clampInt(state.ascensionPity?.godS, 0, 15, 0),
         godSS: clampInt(state.ascensionPity?.godSS, 0, 15, 0),
@@ -339,7 +340,7 @@ function buildPlayerProgressPayload(
       offspring: sanitizeOffspringList(state.offspring),
       selectedPartyIds: (state.selectedPartyIds ?? []).slice(0, 3),
       totalHarvestedCount: clampInt(state.totalHarvestedCount, 0, 100000000, 0),
-      totalEarnedCoins: clampInt(state.totalEarnedCoins, 0, 100000000000, 0),
+      totalEarnedCoins: clampInt(state.totalEarnedCoins, 0, 999999999999, 0),
       breedSuccessCount: clampInt(state.breedSuccessCount, 0, 1000000, 0),
       breedFailCount: clampInt(state.breedFailCount, 0, 1000000, 0),
       bossClears: state.bossClears ?? {},
@@ -424,7 +425,7 @@ export async function syncUserAndLoadFarm(
   const layout = getWorldLayout(farmSize);
 
   const loadedState: GameState = {
-    coins: clampInt(cloud.gold, 0, 100000000000, 100),
+    coins: clampInt(cloud.gold, 0, 999999999999, 100),
     potions: clampInt(inv.potions, 0, 1000000, INITIAL_GAME_STATE.potions),
     dragonPotions: clampInt(inv.dragonPotions, 0, 1000000, 0),
     sacredPotions: clampInt(inv.sacredPotions, 0, 1000000, 0),
@@ -454,6 +455,7 @@ export async function syncUserAndLoadFarm(
         : null,
     divineGachaPity: clampInt(inv.divineGachaPity, 0, DIVINE_ASCENSION_PITY_MAX, 0),
     divineGachaTotalPulls: clampInt(inv.divineGachaTotalPulls, 0, 100000000, 0),
+    isAdminMode: Boolean(inv.isAdminMode),
     ascensionPity: {
       godS: clampInt(inv.ascensionPity?.godS, 0, 15, 0),
       godSS: clampInt(inv.ascensionPity?.godSS, 0, 15, 0),
@@ -482,7 +484,7 @@ export async function syncUserAndLoadFarm(
       ? inv.selectedPartyIds.slice(0, 3)
       : [],
     totalHarvestedCount: clampInt(inv.totalHarvestedCount, 0, 100000000, 0),
-    totalEarnedCoins: clampInt(inv.totalEarnedCoins, 0, 100000000000, 0),
+    totalEarnedCoins: clampInt(inv.totalEarnedCoins, 0, 999999999999, 0),
     breedSuccessCount: clampInt(inv.breedSuccessCount, 0, 1000000, 0),
     breedFailCount: clampInt(inv.breedFailCount, 0, 1000000, 0),
     bossClears: inv.bossClears ?? {},

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { getWorldLayout, isTileUnlocked, isTileWalkable } from '../types/game';
 
 export interface FarmThreeGroundHandle {
-  syncCamera: (camX: number, camY: number) => void;
+  syncCamera: (camX: number, camY: number, zoom?: number) => void;
 }
 
 interface FarmThreeGroundProps {
@@ -42,6 +42,7 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
       worldGroup: THREE.Group;
       lastCamX: number;
       lastCamY: number;
+      lastZoom: number;
       vw: number;
       vh: number;
       renderNow: () => void;
@@ -82,6 +83,7 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
       // 1. InstancedMesh: Base 3D Ground Blocks (1 draw call for entire dynamic world)
       const tileMesh = new THREE.InstancedMesh(shared.tileGeo, shared.tileMat, totalTiles);
       tileMesh.frustumCulled = false;
+      tileMesh.renderOrder = 0;
 
       const dummy = new THREE.Object3D();
       const color = new THREE.Color();
@@ -134,13 +136,21 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
           const unlockedFarm = isTileUnlocked(r, c, size);
           const walkable = isTileWalkable(r, c, size);
           const road = r >= 6 && r <= 8 && c >= layout.roadMinCol && c <= layout.roadMaxCol;
-          const isMiddleZone = c >= layout.ranchStartCol && c <= layout.ranchEndCol;
-          const isRightZone = c >= layout.dungeonStartCol;
-          const isRightStonePlaza =
-            isRightZone &&
+          const isNpcPlaza =
             walkable &&
-            ((c >= layout.dungeonStartCol && c <= layout.dungeonEndCol - 2 && r >= 4 && r <= 7) ||
-              (c >= layout.dungeonStartCol + 4 && c <= layout.dungeonEndCol - 2 && r >= 4 && r <= 8));
+            !unlockedFarm &&
+            c >= layout.maxCol + 1 &&
+            c <= layout.maxCol + 4 &&
+            r >= 4 &&
+            r <= 5;
+          const isFarmMeadowSide =
+            walkable &&
+            !unlockedFarm &&
+            !road &&
+            c >= layout.maxCol + 1 &&
+            c <= layout.maxCol + 5 &&
+            r >= 9 &&
+            r <= 11;
           const isCheckerAlt = Math.abs(r + c) % 2 === 0;
 
           const isBorderUnlocked =
@@ -157,10 +167,10 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
           } else if (road) {
             color.set(isCheckerAlt ? '#DEC599' : '#D4B888');
             zOffset = -0.5;
-          } else if (isRightStonePlaza) {
+          } else if (isNpcPlaza) {
             color.set(isCheckerAlt ? '#D7C7AC' : '#CBB99B');
             zOffset = 0;
-          } else if (isMiddleZone) {
+          } else if (isFarmMeadowSide) {
             color.set(isCheckerAlt ? '#94D662' : '#8BCE59');
             zOffset = 0.5;
           } else if (isBorderUnlocked) {
@@ -201,24 +211,6 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
               pushVerticalRail(cx + half, cy);
               pushPost(cx + half, cy + tilePx * 0.45);
               if (r === layout.maxRow) pushPost(cx + half, cy - tilePx * 0.45);
-            }
-          }
-
-          // Ranch meadow boundary posts & rails (keeping road rows 6..8 open)
-          if (
-            isMiddleZone &&
-            walkable &&
-            !road &&
-            (r === 3 || r === 12 || c === layout.ranchStartCol || c === layout.ranchEndCol)
-          ) {
-            const half = tilePx / 2 - 4;
-            if (r === 3) {
-              pushHorizontalRail(cx, cy + half);
-              pushPost(cx, cy + half, 13);
-            }
-            if (r === 12) {
-              pushHorizontalRail(cx, cy - half);
-              pushPost(cx, cy - half, 13);
             }
           }
 
@@ -268,6 +260,7 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
           postMatrices.length
         );
         postMesh.frustumCulled = false;
+        postMesh.renderOrder = 1;
         const postColor = new THREE.Color('#8B5A2B');
         for (let i = 0; i < postMatrices.length; i++) {
           postMesh.setMatrixAt(i, postMatrices[i]);
@@ -286,6 +279,7 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
           railMatrices.length
         );
         railMesh.frustumCulled = false;
+        railMesh.renderOrder = 2;
         const railColor = new THREE.Color('#A4713D');
         for (let i = 0; i < railMatrices.length; i++) {
           railMesh.setMatrixAt(i, railMatrices[i]);
@@ -304,6 +298,7 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
           trunkMatrices.length
         );
         trunkMesh.frustumCulled = false;
+        trunkMesh.renderOrder = 2;
         for (let i = 0; i < trunkMatrices.length; i++) {
           trunkMesh.setMatrixAt(i, trunkMatrices[i]);
         }
@@ -317,6 +312,7 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
           canopyMatrices.length
         );
         canopyMesh.frustumCulled = false;
+        canopyMesh.renderOrder = 3;
         for (let i = 0; i < canopyMatrices.length; i++) {
           canopyMesh.setMatrixAt(i, canopyMatrices[i]);
           canopyMesh.setColorAt(i, canopyColors[i]);
@@ -331,25 +327,30 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
     };
 
     useImperativeHandle(ref, () => ({
-      syncCamera: (camX: number, camY: number) => {
+      syncCamera: (camX: number, camY: number, zoom: number = 1) => {
         const engine = engineRef.current;
         if (!engine) return;
         const { camera, vw, vh } = engine;
         if (vw <= 0 || vh <= 0) return;
 
+        const safeZoom = Math.max(0.12, Math.min(3.0, Number.isFinite(zoom) ? zoom : 1));
         if (
           Math.abs(engine.lastCamX - camX) < 0.05 &&
-          Math.abs(engine.lastCamY - camY) < 0.05
+          Math.abs(engine.lastCamY - camY) < 0.05 &&
+          Math.abs(engine.lastZoom - safeZoom) < 0.0005
         ) {
           return;
         }
 
         engine.lastCamX = camX;
         engine.lastCamY = camY;
+        engine.lastZoom = safeZoom;
+        const viewW = vw / safeZoom;
+        const viewH = vh / safeZoom;
         camera.left = camX;
-        camera.right = camX + vw;
+        camera.right = camX + viewW;
         camera.top = -camY;
-        camera.bottom = -(camY + vh);
+        camera.bottom = -(camY + viewH);
         camera.updateProjectionMatrix();
         engine.renderNow();
       },
@@ -444,12 +445,22 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
         worldGroup,
         lastCamX: -999999,
         lastCamY: -999999,
+        lastZoom: 1,
         vw,
         vh,
         renderNow,
       };
 
       rebuildWorldInstances(farmSize);
+
+      const handleContextLost = (e: Event) => {
+        e.preventDefault();
+      };
+      const handleContextRestored = () => {
+        renderNow();
+      };
+      renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
       const ro = new ResizeObserver((entries) => {
         const entry = entries[0];
@@ -459,11 +470,14 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
         engineRef.current.vw = nextW;
         engineRef.current.vh = nextH;
         renderer.setSize(nextW, nextH, false);
+        const z = engineRef.current.lastZoom || 1;
+        const viewW = nextW / z;
+        const viewH = nextH / z;
         camera.left = engineRef.current.lastCamX === -999999 ? 0 : engineRef.current.lastCamX;
-        camera.right = camera.left + nextW;
+        camera.right = camera.left + viewW;
         const topY = engineRef.current.lastCamY === -999999 ? 0 : -engineRef.current.lastCamY;
         camera.top = topY;
-        camera.bottom = topY - nextH;
+        camera.bottom = topY - viewH;
         camera.updateProjectionMatrix();
         renderNow();
       });
@@ -471,6 +485,8 @@ export const FarmThreeGround = forwardRef<FarmThreeGroundHandle, FarmThreeGround
 
       return () => {
         ro.disconnect();
+        renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+        renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
         clearGroupMeshes(worldGroup);
         shared.tileGeo.dispose();
         shared.tileMat.dispose();
