@@ -792,19 +792,31 @@ export const BossSprite: React.FC<{ bossId: string; size?: number; className?: s
 interface GearSpriteProps {
   defId: string;
   size?: number;
+  enhanceLevel?: number;
   className?: string;
 }
 
 export const GearSprite: React.FC<GearSpriteProps> = ({
   defId,
   size = 44,
+  enhanceLevel = 0,
   className = '',
 }) => {
   const isWeapon = defId.includes('weapon');
-  const tier = defId.endsWith('_4') ? 4 : defId.endsWith('_3') ? 3 : defId.endsWith('_2') ? 2 : 1;
+  const tier = defId.endsWith('_5')
+    ? 5
+    : defId.endsWith('_4')
+    ? 4
+    : defId.endsWith('_3')
+    ? 3
+    : defId.endsWith('_2')
+    ? 2
+    : 1;
 
   const palette =
-    tier === 4
+    tier === 5
+      ? { primary: '#9333EA', secondary: '#FDE047', stroke: '#4A044E', aura: '#FDF4FF' }
+      : tier === 4
       ? { primary: '#EF4444', secondary: '#FACC15', stroke: '#7F1D1D', aura: '#FEE2E2' }
       : tier === 3
       ? { primary: '#F59E0B', secondary: '#FEF08A', stroke: '#78350F', aura: '#FEF3C7' }
@@ -812,10 +824,29 @@ export const GearSprite: React.FC<GearSpriteProps> = ({
       ? { primary: '#0EA5E9', secondary: '#BAE6FD', stroke: '#0C4A6E', aura: '#E0F2FE' }
       : { primary: '#94A3B8', secondary: '#E2E8F0', stroke: '#334155', aura: '#F1F5F9' };
 
+  const auraRingColor =
+    enhanceLevel >= 25
+      ? '#EC4899'
+      : enhanceLevel >= 10
+      ? '#F59E0B'
+      : tier === 5
+      ? '#C026D3'
+      : null;
+
   if (isWeapon) {
     return (
       <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
         <circle cx="32" cy="32" r="28" fill={palette.aura} />
+        {auraRingColor && (
+          <circle
+            cx="32"
+            cy="32"
+            r="27"
+            stroke={auraRingColor}
+            strokeWidth="2.2"
+            strokeDasharray={tier === 5 ? '5 3' : undefined}
+          />
+        )}
         {/* Diagonal Sword / Spear */}
         <path
           d="M46 12L52 18L28 42L22 36Z"
@@ -827,7 +858,7 @@ export const GearSprite: React.FC<GearSpriteProps> = ({
         <path
           d="M46 12L52 12L52 18L30 40L24 34Z"
           fill={palette.secondary}
-          opacity="0.7"
+          opacity="0.78"
         />
         {/* Crossguard */}
         <path d="M18 32L32 46" stroke={palette.stroke} strokeWidth="5" strokeLinecap="round" />
@@ -838,6 +869,9 @@ export const GearSprite: React.FC<GearSpriteProps> = ({
         {tier >= 3 && (
           <polygon points="18,16 20,21 25,23 20,25 18,30 16,25 11,23 16,21" fill={palette.secondary} />
         )}
+        {tier === 5 && (
+          <polygon points="48,42 50,46 54,48 50,50 48,54 46,50 42,48 46,46" fill="#F43F5E" />
+        )}
       </svg>
     );
   }
@@ -845,6 +879,16 @@ export const GearSprite: React.FC<GearSpriteProps> = ({
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
       <circle cx="32" cy="32" r="28" fill={palette.aura} />
+      {auraRingColor && (
+        <circle
+          cx="32"
+          cy="32"
+          r="27"
+          stroke={auraRingColor}
+          strokeWidth="2.2"
+          strokeDasharray={tier === 5 ? '5 3' : undefined}
+        />
+      )}
       {/* Armor / Shield */}
       <path
         d="M18 16H46V31C46 43 32 51 32 51C32 51 18 43 18 31V16Z"
@@ -856,7 +900,7 @@ export const GearSprite: React.FC<GearSpriteProps> = ({
       <path
         d="M23 21H41V31C41 39 32 45 32 45C32 45 23 39 23 31V21Z"
         fill={palette.secondary}
-        opacity="0.85"
+        opacity="0.88"
       />
       <polygon
         points="32,24 37,31 32,38 27,31"
@@ -866,6 +910,9 @@ export const GearSprite: React.FC<GearSpriteProps> = ({
       />
       {tier >= 3 && (
         <circle cx="48" cy="18" r="3.5" fill={palette.secondary} stroke={palette.stroke} strokeWidth="1.2" />
+      )}
+      {tier === 5 && (
+        <circle cx="16" cy="18" r="3.2" fill="#F43F5E" stroke="#4A044E" strokeWidth="1.2" />
       )}
     </svg>
   );

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Anvil,
   CalendarClock,
   Crown,
   Flame,
@@ -27,6 +28,7 @@ import {
   EQUIPMENT_DUNGEON_BOSSES,
   EQUIPMENT_ITEMS,
   EquippedGearState,
+  GEAR_RARITY_META,
   GearSlot,
   MATERIALS,
   MATERIAL_ORDER,
@@ -37,6 +39,7 @@ import {
   PassiveSkillId,
   RARITY_META,
   getDungeonClearKey,
+  getGearEffectiveStats,
   getScaledBoss,
   normalizeRarity,
 } from '../types/game';
@@ -50,6 +53,8 @@ export interface BossLootDrops {
   godEssence: number;
   chronoCrystals: number;
   cosmicHearts: number;
+  enhanceStones: number;
+  advEnhanceStones: number;
   coinMultiplier: number;
   materials: Partial<Record<MaterialId, number>>;
   gearDefIds: string[];
@@ -67,9 +72,12 @@ interface CombatUnit {
   def: number;
   stunTurns?: number;
   defBreakTurns?: number;
+  atkDebuffTurns?: number;
+  corrodeTurns?: number;
+  dispelledTurns?: number;
 }
 
-type DungeonSubTab = 'MAIN_DUNGEON' | 'EQUIPMENT_DUNGEON' | 'GEAR';
+type DungeonSubTab = 'MAIN_DUNGEON' | 'EQUIPMENT_DUNGEON' | 'GEAR' | 'BLACKSMITH';
 
 interface DailyDungeonTracker {
   dateKey: string;
@@ -147,7 +155,7 @@ function loadSavedTier(): DungeonTier {
   if (typeof window === 'undefined') return 'low';
   try {
     const raw = window.localStorage.getItem(SELECTED_TIER_STORAGE_KEY);
-    if (raw === 'low' || raw === 'mid' || raw === 'high') {
+    if (raw === 'low' || raw === 'mid' || raw === 'high' || raw === 'abyssal') {
       return raw;
     }
   } catch {
@@ -163,8 +171,17 @@ interface DungeonArenaProps {
   bossClears: Record<string, number>;
   gearInventory: OwnedGearItem[];
   equippedGear: EquippedGearState;
+  coins?: number;
+  enhanceStones?: number;
+  advEnhanceStones?: number;
+  petStatMultiplier?: number;
   onEquipGear: (uid: string) => void;
   onUnequipGear: (slot: GearSlot) => void;
+  onEnhanceGear?: (
+    uid: string,
+    useDuplicate: boolean
+  ) => { success: boolean; newLevel: number; messageTh: string } | void;
+  onGoToShop?: () => void;
   onTogglePartyMember: (id: string) => void;
   onGoToRanch: () => void;
   onBattleVictory: (boss: BossDef, participantIds: string[], drops: BossLootDrops) => void;
@@ -207,6 +224,16 @@ const TIER_UI_STYLES: Record<
     badgeClass: 'bg-rose-600 text-white border border-rose-700',
     bannerClass: 'border-rose-300 bg-rose-50 text-rose-950',
   },
+  abyssal: {
+    activeBtnClass:
+      'border-fuchsia-500 bg-gradient-to-r from-[#3B0764] via-[#7F1D1D] to-[#9D174D] text-white shadow-md ring-2 ring-fuchsia-400/70',
+    inactiveBtnClass:
+      'border-fuchsia-300 bg-gradient-to-br from-rose-50 via-purple-50 to-amber-50 text-[#3B0764] hover:brightness-98',
+    badgeClass:
+      'bg-gradient-to-r from-[#581C87] via-[#9F1239] to-[#B45309] text-white border border-fuchsia-400',
+    bannerClass:
+      'border-fuchsia-400 bg-gradient-to-r from-[#2E1065] via-[#4C0519] to-[#450A0A] text-amber-100',
+  },
 };
 
 const DIFFICULTY_STYLES: Record<
@@ -238,6 +265,12 @@ const DIFFICULTY_STYLES: Record<
     cardAccent: 'border-rose-400',
     labelTh: 'Impossible - แทบสู้ไม่ได้',
   },
+  Abyssal: {
+    badgeClass:
+      'bg-gradient-to-r from-[#4C0519] via-[#7E22CE] to-[#BE123C] text-amber-200 border border-fuchsia-400 shadow-xs',
+    cardAccent: 'border-fuchsia-400',
+    labelTh: 'อเวจี · Nightmare',
+  },
 };
 
 function rollBossDrops(boss: BossDef, finalParty: CombatUnit[]): BossLootDrops {
@@ -266,6 +299,16 @@ function rollBossDrops(boss: BossDef, finalParty: CombatUnit[]): BossLootDrops {
     cosmicHearts += 1;
   }
 
+  let enhanceStones = boss.rewardEnhanceStones ?? 0;
+  if (boss.enhanceStoneChance && Math.random() < boss.enhanceStoneChance) {
+    enhanceStones += 1;
+  }
+
+  let advEnhanceStones = boss.rewardAdvEnhanceStones ?? 0;
+  if (boss.advEnhanceStoneChance && Math.random() < boss.advEnhanceStoneChance) {
+    advEnhanceStones += 1;
+  }
+
   const hasGodSSSCoinBoost = finalParty.some(
     (u) =>
       normalizeRarity(u.rarity) === 'godSSS' ||
@@ -277,11 +320,17 @@ function rollBossDrops(boss: BossDef, finalParty: CombatUnit[]): BossLootDrops {
   };
 
   const gearDefIds: string[] = [];
-  if (boss.dropWeaponId && EQUIPMENT_ITEMS[boss.dropWeaponId]) {
-    gearDefIds.push(boss.dropWeaponId);
-  }
-  if (boss.dropArmorId && EQUIPMENT_ITEMS[boss.dropArmorId]) {
-    gearDefIds.push(boss.dropArmorId);
+  const shouldDropGear =
+    Boolean(boss.isEquipmentDungeon) ||
+    (boss.mythicGearChance != null && Math.random() < boss.mythicGearChance);
+
+  if (shouldDropGear) {
+    if (boss.dropWeaponId && EQUIPMENT_ITEMS[boss.dropWeaponId]) {
+      gearDefIds.push(boss.dropWeaponId);
+    }
+    if (boss.dropArmorId && EQUIPMENT_ITEMS[boss.dropArmorId]) {
+      gearDefIds.push(boss.dropArmorId);
+    }
   }
 
   return {
@@ -290,6 +339,8 @@ function rollBossDrops(boss: BossDef, finalParty: CombatUnit[]): BossLootDrops {
     godEssence,
     chronoCrystals,
     cosmicHearts,
+    enhanceStones,
+    advEnhanceStones,
     coinMultiplier: hasGodSSSCoinBoost ? 2 : 1,
     materials,
     gearDefIds,
@@ -303,8 +354,14 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   bossClears,
   gearInventory,
   equippedGear,
+  coins = 0,
+  enhanceStones = 0,
+  advEnhanceStones = 0,
+  petStatMultiplier = 1,
   onEquipGear,
   onUnequipGear,
+  onEnhanceGear,
+  onGoToShop,
   onTogglePartyMember,
   onGoToRanch,
   onBattleVictory,
@@ -334,6 +391,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     godEssence: 0,
     chronoCrystals: 0,
     cosmicHearts: 0,
+    enhanceStones: 0,
+    advEnhanceStones: 0,
     coinMultiplier: 1,
     materials: {},
     gearDefIds: [],
@@ -400,29 +459,56 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const selectedBossTier: DungeonTier = selectedBoss.tier ?? selectedTier;
   const selectedQuotaKey = getDungeonClearKey(selectedBaseBossId, selectedBossTier);
 
-  // Calculate equipped weapon + armor team bonus
-  const equippedWeapon = useMemo(() => {
+  // Calculate equipped weapon + armor team bonus (including +1..+999 enhancement levels!)
+  const equippedWeaponStats = useMemo(() => {
     const item = gearInventory.find((g) => g.uid === equippedGear.weaponUid);
-    return item ? EQUIPMENT_ITEMS[item.defId] ?? null : null;
+    const def = item ? EQUIPMENT_ITEMS[item.defId] ?? null : null;
+    return def ? getGearEffectiveStats(def, item?.enhanceLevel ?? 0) : null;
   }, [gearInventory, equippedGear.weaponUid]);
 
-  const equippedArmor = useMemo(() => {
+  const equippedArmorStats = useMemo(() => {
     const item = gearInventory.find((g) => g.uid === equippedGear.armorUid);
-    return item ? EQUIPMENT_ITEMS[item.defId] ?? null : null;
+    const def = item ? EQUIPMENT_ITEMS[item.defId] ?? null : null;
+    return def ? getGearEffectiveStats(def, item?.enhanceLevel ?? 0) : null;
   }, [gearInventory, equippedGear.armorUid]);
 
-  const gearBonusAtk = (equippedWeapon?.bonusAtk ?? 0) + (equippedArmor?.bonusAtk ?? 0);
-  const gearBonusHp = (equippedWeapon?.bonusHp ?? 0) + (equippedArmor?.bonusHp ?? 0);
+  const gearBonusAtk =
+    (equippedWeaponStats?.bonusAtk ?? 0) + (equippedArmorStats?.bonusAtk ?? 0);
+  const gearBonusHp =
+    (equippedWeaponStats?.bonusHp ?? 0) + (equippedArmorStats?.bonusHp ?? 0);
+  const shrineBonusPct = Math.round((petStatMultiplier - 1) * 100);
+
+  const getUnitBossDamageFactor = (
+    rarityRaw: string,
+    passiveId: PassiveSkillId | undefined,
+    boss: BossDef
+  ): number => {
+    const r = normalizeRarity(rarityRaw);
+    if (boss.abyssalArmorPct) {
+      if (passiveId === 'godsss_omni_double') return 1.1;
+      if (passiveId === 'godss_cosmic_drain') return 0.745;
+      if (passiveId === 'gods_thunder_pierce') return 0.575;
+      if (r === 'Common' || r === 'Rare') return 0.1;
+      return 0.15;
+    }
+    if (boss.hasArmor) {
+      if (passiveId === 'gods_thunder_pierce') return 1.5;
+      if (passiveId === 'godsss_omni_double') return 1.35;
+      if (r === 'Common' || r === 'Rare') return 0.1;
+    }
+    return 1;
+  };
 
   const activePartySource = offspring.filter((o) => selectedPartyIds.includes(o.id));
   const hasGodFuryAura = activePartySource.some(
     (u) => (u.passiveSkill ?? ANIMAL_SPECIES[u.species].defaultPassive) === 'god_crit_fury'
   );
   const effectivePrepAtk = activePartySource.reduce((sum, u) => {
-    const r = normalizeRarity(u.rarity);
-    const armorMult = selectedBoss.hasArmor && (r === 'Common' || r === 'Rare') ? 0.1 : 1;
+    const passiveId = u.passiveSkill ?? ANIMAL_SPECIES[u.species].defaultPassive;
+    const armorMult = getUnitBossDamageFactor(u.rarity, passiveId, selectedBoss);
     const buffMult = hasGodFuryAura ? 1.15 : 1;
-    return sum + Math.round((u.atk + gearBonusAtk) * buffMult * armorMult);
+    const baseBuffedAtk = Math.round(u.atk * petStatMultiplier) + gearBonusAtk;
+    return sum + Math.round(baseBuffedAtk * buffMult * armorMult);
   }, 0);
 
   const hasArmorBlockedUnit =
@@ -452,7 +538,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const handleResetDailyForTesting = () => {
     const fresh = buildFreshDailyTracker(getLocalDateKey());
     setDailyTracker(fresh);
-    setDailyResetNotice('รีเซ็ตสิทธิ์ลงดันเจียนอาวุธ & ชุดเกราะครบทุกระดับ (ล่าง/กลาง/สูง) เป็น 5/5 ครั้งแล้ว!');
+    setDailyResetNotice('รีเซ็ตสิทธิ์ลงดันเจียนอาวุธ & ชุดเกราะครบทุกระดับ (ล่าง/กลาง/สูง/อเวจี) เป็น 5/5 ครั้งแล้ว!');
     window.setTimeout(() => setDailyResetNotice(null), 3500);
   };
 
@@ -508,19 +594,26 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       timerRef.current = null;
     }
 
-    const units: CombatUnit[] = activePartySource.map((o) => ({
-      id: o.id,
-      name: o.name,
-      species: o.species,
-      rarity: normalizeRarity(o.rarity),
-      passiveSkill: o.passiveSkill ?? ANIMAL_SPECIES[o.species].defaultPassive,
-      hp: o.maxHp + gearBonusHp,
-      maxHp: o.maxHp + gearBonusHp,
-      atk: o.atk + gearBonusAtk,
-      def: o.def,
-      stunTurns: 0,
-      defBreakTurns: 0,
-    }));
+    const units: CombatUnit[] = activePartySource.map((o) => {
+      const buffedMaxHp = Math.round(o.maxHp * petStatMultiplier) + gearBonusHp;
+      const buffedAtk = Math.round(o.atk * petStatMultiplier) + gearBonusAtk;
+      return {
+        id: o.id,
+        name: o.name,
+        species: o.species,
+        rarity: normalizeRarity(o.rarity),
+        passiveSkill: o.passiveSkill ?? ANIMAL_SPECIES[o.species].defaultPassive,
+        hp: buffedMaxHp,
+        maxHp: buffedMaxHp,
+        atk: buffedAtk,
+        def: o.def,
+        stunTurns: 0,
+        defBreakTurns: 0,
+        atkDebuffTurns: 0,
+        corrodeTurns: 0,
+        dispelledTurns: 0,
+      };
+    });
 
     setActiveBattleBoss(bossToFight);
     setParty(units);
@@ -536,6 +629,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       godEssence: 0,
       chronoCrystals: 0,
       cosmicHearts: 0,
+      enhanceStones: 0,
+      advEnhanceStones: 0,
       coinMultiplier: 1,
       materials: {},
       gearDefIds: [],
@@ -548,7 +643,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     const tierNote = DUNGEON_TIERS[fightTier].labelTh;
 
     setCombatLog([
-      bossToFight.hasArmor
+      bossToFight.hasAbyssalDebuffs
+        ? `เข้าสู่ ${bossToFight.dungeonNameTh} [${tierNote}]! เกราะอเวจี 85% + ไตรคำสาปทำงาน${gearNote}`
+        : bossToFight.hasArmor
         ? `เข้าสู่ ${bossToFight.dungeonNameTh} [${tierNote}]! บอสมีเกราะกัน Common/Rare -90% DMG${gearNote}`
         : `เข้าสู่ ${bossToFight.dungeonNameTh} [${tierNote}]! ทีม ${units.length} ตัวพร้อมรุมตีบอส${gearNote}`,
     ]);
@@ -565,10 +662,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     setIsBossTurn(true);
 
     timerRef.current = window.setTimeout(() => {
-      // 1. Per-turn passive HP regeneration for alive units & decrement defBreak
+      // 1. Per-turn passive HP regeneration for alive units & decrement debuffs
       let workingParty = currentParty.map((u) => ({
         ...u,
         defBreakTurns: u.defBreakTurns && u.defBreakTurns > 0 ? u.defBreakTurns - 1 : 0,
+        atkDebuffTurns: u.atkDebuffTurns && u.atkDebuffTurns > 0 ? u.atkDebuffTurns - 1 : 0,
+        corrodeTurns: u.corrodeTurns && u.corrodeTurns > 0 ? u.corrodeTurns - 1 : 0,
+        dispelledTurns: u.dispelledTurns && u.dispelledTurns > 0 ? u.dispelledTurns - 1 : 0,
       }));
       const regenNotes: string[] = [];
 
@@ -634,7 +734,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       const computeSingleTargetDamage = (target: CombatUnit, strikeMult: number) => {
         const variance = 0.92 + Math.random() * 0.16;
         const effectiveDef =
-          (target.defBreakTurns ?? 0) > 0 ? Math.floor(target.def * 0.5) : target.def;
+          (target.corrodeTurns ?? 0) > 0
+            ? Math.floor(target.def * 0.3)
+            : (target.defBreakTurns ?? 0) > 0
+            ? Math.floor(target.def * 0.5)
+            : target.def;
         const rawDmg =
           selectedBoss.atk * ultMult * enrageMult * bossAtkDebuffMult * strikeMult * variance;
         let finalDmg = Math.max(4, Math.round(rawDmg - effectiveDef * 0.45));
@@ -642,12 +746,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         if (target.passiveSkill === 'ember_thorns') {
           finalDmg = Math.max(4, Math.round(finalDmg * 0.8));
           const rawReflect = Math.max(5, Math.round(target.atk * 0.15));
-          const targetArmorMult =
-            selectedBoss.hasArmor &&
-            (normalizeRarity(target.rarity) === 'Common' ||
-              normalizeRarity(target.rarity) === 'Rare')
-              ? 0.1
-              : 1;
+          const targetArmorMult = getUnitBossDamageFactor(
+            target.rarity,
+            target.passiveSkill,
+            selectedBoss
+          );
           reflectDmgTotal += Math.max(1, Math.round(rawReflect * targetArmorMult));
         }
         return finalDmg;
@@ -723,10 +826,37 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         }
       }
 
+      // Abyssal Nightmare Debuffs:
+      // 1) Corrode & Poison (every boss turn: -70% DEF & 15% Max HP poison)
+      // 2) Dispel (every 2 turns: clears team buffs & -50% ATK for 2 turns)
+      if (selectedBoss.hasAbyssalDebuffs) {
+        const applyDispel = nextTurn % 2 === 0;
+        let totalPoison = 0;
+        nextParty = nextParty.map((u) => {
+          if (u.hp <= 0) return u;
+          const poisonDmg = Math.max(1, Math.round(u.maxHp * 0.15));
+          totalPoison += poisonDmg;
+          return {
+            ...u,
+            hp: Math.max(0, u.hp - poisonDmg),
+            corrodeTurns: 2,
+            ...(applyDispel ? { atkDebuffTurns: 2, dispelledTurns: 2 } : {}),
+          };
+        });
+        logEntries.unshift(
+          `☠️ คำสาปกัดกร่อน! ลด DEF ทีม -70% & พิษกัดเลือด 15% Max HP (รวม ${totalPoison.toLocaleString('th-TH')})`
+        );
+        if (applyDispel) {
+          logEntries.unshift(
+            `🌑 ลบล้างเทพเจ้า! บอสล้างบัฟทีมทั้งหมดและลด ATK ทีม -50% (2 เทิร์น)`
+          );
+        }
+      }
+
       onPlayHit();
       setTeamHitPulse(true);
       window.setTimeout(() => setTeamHitPulse(false), 240);
-      if (isUltimate || isEnraged) {
+      if (isUltimate || isEnraged || selectedBoss.hasAbyssalDebuffs) {
         setBossUltPulse(true);
         window.setTimeout(() => setBossUltPulse(false), 450);
       }
@@ -812,19 +942,23 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       return;
     }
 
-    const teamAtkBuff = alive.some((u) => u.passiveSkill === 'god_crit_fury') ? 1.15 : 1;
+    const hasDispel = alive.some((u) => (u.dispelledTurns ?? 0) > 0);
+    const teamAtkBuff =
+      !hasDispel && alive.some((u) => u.passiveSkill === 'god_crit_fury') ? 1.15 : 1;
     const skillMult = isSpecial ? 1.85 : 1;
 
     let totalDmg = 0;
     let armorBlockedCount = 0;
     let evadedCount = 0;
     const critNotes: string[] = [];
+    const damageByUnitId: Record<string, number> = {};
 
     for (const u of attackingUnits) {
       const hitCount = u.passiveSkill === 'godsss_omni_double' ? 2 : 1;
+      const atkDebuffMult = (u.atkDebuffTurns ?? 0) > 0 ? 0.5 : 1;
 
       for (let h = 0; h < hitCount; h++) {
-        // Boss Evasion (30%) for skinny_flying_dog (godSSS omni double cannot be dodged on 2nd strike or normal pierce)
+        // Boss Evasion (30%) for skinny_flying_dog (godSSS omni double cannot be dodged)
         if (
           selectedBoss.mechanic === 'evade_double' &&
           u.passiveSkill !== 'godsss_omni_double' &&
@@ -868,42 +1002,83 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
           unitMult = 1.35;
         }
 
-        const r = normalizeRarity(u.rarity);
-        let armorPenMult =
-          selectedBoss.hasArmor && (r === 'Common' || r === 'Rare') ? 0.1 : 1;
-        if (u.passiveSkill === 'gods_thunder_pierce') {
-          armorPenMult = selectedBoss.hasArmor ? 1.5 : 1.15;
-        } else if (u.passiveSkill === 'godsss_omni_double') {
-          armorPenMult = selectedBoss.hasArmor ? 1.35 : 1.1;
-        }
+        const armorPenMult = getUnitBossDamageFactor(
+          u.rarity,
+          u.passiveSkill,
+          selectedBoss
+        );
 
-        if (armorPenMult < 1) {
+        if (armorPenMult < 0.5) {
           armorBlockedCount += 1;
         }
 
-        const unitDmg =
-          u.atk * teamAtkBuff * skillMult * unitMult * armorPenMult * (0.94 + Math.random() * 0.12);
-        totalDmg += Math.max(1, unitDmg);
+        const unitDmg = Math.max(
+          1,
+          u.atk *
+            atkDebuffMult *
+            teamAtkBuff *
+            skillMult *
+            unitMult *
+            armorPenMult *
+            (0.94 + Math.random() * 0.12)
+        );
+        totalDmg += unitDmg;
+        damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + unitDmg;
       }
     }
 
     const dmg = Math.round(totalDmg);
+
+    // Abyssal Boss Thorns (20% damage reflected back onto attacking pets)
+    let totalThornsTaken = 0;
+    let nextPartyAfterAttack = partyAfterStunClear;
+    if (selectedBoss.hasAbyssalDebuffs && dmg > 0) {
+      nextPartyAfterAttack = partyAfterStunClear.map((u) => {
+        const dealt = damageByUnitId[u.id] ?? 0;
+        if (u.hp <= 0 || dealt <= 0) return u;
+        const thornsDmg = Math.max(1, Math.round(dealt * 0.2));
+        totalThornsTaken += thornsDmg;
+        return { ...u, hp: Math.max(0, u.hp - thornsDmg) };
+      });
+    }
 
     onPlayHit();
     if (dmg > 0) {
       setBossHitPulse(true);
       window.setTimeout(() => setBossHitPulse(false), 220);
     }
+    if (totalThornsTaken > 0) {
+      setTeamHitPulse(true);
+      window.setTimeout(() => setTeamHitPulse(false), 220);
+    }
 
     const nextBossHp = Math.max(0, bossHp - dmg);
-    setParty(partyAfterStunClear);
+    setParty(nextPartyAfterAttack);
     setBossHp(nextBossHp);
     setEnergy((prev) => (isSpecial ? Math.max(0, prev - 2) : Math.min(3, prev + 1)));
 
+    const tankStillAlive = nextPartyAfterAttack.find(
+      (u) => u.id === tankUnitId && u.hp > 0
+    );
+    const nextAliveAfterAttack = nextPartyAfterAttack.filter((u) => u.hp > 0);
+    const resolvedTankId =
+      tankStillAlive?.id ?? nextAliveAfterAttack[0]?.id ?? tankUnitId;
+    if (resolvedTankId !== tankUnitId) {
+      setTankUnitId(resolvedTankId);
+    }
+
     const critSuffix = critNotes.length > 0 ? ` (${critNotes[0]})` : '';
     const armorSuffix =
-      armorBlockedCount > 0 ? ' [เกราะบอสลดดาเมจ Common/Rare -90%]' : '';
+      armorBlockedCount > 0
+        ? selectedBoss.abyssalArmorPct
+          ? ' [เกราะอเวจีลดดาเมจ 85%!]'
+          : ' [เกราะบอสลดดาเมจ Common/Rare -90%]'
+        : '';
     const evadeSuffix = evadedCount > 0 ? ` [บอสบินหลบได้ ${evadedCount} ครั้ง!]` : '';
+    const thornsSuffix =
+      totalThornsTaken > 0
+        ? ` · 🪞 เกราะสะท้อนโดนทีม -${totalThornsTaken.toLocaleString('th-TH')} HP`
+        : '';
     const stunPrefix =
       stunnedNames.length > 0 ? `💫 ${stunnedNames.join(', ')} มึนงงไม่ได้ตี · ` : '';
 
@@ -911,16 +1086,22 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       dmg === 0 && evadedCount > 0
         ? `${stunPrefix}${selectedBoss.nameTh} บินหลบการโจมตีทั้งหมดได้!`
         : isSpecial
-        ? `${stunPrefix}ท่าไม้ตายทีม (${attackingUnits.length} ตัว)! เสียหาย ${dmg.toLocaleString('th-TH')}${critSuffix}${armorSuffix}${evadeSuffix}`
-        : `${stunPrefix}ทีมรุมตีบอส (${attackingUnits.length} ตัว)! เสียหาย ${dmg.toLocaleString('th-TH')}${critSuffix}${armorSuffix}${evadeSuffix}`;
+        ? `${stunPrefix}ท่าไม้ตายทีม (${attackingUnits.length} ตัว)! เสียหาย ${dmg.toLocaleString('th-TH')}${critSuffix}${armorSuffix}${evadeSuffix}${thornsSuffix}`
+        : `${stunPrefix}ทีมรุมตีบอส (${attackingUnits.length} ตัว)! เสียหาย ${dmg.toLocaleString('th-TH')}${critSuffix}${armorSuffix}${evadeSuffix}${thornsSuffix}`;
     setCombatLog((prev) => [msg, ...prev].slice(0, 4));
 
     if (nextBossHp <= 0) {
-      concludeVictory(partyAfterStunClear);
+      concludeVictory(nextPartyAfterAttack);
       return;
     }
 
-    triggerBossTurn(partyAfterStunClear, nextBossHp, tankUnitId, bossTurnCount);
+    if (nextAliveAfterAttack.length === 0) {
+      setPhase('DEFEAT');
+      onPlayFail();
+      return;
+    }
+
+    triggerBossTurn(nextPartyAfterAttack, nextBossHp, resolvedTankId, bossTurnCount);
   };
 
   const handleTeamHeal = () => {
@@ -1019,6 +1200,19 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 </span>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectTab('BLACKSMITH')}
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                subTab === 'BLACKSMITH'
+                  ? 'bg-gradient-to-r from-orange-600 to-rose-600 text-white shadow-xs'
+                  : 'border border-orange-300 bg-orange-50 text-orange-950 hover:bg-orange-100'
+              }`}
+            >
+              <Anvil className="h-3.5 w-3.5" />
+              <span>โรงตีเหล็ก (+1~+999)</span>
+            </button>
           </div>
 
           {subTab === 'EQUIPMENT_DUNGEON' && (
@@ -1040,19 +1234,25 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         </div>
       )}
 
-      {phase === 'PREP' && subTab === 'GEAR' ? (
+      {phase === 'PREP' && (subTab === 'GEAR' || subTab === 'BLACKSMITH') ? (
         <EquipmentGearPanel
           gearInventory={gearInventory}
           equippedGear={equippedGear}
+          coins={coins}
+          enhanceStones={enhanceStones}
+          advEnhanceStones={advEnhanceStones}
+          initialMode={subTab === 'BLACKSMITH' ? 'BLACKSMITH' : 'EQUIP'}
           onEquipGear={onEquipGear}
           onUnequipGear={onUnequipGear}
+          onEnhanceGear={onEnhanceGear}
           onGoToEquipmentDungeon={() => handleSelectTab('EQUIPMENT_DUNGEON')}
+          onGoToShop={onGoToShop}
         />
       ) : phase === 'PREP' ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] items-start">
           {/* Left: Tier Selector, Dungeon Picker & Offspring Party Setup */}
           <div className="space-y-6">
-            {/* Boss Selection + 3-Tier Difficulty Selector */}
+            {/* Boss Selection + 4-Tier Difficulty Selector */}
             <div className="rounded-3xl border border-[#DFCBB0] bg-[#FFFDF7] p-5 sm:p-6 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#EFE3D2] pb-4">
                 <div className="flex items-center gap-2.5">
@@ -1069,14 +1269,14 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     </h1>
                     <p className="text-xs text-[#7A5E42]">
                       {subTab === 'MAIN_DUNGEON'
-                        ? 'ลงได้ไม่จำกัดครั้ง · เลือกระดับล่าง / กลาง / สูง เพื่อฟาร์มเงิน น้ำยาผสมพันธุ์ และไอเทมขยายพื้นที่!'
-                        : 'แยกสิทธิ์วันละ 5 ครั้งต่อระดับ (ล่าง / กลาง / สูง) · ยิ่งระดับสูงยิ่งดรอปอาวุธและเกราะระดับตำนาน-เทพเจ้า!'}
+                        ? 'ลงได้ไม่จำกัดครั้ง · เลือกระดับล่าง / กลาง / สูง / อเวจี (Abyssal) เพื่อฟาร์มเงิน น้ำยา หินตีบวก และไอเทมเทพ!'
+                        : 'แยกสิทธิ์วันละ 5 ครั้งต่อระดับ (ล่าง / กลาง / สูง / อเวจี) · ดรอปอาวุธ-เกราะระดับ Common ถึง Mythic-God!'}
                     </p>
                   </div>
                 </div>
               </div>
 
-              {/* 3-Tier Difficulty Selector (Low / Mid / High) */}
+              {/* 4-Tier Difficulty Selector (Low / Mid / High / Abyssal) */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold text-[#3B2818]">
@@ -1087,7 +1287,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
                   {DUNGEON_TIER_ORDER.map((tierId) => {
                     const meta = DUNGEON_TIERS[tierId];
                     const ui = TIER_UI_STYLES[tierId];
@@ -1097,7 +1297,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                         key={tierId}
                         type="button"
                         onClick={() => setSelectedTier(tierId)}
-                        className={`flex flex-col items-start rounded-2xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                        className={`flex flex-col items-start rounded-2xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
                           active ? ui.activeBtnClass : ui.inactiveBtnClass
                         }`}
                       >
@@ -1107,10 +1307,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                           </span>
                           <span
                             className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-                              active ? 'bg-black/20 text-white' : ui.badgeClass
+                              active ? 'bg-black/25 text-white' : ui.badgeClass
                             }`}
                           >
-                            ×{meta.statMult}
+                            {tierId === 'abyssal' ? '100M' : `×${meta.statMult}`}
                           </span>
                         </div>
                         <span
@@ -1125,8 +1325,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                           {tierId === 'low'
                             ? 'พลัง & เงิน 1× · ดรอปพื้นฐาน'
                             : tierId === 'mid'
-                            ? 'HP/ATK ×5 · เงิน ×5 · ดรอป Legendary'
-                            : 'HP/ATK ×25 · เงิน ×25 · ดรอป God'}
+                            ? 'HP/ATK ×5 · ดรอป Legendary + หิน'
+                            : tierId === 'high'
+                            ? 'HP/ATK ×25 · ดรอป God + หินขั้นสูง'
+                            : 'HP 100M · DEF 85% · Mythic-God'}
                         </span>
                       </button>
                     );
@@ -1162,12 +1364,15 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     (bossClears[baseId] ?? 0);
                   const midClears = bossClears[getDungeonClearKey(baseId, 'mid')] ?? 0;
                   const highClears = bossClears[getDungeonClearKey(baseId, 'high')] ?? 0;
+                  const abyssalClears = bossClears[getDungeonClearKey(baseId, 'abyssal')] ?? 0;
                   const currentTierClears =
                     selectedTier === 'low'
                       ? lowClears
                       : selectedTier === 'mid'
                       ? midClears
-                      : highClears;
+                      : selectedTier === 'high'
+                      ? highClears
+                      : abyssalClears;
 
                   return (
                     <button
@@ -1211,7 +1416,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                       {boss.hasArmor && (
                         <div className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-900 border border-rose-300">
                           <ShieldAlert className="h-3 w-3 shrink-0" />
-                          <span>เกราะป้องกัน Common/Rare -90% DMG</span>
+                          <span>
+                            {boss.abyssalArmorPct
+                              ? `เกราะอเวจีลดดาเมจ ${boss.abyssalArmorPct}% (ต้องใช้ godSS/godSSS เจาะเกราะ)`
+                              : 'เกราะป้องกัน Common/Rare -90% DMG'}
+                          </span>
                         </div>
                       )}
 
@@ -1219,6 +1428,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                         <div className="mt-2 w-full rounded-xl border border-[#E5D2B5] bg-white/80 p-2 text-[10px] font-bold text-[#3B2818] tabular-nums">
                           <p className="text-purple-800">
                             ดรอปอุปกรณ์ระดับ {boss.dropGearTier} ({dropWep.rarity})
+                            {!boss.isEquipmentDungeon && boss.mythicGearChance
+                              ? ` (${Math.round(boss.mythicGearChance * 100)}%)`
+                              : ''}
                           </p>
                           <p className="text-[#5C4028]">
                             อาวุธ +{dropWep.bonusAtk.toLocaleString('th-TH')} ATK · เกราะ +{dropArm.bonusHp.toLocaleString('th-TH')} HP
@@ -1231,6 +1443,28 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                           รางวัล: +{boss.rewardCoins.toLocaleString('th-TH')} บาท
                           {boss.rewardPotions > 0 ? ` · +${boss.rewardPotions} น้ำยา` : ''}
                         </p>
+                        {(boss.rewardEnhanceStones ||
+                          boss.enhanceStoneChance ||
+                          boss.rewardAdvEnhanceStones ||
+                          boss.advEnhanceStoneChance) && (
+                          <p className="text-sky-800">
+                            🪨{' '}
+                            {[
+                              boss.rewardEnhanceStones
+                                ? `หินตีบวก +${boss.rewardEnhanceStones}`
+                                : boss.enhanceStoneChance
+                                ? 'โอกาสหินตีบวก'
+                                : null,
+                              boss.rewardAdvEnhanceStones
+                                ? `หินขั้นสูง +${boss.rewardAdvEnhanceStones}`
+                                : boss.advEnhanceStoneChance
+                                ? 'โอกาสหินขั้นสูง'
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
                         {(boss.rewardDragonPotions || boss.dragonPotionChance) && (
                           <p className="text-amber-700 inline-flex items-center justify-center gap-1">
                             <Flame className="h-3 w-3 shrink-0" />
@@ -1301,9 +1535,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                         </div>
                       )}
 
-                      {(lowClears > 0 || midClears > 0 || highClears > 0) && (
+                      {(lowClears > 0 || midClears > 0 || highClears > 0 || abyssalClears > 0) && (
                         <p className="mt-1.5 text-[10px] font-semibold text-emerald-800 tabular-nums">
-                          ชนะ{activeTierMeta.shortLabelTh} {currentTierClears} ครั้ง (รวม: ล่าง {lowClears} · กลาง {midClears} · สูง {highClears})
+                          ชนะ{activeTierMeta.shortLabelTh} {currentTierClears} ครั้ง (รวม: ล่าง {lowClears} · กลาง {midClears} · สูง {highClears} · อเวจี {abyssalClears})
                         </p>
                       )}
                     </button>
@@ -1329,6 +1563,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                         (อุปกรณ์ +{gearBonusAtk.toLocaleString('th-TH')} ATK / +{gearBonusHp.toLocaleString('th-TH')} HP ต่อตัว)
                       </span>
                     )}
+                    {shrineBonusPct > 0 && (
+                      <span className="ml-1 text-amber-700 font-semibold">
+                        (รูปปั้นเทพเจ้า +{shrineBonusPct}% ATK/HP)
+                      </span>
+                    )}
                     {hasGodFuryAura && (
                       <span className="ml-1 text-rose-700 font-semibold">(บัฟเทพ +15%)</span>
                     )}{' '}
@@ -1336,13 +1575,20 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setSubTab('GEAR')}
                     className="min-h-[38px] rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
                   >
                     สวมใส่อุปกรณ์
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('BLACKSMITH')}
+                    className="min-h-[38px] rounded-xl bg-orange-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-orange-700 cursor-pointer whitespace-nowrap"
+                  >
+                    ตีบวกอุปกรณ์
                   </button>
                   <button
                     type="button"
@@ -1354,7 +1600,16 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 </div>
               </div>
 
-              {hasArmorBlockedUnit && (
+              {selectedBoss.hasAbyssalDebuffs && (
+                <div className="mt-3 flex items-start gap-2 rounded-xl border border-fuchsia-400 bg-gradient-to-r from-purple-950 via-rose-950 to-red-950 px-3.5 py-2.5 text-xs text-amber-100">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-fuchsia-300 mt-0.5" />
+                  <span>
+                    <strong>บอสระดับอเวจี (Nightmare):</strong> เกราะลดดาเมจ 85% · ลบล้างบัฟ &amp; ลด ATK ทีม -50% ทุก 2 เทิร์น · คำสาปพิษ 15%/เทิร์น + ลด DEF -70% · สะท้อนดาเมจ 20%! ต้องใช้ <strong>godSS / godSSS เจาะเกราะ</strong> และอุปกรณ์ตีบวก +20 ขึ้นไป
+                  </span>
+                </div>
+              )}
+
+              {hasArmorBlockedUnit && !selectedBoss.hasAbyssalDebuffs && (
                 <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
                   <ShieldAlert className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
                   <span>
@@ -1389,8 +1644,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     const passiveId = child.passiveSkill ?? ANIMAL_SPECIES[child.species].defaultPassive;
                     const passive = passiveId ? PASSIVE_SKILLS[passiveId] : null;
                     const isPiercer = rarity !== 'Common' && rarity !== 'Rare';
-                    const totalChildHp = child.maxHp + gearBonusHp;
-                    const totalChildAtk = child.atk + gearBonusAtk;
+                    const totalChildHp = Math.round(child.maxHp * petStatMultiplier) + gearBonusHp;
+                    const totalChildAtk = Math.round(child.atk * petStatMultiplier) + gearBonusAtk;
                     return (
                       <button
                         key={child.id}
@@ -1504,6 +1759,14 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   +{gearBonusAtk.toLocaleString('th-TH')} ATK · +{gearBonusHp.toLocaleString('th-TH')} HP
                 </span>
               </div>
+              {shrineBonusPct > 0 && (
+                <div className="flex justify-between tabular-nums">
+                  <span>พรรูปปั้นเทพเจ้าสัตว์เลี้ยง</span>
+                  <span className="font-semibold text-amber-700">
+                    +{shrineBonusPct}% ATK &amp; HP
+                  </span>
+                </div>
+              )}
               {remainingEntriesForSelected !== null && (
                 <div className="flex justify-between tabular-nums">
                   <span>สิทธิ์วันนี้ ({activeTierMeta.shortLabelTh})</span>
@@ -1656,12 +1919,18 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     const isTank = !isDead && tankUnitId === unit.id;
                     const isStunned = !isDead && (unit.stunTurns ?? 0) > 0;
                     const isDefBroken = !isDead && (unit.defBreakTurns ?? 0) > 0;
+                    const isAtkDebuffed = !isDead && (unit.atkDebuffTurns ?? 0) > 0;
+                    const isCorroded = !isDead && (unit.corrodeTurns ?? 0) > 0;
+                    const isDispelled = !isDead && (unit.dispelledTurns ?? 0) > 0;
                     const passive = unit.passiveSkill ? PASSIVE_SKILLS[unit.passiveSkill] : null;
                     const rarity = normalizeRarity(unit.rarity);
                     const meta = RARITY_META[rarity];
-                    const armorBlocked =
-                      Boolean(selectedBoss.hasArmor) &&
-                      (rarity === 'Common' || rarity === 'Rare');
+                    const dmgFactor = getUnitBossDamageFactor(
+                      rarity,
+                      unit.passiveSkill,
+                      selectedBoss
+                    );
+                    const armorBlocked = Boolean(selectedBoss.hasArmor) && dmgFactor < 0.5;
                     return (
                       <button
                         key={unit.id}
@@ -1722,6 +1991,21 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                                 DEF ลด 50%
                               </span>
                             )}
+                            {isAtkDebuffed && (
+                              <span className="rounded bg-purple-700 px-1.5 py-0.5 font-bold text-white">
+                                ATK -50%
+                              </span>
+                            )}
+                            {isCorroded && (
+                              <span className="rounded bg-rose-700 px-1.5 py-0.5 font-bold text-amber-100">
+                                พิษ &amp; DEF -70%
+                              </span>
+                            )}
+                            {isDispelled && (
+                              <span className="rounded bg-black/60 px-1.5 py-0.5 font-bold text-fuchsia-200">
+                                ถูกล้างบัฟ
+                              </span>
+                            )}
                             {selectedBoss.hasArmor && (
                               <span
                                 className={`rounded px-1.5 py-0.5 font-semibold ${
@@ -1730,7 +2014,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                                     : 'bg-emerald-500/30 text-emerald-200'
                                 }`}
                               >
-                                {armorBlocked ? 'ติดเกราะ -90%' : 'เจาะเกราะ 100%'}
+                                {selectedBoss.abyssalArmorPct
+                                  ? `เจาะเกราะอเวจี ${Math.round(dmgFactor * 100)}%`
+                                  : armorBlocked
+                                  ? 'ติดเกราะ -90%'
+                                  : 'เจาะเกราะ 100%'}
                               </span>
                             )}
                             {passive && (
@@ -1816,7 +2104,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   {selectedBoss.hasArmor && (
                     <div className="inline-flex items-center justify-center gap-1 rounded-lg bg-rose-950/80 border border-rose-400/50 px-2.5 py-1 text-[11px] font-semibold text-rose-200">
                       <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
-                      <span>เกราะป้องกัน: ลดดาเมจ Common/Rare 90%</span>
+                      <span>
+                        {selectedBoss.abyssalArmorPct
+                          ? `เกราะอเวจีลดดาเมจ 85% + สะท้อน 20%`
+                          : 'เกราะป้องกัน: ลดดาเมจ Common/Rare 90%'}
+                      </span>
                     </div>
                   )}
 
@@ -1854,6 +2146,18 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   <span className="font-bold text-fuchsia-700"> (โบนัส godSSS +100% ×2!)</span>
                 )}{' '}
                 · +{selectedBoss.rewardPotions} น้ำยาผสมพันธุ์
+                {lastDrops.enhanceStones > 0 && (
+                  <span className="font-bold text-sky-800">
+                    {' '}
+                    · +{lastDrops.enhanceStones} หินตีบวก!
+                  </span>
+                )}
+                {lastDrops.advEnhanceStones > 0 && (
+                  <span className="font-bold text-fuchsia-800">
+                    {' '}
+                    · +{lastDrops.advEnhanceStones} หินตีบวกขั้นสูง!
+                  </span>
+                )}
                 {lastDrops.dragonPotions > 0 && (
                   <span className="font-bold text-amber-800">
                     {' '}
@@ -1891,7 +2195,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   {lastDrops.gearDefIds.map((defId) => {
                     const def = EQUIPMENT_ITEMS[defId];
                     if (!def) return null;
-                    const meta = RARITY_META[def.rarity];
+                    const meta = GEAR_RARITY_META[def.rarity];
                     return (
                       <div
                         key={defId}
@@ -1935,6 +2239,18 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     className="min-h-[42px] rounded-xl bg-amber-500 px-5 py-2 text-xs font-bold text-amber-950 hover:bg-amber-400 cursor-pointer"
                   >
                     ไปสวมใส่อุปกรณ์ใหม่
+                  </button>
+                )}
+                {(lastDrops.enhanceStones > 0 || lastDrops.advEnhanceStones > 0 || lastDrops.gearDefIds.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhase('PREP');
+                      setSubTab('BLACKSMITH');
+                    }}
+                    className="min-h-[42px] rounded-xl bg-orange-600 px-5 py-2 text-xs font-bold text-white hover:bg-orange-700 cursor-pointer"
+                  >
+                    ไปโรงตีเหล็ก (ตีบวก +1~+999)
                   </button>
                 )}
                 <button

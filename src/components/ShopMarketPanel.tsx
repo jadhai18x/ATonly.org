@@ -1,6 +1,7 @@
 import React from 'react';
 import { Coins, Crown, Flame, FlaskConical, Hammer, ShoppingBag, Sparkles, Store } from 'lucide-react';
 import {
+  ADV_ENHANCE_STONE_PRICE,
   ANIMAL_PRODUCTS,
   ANIMAL_PRODUCT_ORDER,
   ASCENSION_MATERIALS,
@@ -13,6 +14,7 @@ import {
   CROP_ORDER,
   CropId,
   DRAGON_POTION_PRICE,
+  ENHANCE_STONE_PRICE,
   FRUIT_SELL_PRICE,
   MATERIALS,
   MATERIAL_ORDER,
@@ -21,7 +23,13 @@ import {
   getCropSellPriceWithBonus,
 } from '../types/game';
 import { CropIcon } from './CropArtwork';
-import { AnimalProductIcon, AscensionMaterialIcon, FruitIcon, MaterialIcon } from './WorldArtwork';
+import {
+  AnimalProductIcon,
+  AscensionMaterialIcon,
+  EnhanceStoneIcon,
+  FruitIcon,
+  MaterialIcon,
+} from './WorldArtwork';
 
 export type ShopTab = 'BUY' | 'NPC' | 'SELL';
 
@@ -34,7 +42,11 @@ interface ShopMarketPanelProps {
   godEssence: number;
   chronoCrystals: number;
   cosmicHearts: number;
+  enhanceStones?: number;
+  advEnhanceStones?: number;
   cropPriceMultiplier: number;
+  farmIncomeMultiplier?: number;
+  growthTimeMultiplier?: number;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   fruitCount: number;
@@ -47,6 +59,7 @@ interface ShopMarketPanelProps {
   onBuyDragonPotion: (qty: number) => void;
   onBuySacredPotion: (qty: number) => void;
   onBuyAscensionMaterial: (matId: AscensionMaterialId, qty: number) => void;
+  onBuyEnhanceStone?: (isAdvanced: boolean, qty: number) => void;
   onBuyMaterial: (matId: MaterialId, qty: number) => void;
   onSellCrop: (cropId: CropId, qty: number) => void;
   onSellFruit: (qty: number) => void;
@@ -64,7 +77,11 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
   godEssence,
   chronoCrystals,
   cosmicHearts,
+  enhanceStones = 0,
+  advEnhanceStones = 0,
   cropPriceMultiplier,
+  farmIncomeMultiplier = 1,
+  growthTimeMultiplier = 1,
   seeds,
   harvested,
   fruitCount,
@@ -77,6 +94,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
   onBuyDragonPotion,
   onBuySacredPotion,
   onBuyAscensionMaterial,
+  onBuyEnhanceStone,
   onBuyMaterial,
   onSellCrop,
   onSellFruit,
@@ -90,14 +108,22 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
     cosmicHeart: cosmicHearts,
   };
 
+  const unitFruitPrice = Math.max(
+    FRUIT_SELL_PRICE,
+    Math.round(FRUIT_SELL_PRICE * farmIncomeMultiplier)
+  );
+
   const totalAnimalProductCount = ANIMAL_PRODUCT_ORDER.reduce(
     (sum, id) => sum + animalProducts[id],
     0
   );
-  const totalAnimalProductValue = ANIMAL_PRODUCT_ORDER.reduce(
-    (sum, id) => sum + animalProducts[id] * ANIMAL_PRODUCTS[id].sellPrice,
-    0
-  );
+  const totalAnimalProductValue = ANIMAL_PRODUCT_ORDER.reduce((sum, id) => {
+    const unitPrice = Math.max(
+      ANIMAL_PRODUCTS[id].sellPrice,
+      Math.round(ANIMAL_PRODUCTS[id].sellPrice * farmIncomeMultiplier)
+    );
+    return sum + animalProducts[id] * unitPrice;
+  }, 0);
 
   const totalHarvestCount =
     CROP_ORDER.reduce((sum, id) => sum + harvested[id], 0) +
@@ -110,7 +136,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
         harvested[id] * getCropSellPriceWithBonus(CROPS[id].sellPrice, cropPriceMultiplier),
       0
     ) +
-    fruitCount * FRUIT_SELL_PRICE +
+    fruitCount * unitFruitPrice +
     totalAnimalProductValue;
 
   return (
@@ -206,6 +232,10 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                 cropPriceMultiplier
               );
               const profit = unitSellPrice - crop.seedPrice;
+              const effectiveGrowthSec = Math.max(
+                1,
+                Math.round(crop.growthSeconds * growthTimeMultiplier)
+              );
               const canBuy1 = coins >= crop.seedPrice;
               const canBuy5 = coins >= crop.seedPrice * 5;
 
@@ -233,7 +263,14 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                       </div>
 
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[#7A5E42] tabular-nums">
-                        <span>โต {crop.growthSeconds} วิ</span>
+                        <span>
+                          โต {effectiveGrowthSec} วิ
+                          {growthTimeMultiplier < 1 && (
+                            <span className="ml-1 text-[10px] font-bold text-sky-700">
+                              (บ่อน้ำพุ)
+                            </span>
+                          )}
+                        </span>
                         <span aria-hidden="true">·</span>
                         <span>
                           ขาย {unitSellPrice} บาท
@@ -478,6 +515,117 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                 })}
               </div>
             </div>
+
+            {/* Blacksmith Enhancement Stones */}
+            {onBuyEnhanceStone && (
+              <div className="py-4 space-y-3">
+                <div className="rounded-2xl border border-orange-300 bg-gradient-to-r from-orange-50 via-amber-50 to-rose-50 px-3.5 py-2.5">
+                  <p className="font-display text-xs font-bold text-orange-950 flex items-center gap-1.5">
+                    <Sparkles className="h-4 w-4 text-orange-600 shrink-0" />
+                    <span>วัตถุดิบโรงตีเหล็ก — หินตีบวกอาวุธ & ชุดเกราะ (+1 ถึง +999)</span>
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#5C4028]">
+                    ใช้อัปเกรดอุปกรณ์ในหน้า “โรงตีเหล็ก (Blacksmith)” เพื่อสู้ดันเจียนระดับอเวจี
+                  </p>
+                </div>
+
+                {/* Enhancement Stone */}
+                <div className="rounded-2xl border border-sky-200 bg-sky-50/50 p-3">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-300 bg-sky-50">
+                      <EnhanceStoneIcon kind="enhance" size={30} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="font-display text-sm font-bold text-[#3B2818]">
+                          หินตีบวก (Enhancement Stone)
+                        </h3>
+                        <span className="tabular-nums text-xs font-bold text-sky-900 whitespace-nowrap">
+                          มี {enhanceStones.toLocaleString('th-TH')} ชิ้น
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#5C4028]">
+                        ใช้ตีบวกอาวุธและชุดเกราะทุกขั้น (+1 ถึง +999) เพิ่ม ATK/HP +25% ต่อขั้น
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={coins < ENHANCE_STONE_PRICE}
+                      onClick={() => onBuyEnhanceStone(false, 1)}
+                      className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-bold transition-colors tabular-nums ${
+                        coins >= ENHANCE_STONE_PRICE
+                          ? 'bg-sky-600 text-white hover:bg-sky-700 cursor-pointer'
+                          : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                      }`}
+                    >
+                      ซื้อ ×1 · {ENHANCE_STONE_PRICE.toLocaleString('th-TH')} บาท
+                    </button>
+                    <button
+                      type="button"
+                      disabled={coins < ENHANCE_STONE_PRICE * 5}
+                      onClick={() => onBuyEnhanceStone(false, 5)}
+                      className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                        coins >= ENHANCE_STONE_PRICE * 5
+                          ? 'border-sky-300 bg-sky-100 text-sky-950 hover:bg-sky-200 cursor-pointer'
+                          : 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                      }`}
+                    >
+                      ×5 ({(ENHANCE_STONE_PRICE * 5).toLocaleString('th-TH')})
+                    </button>
+                  </div>
+                </div>
+
+                {/* Advanced Enhancement Stone */}
+                <div className="rounded-2xl border border-fuchsia-300 bg-fuchsia-50/50 p-3">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-fuchsia-300 bg-fuchsia-50">
+                      <EnhanceStoneIcon kind="adv_enhance" size={30} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="font-display text-sm font-bold text-[#3B2818]">
+                          หินตีบวกขั้นสูง (Adv. Enhancement Stone)
+                        </h3>
+                        <span className="tabular-nums text-xs font-bold text-fuchsia-900 whitespace-nowrap">
+                          มี {advEnhanceStones.toLocaleString('th-TH')} ชิ้น
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#5C4028]">
+                        ใช้ตีบวกอุปกรณ์ระดับสูงตั้งแต่ +15 ขึ้นไป (ดรอปจากบอสระดับกลาง–อเวจี)
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={coins < ADV_ENHANCE_STONE_PRICE}
+                      onClick={() => onBuyEnhanceStone(true, 1)}
+                      className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-bold transition-colors tabular-nums ${
+                        coins >= ADV_ENHANCE_STONE_PRICE
+                          ? 'bg-gradient-to-r from-fuchsia-700 to-rose-600 text-white hover:opacity-95 cursor-pointer'
+                          : 'bg-stone-100 text-stone-400 cursor-not-allowed'
+                      }`}
+                    >
+                      ซื้อ ×1 · {ADV_ENHANCE_STONE_PRICE.toLocaleString('th-TH')} บาท
+                    </button>
+                    <button
+                      type="button"
+                      disabled={coins < ADV_ENHANCE_STONE_PRICE * 5}
+                      onClick={() => onBuyEnhanceStone(true, 5)}
+                      className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                        coins >= ADV_ENHANCE_STONE_PRICE * 5
+                          ? 'border-fuchsia-300 bg-fuchsia-100 text-fuchsia-950 hover:bg-fuchsia-200 cursor-pointer'
+                          : 'border-stone-200 bg-stone-50 text-stone-400 cursor-not-allowed'
+                      }`}
+                    >
+                      ×5 ({(ADV_ENHANCE_STONE_PRICE * 5).toLocaleString('th-TH')})
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -573,7 +721,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                   <div className="mb-2 rounded-xl border border-purple-300 bg-gradient-to-r from-amber-50 via-purple-50 to-rose-50 px-3 py-2 text-xs font-semibold text-purple-950 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5">
                       <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
-                      <span>พรสัตว์เทพในฟาร์ม: ราคาขายผัก</span>
+                      <span>โบนัสฟาร์ม &amp; สัตว์เทพ: ราคาขายผัก</span>
                     </span>
                     <span className="rounded-lg bg-purple-700 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">
                       ×{cropPriceMultiplier}
@@ -651,7 +799,8 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                             ผลไม้สด × {fruitCount}
                           </p>
                           <p className="text-xs text-[#7A5E42] tabular-nums">
-                            ผลละ {FRUIT_SELL_PRICE} บาท · รวม {fruitCount * FRUIT_SELL_PRICE} บาท
+                            ผลละ {unitFruitPrice.toLocaleString('th-TH')} บาท · รวม{' '}
+                            {(fruitCount * unitFruitPrice).toLocaleString('th-TH')} บาท
                           </p>
                         </div>
                       </div>
@@ -670,19 +819,23 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                             onClick={() => onSellFruit(fruitCount)}
                             className="min-h-[38px] rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap tabular-nums"
                           >
-                            ขาย ({fruitCount * FRUIT_SELL_PRICE})
+                            ขาย ({(fruitCount * unitFruitPrice).toLocaleString('th-TH')})
                           </button>
                         )}
                       </div>
                     </div>
                   )}
 
-                  {/* Harvested Animal Products (Egg, Milk, Wool, Truffle, Fluff) */}
+                  {/* Harvested Animal Products */}
                   {ANIMAL_PRODUCT_ORDER.map((prodId) => {
                     const count = animalProducts[prodId];
                     if (count <= 0) return null;
                     const prod = ANIMAL_PRODUCTS[prodId];
-                    const subtotal = count * prod.sellPrice;
+                    const unitPrice = Math.max(
+                      prod.sellPrice,
+                      Math.round(prod.sellPrice * farmIncomeMultiplier)
+                    );
+                    const subtotal = count * unitPrice;
 
                     return (
                       <div
@@ -698,7 +851,8 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                               {prod.nameTh} × {count}
                             </p>
                             <p className="text-xs text-[#7A5E42] tabular-nums">
-                              ชิ้นละ {prod.sellPrice} บาท · รวม {subtotal} บาท
+                              ชิ้นละ {unitPrice.toLocaleString('th-TH')} บาท · รวม{' '}
+                              {subtotal.toLocaleString('th-TH')} บาท
                             </p>
                           </div>
                         </div>
@@ -717,7 +871,7 @@ export const ShopMarketPanel: React.FC<ShopMarketPanelProps> = ({
                               onClick={() => onSellAnimalProduct(prodId, count)}
                               className="min-h-[38px] rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap tabular-nums"
                             >
-                              ขาย ({subtotal})
+                              ขาย ({subtotal.toLocaleString('th-TH')})
                             </button>
                           )}
                         </div>

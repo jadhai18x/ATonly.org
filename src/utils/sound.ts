@@ -99,6 +99,19 @@ class FarmSoundEngine {
   playSoftWarn(): void {
     this.playTone(260, 190, 0.13, 'sine', 0.05, 0);
   }
+
+  playForgeSuccess(): void {
+    // Anvil strike + golden harmonic chime
+    this.playTone(880, 1180, 0.09, 'triangle', 0.08, 0);
+    this.playTone(1318.51, 1567.98, 0.14, 'sine', 0.085, 0.07);
+    this.playTone(1760, 2093, 0.24, 'sine', 0.075, 0.15);
+  }
+
+  playForgeFail(): void {
+    // Dull metallic anvil clang (safe failure, no break)
+    this.playTone(280, 160, 0.12, 'triangle', 0.07, 0);
+    this.playTone(195, 130, 0.18, 'sine', 0.06, 0.08);
+  }
 }
 
 export const farmSound = new FarmSoundEngine();

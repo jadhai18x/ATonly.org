@@ -28,16 +28,17 @@ import {
   CROP_ORDER,
   CharacterConfig,
   CropId,
-  FRUIT_SELL_PRICE,
   FRUIT_TREE_INTERVAL_SEC,
   FloatingPopup,
-  HOUSE_MAX_PENS,
   MapEntity,
   MaterialId,
   NpcCustomerOrder,
   OffspringAnimal,
   getExpansionCost,
-  getFarmCropSellMultiplier,
+  getFarmBuildingBuffs,
+  getHouseMaxBuildings,
+  getHouseMaxPens,
+  getPetProductReward,
   getWorldLayout,
   isFixedWorldLandmark,
   isTileUnlocked,
@@ -51,13 +52,20 @@ import { FarmThreeGround, FarmThreeGroundHandle } from './FarmThreeGround';
 import {
   AnimalPenSprite,
   AnimalProductIcon,
+  BuildingPreviewIcon,
   DungeonPortalSprite,
   FarmHouseSprite,
   FarmStallSprite,
+  FenceSprite,
   FruitIcon,
   FruitTreeSprite,
+  GardenLampSprite,
   NpcCustomerSprite,
+  PetShrineSprite,
   RanchPavilionSprite,
+  SacredFountainSprite,
+  WarehouseSprite,
+  WindmillSprite,
 } from './WorldArtwork';
 
 interface GridFarmMapProps {
@@ -102,6 +110,7 @@ interface GridFarmMapProps {
   onOpenHouseModal: () => void;
   onOpenPetManager: (petId?: string) => void;
   onCollectPetProduct: (petId: string) => void;
+  onCollectAllPets: () => void;
   onSellToNpc: () => void;
   onDismissNpc: () => void;
   onGoToRanch: () => void;
@@ -158,6 +167,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   onOpenHouseModal,
   onOpenPetManager,
   onCollectPetProduct,
+  onCollectAllPets,
   onSellToNpc,
   onDismissNpc,
   onGoToRanch,
@@ -307,7 +317,12 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   );
   const penCount = penEntities.length;
   const houseCount = mapEntities.filter((e) => e.kind === 'house').length;
-  const maxPens = HOUSE_MAX_PENS[houseLevel] ?? 1;
+  const maxPens = getHouseMaxPens(houseLevel);
+  const nonPlotBuildingCount = useMemo(
+    () => mapEntities.filter((e) => e.kind !== 'plot' && e.kind !== 'house').length,
+    [mapEntities]
+  );
+  const maxBuildings = getHouseMaxBuildings(houseLevel);
 
   // Animals roaming inside built 2x2 Animal Pens (Left Zone)
   const roamingAnimals = useMemo(() => {
@@ -460,10 +475,31 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
   const readyHarvestCount = readyPlotsAndTrees.length;
 
+  const readyPets = useMemo(
+    () =>
+      penCount > 0
+        ? pets.filter((p) => p.productReadyAt != null && nowMs >= p.productReadyAt)
+        : [],
+    [penCount, pets, nowMs]
+  );
+
+  const readyPetPayout = useMemo(
+    () =>
+      readyPets.reduce(
+        (sum, p) => sum + getPetProductReward(p, houseLevel).coinPayout,
+        0
+      ),
+    [readyPets, houseLevel]
+  );
+
   const selectedPlantCrop = CROPS[plantAllCropId];
   const totalPlantCost = emptyPlotsCount * selectedPlantCrop.seedPrice;
 
-  const cropPriceMultiplier = useMemo(() => getFarmCropSellMultiplier(pets), [pets]);
+  const buildingBuffs = useMemo(
+    () => getFarmBuildingBuffs(mapEntities, houseLevel, pets),
+    [mapEntities, houseLevel, pets]
+  );
+  const cropPriceMultiplier = buildingBuffs.cropSellMultiplier;
 
   const expansionCost = useMemo(
     () => getExpansionCost(expansionLevel, farmSize),
@@ -712,9 +748,115 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                 <FruitTreeEntityTile
                   entity={entity}
                   nowMs={nowMs}
+                  growthTimeMultiplier={buildingBuffs.growthTimeMultiplier}
                   isBuildMode={Boolean(buildKind)}
                   onEntityClick={onEntityClick}
                 />
+              )}
+
+              {entity.kind === 'windmill' && (
+                <button
+                  type="button"
+                  disabled={Boolean(buildKind)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEntityClick(entity.id);
+                  }}
+                  title="โรงสีแปรรูป (+20% ราคาขายผักทั้งหมด)"
+                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                >
+                  <WindmillSprite />
+                </button>
+              )}
+
+              {entity.kind === 'fountain' && (
+                <button
+                  type="button"
+                  disabled={Boolean(buildKind)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEntityClick(entity.id);
+                  }}
+                  title="บ่อน้ำพุศักดิ์สิทธิ์ (-25% เวลาโตของผักและต้นไม้)"
+                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                >
+                  <SacredFountainSprite />
+                </button>
+              )}
+
+              {entity.kind === 'shrine' && (
+                <button
+                  type="button"
+                  disabled={Boolean(buildKind)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEntityClick(entity.id);
+                  }}
+                  title="รูปปั้นเทพเจ้าสัตว์เลี้ยง (+15% ATK & HP สัตว์เลี้ยงทั้งหมด)"
+                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                >
+                  <PetShrineSprite />
+                </button>
+              )}
+
+              {entity.kind === 'warehouse' && (
+                <button
+                  type="button"
+                  disabled={Boolean(buildKind)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEntityClick(entity.id);
+                  }}
+                  title="โกดังเก็บของ (เพิ่มโบนัสไอเทมจาก NPC ×2)"
+                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                >
+                  <WarehouseSprite />
+                </button>
+              )}
+
+              {entity.kind === 'fence_wood' && (
+                <button
+                  type="button"
+                  disabled={Boolean(buildKind)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEntityClick(entity.id);
+                  }}
+                  title="รั้วไม้ตกแต่ง"
+                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                >
+                  <FenceSprite variant="wood" />
+                </button>
+              )}
+
+              {entity.kind === 'fence_gold' && (
+                <button
+                  type="button"
+                  disabled={Boolean(buildKind)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEntityClick(entity.id);
+                  }}
+                  title="รั้วทองคำตกแต่ง"
+                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                >
+                  <FenceSprite variant="gold" />
+                </button>
+              )}
+
+              {entity.kind === 'lamp' && (
+                <button
+                  type="button"
+                  disabled={Boolean(buildKind)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEntityClick(entity.id);
+                  }}
+                  title="โคมไฟสวนเรืองแสง"
+                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                >
+                  <GardenLampSprite />
+                </button>
               )}
 
               {entity.kind === 'pen' && (
@@ -743,11 +885,11 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                     e.stopPropagation();
                     onOpenHouseModal();
                   }}
-                  title="คลิกที่บ้านเพื่ออัปเกรดเลเวล"
+                  title="คลิกที่บ้านเพื่ออัปเกรดเลเวลไม่จำกัด"
                   className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-1 focus:outline-none"
                 >
                   <FarmHouseSprite level={houseLevel} />
-                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-md border border-amber-300 bg-[#FFFDF7] px-2 py-0.5 text-[10px] font-bold text-[#3B2818] shadow-xs whitespace-nowrap">
+                  <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-md border border-amber-300 bg-[#FFFDF7] px-2 py-0.5 text-[10px] font-bold text-[#3B2818] shadow-xs whitespace-nowrap tabular-nums">
                     <Home className="h-3 w-3 text-amber-600" />
                     <span>บ้าน Lv.{houseLevel}</span>
                   </span>
@@ -873,8 +1015,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
           if (item.pet) {
             const pet = item.pet;
-            const spDef = ANIMAL_SPECIES[pet.species];
-            const prodDef = ANIMAL_PRODUCTS[spDef.productId];
+            const petReward = getPetProductReward(pet, houseLevel);
             const petLvl = pet.level ?? 1;
             const normRarity = normalizeRarity(pet.rarity);
             const spriteSize =
@@ -944,10 +1085,10 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                       e.stopPropagation();
                       onCollectPetProduct(pet.id);
                     }}
-                    title={`คลิกเก็บ${prodDef.nameTh} จาก ${pet.name}`}
+                    title={`คลิกเก็บ ${petReward.productNameTh} ×${petReward.quantity} (+${petReward.coinPayout.toLocaleString('th-TH')}฿) จาก ${pet.name}`}
                     className="pointer-events-auto absolute -top-5 left-1/2 -translate-x-1/2 z-40 flex h-6 w-6 items-center justify-center rounded-full border border-amber-400 bg-[#FFFDF7] shadow-md animate-bob-soft cursor-pointer hover:scale-110 transition-transform"
                   >
-                    <AnimalProductIcon id={spDef.productId} size={18} />
+                    <AnimalProductIcon id={petReward.productId} size={18} />
                   </button>
                 )}
 
@@ -1244,7 +1385,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                 <strong className="text-amber-800">+{npcCustomer.totalPrice} บาท</strong>
               </div>
               <div className="flex items-center justify-between text-[11px] text-emerald-800">
-                <span>รางวัลพิเศษ (สุ่ม 1 ชิ้น):</span>
+                <span>
+                  รางวัลพิเศษ (สุ่ม {buildingBuffs.npcBonusMultiplier > 1 ? '×2 โกดัง!' : '1 ชิ้น'}):
+                </span>
                 <span className="font-semibold">ไม้กระดาน / ตะปู / หมุดปักเขต</span>
               </div>
             </div>
@@ -1283,14 +1426,14 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
         {/* Anchored Floating Build Drawer */}
         {isBuildMenuOpen && (
-          <div className="pointer-events-auto w-full max-w-3xl rounded-2xl border border-amber-300 bg-[#FFFDF7]/96 p-3.5 shadow-2xl">
+          <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-amber-300 bg-[#FFFDF7]/96 p-3.5 shadow-2xl">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <p className="font-display text-sm font-bold text-[#3B2818]">
-                  เลือกสิ่งก่อสร้างวางในโซนฟาร์มผัก
+                  เลือกสิ่งก่อสร้าง &amp; ของตกแต่งฟาร์ม
                 </p>
                 <span className="text-xs text-[#7A5E42] tabular-nums">
-                  · บ้าน Lv.{houseLevel} · คอก {penCount}/{maxPens}
+                  · บ้าน Lv.{houseLevel} · คอก {penCount}/{maxPens} · สิ่งปลูกสร้าง {nonPlotBuildingCount}/{maxBuildings}
                 </span>
               </div>
               <button
@@ -1306,14 +1449,25 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            <div className="grid max-h-[42vh] overflow-y-auto pr-1 grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
               {BUILDING_ORDER.map((kind) => {
                 const def = BUILDINGS[kind];
                 const isSelected = buildKind === kind;
                 const isHouseFull = kind === 'house' && houseCount >= 1;
                 const isPenFull = kind === 'pen' && penCount >= maxPens;
+                const isBuildingCapFull =
+                  kind !== 'plot' &&
+                  kind !== 'house' &&
+                  nonPlotBuildingCount >= maxBuildings;
                 const cannotAfford = def.price > 0 && coins < def.price;
-                const disabled = isHouseFull || isPenFull;
+                const disabled = isHouseFull || isPenFull || isBuildingCapFull;
+
+                const catBadge =
+                  def.category === 'buff'
+                    ? { label: 'บัฟฟาร์ม', cls: 'bg-purple-100 text-purple-900' }
+                    : def.category === 'decor'
+                    ? { label: 'ตกแต่ง', cls: 'bg-amber-100 text-amber-900' }
+                    : { label: 'เกษตร', cls: 'bg-emerald-100 text-emerald-900' };
 
                 return (
                   <button
@@ -1329,23 +1483,35 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                         : 'border-[#E6D6C0] bg-[#FAF4EA] hover:bg-[#F3E7D4] cursor-pointer'
                     }`}
                   >
-                    <div className="flex w-full items-center justify-between gap-1.5">
-                      <span className="font-display text-xs font-bold text-[#3B2818]">
-                        {def.nameTh}
-                      </span>
-                      <span
-                        className={`text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                          cannotAfford ? 'text-rose-700' : 'text-amber-800'
-                        }`}
-                      >
-                        {kind === 'house' ? `${houseCount}/1` : `${def.price}฿`}
-                      </span>
+                    <div className="flex w-full items-center gap-2">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E5D2B5] bg-white">
+                        <BuildingPreviewIcon kind={kind} size={26} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-display text-xs font-bold text-[#3B2818] truncate">
+                            {def.nameTh}
+                          </span>
+                          <span
+                            className={`text-[11px] font-bold tabular-nums whitespace-nowrap ${
+                              cannotAfford ? 'text-rose-700' : 'text-amber-800'
+                            }`}
+                          >
+                            {kind === 'house' ? `${houseCount}/1` : `${def.price}฿`}
+                          </span>
+                        </div>
+                        <span className={`inline-block rounded px-1.5 py-0.2 text-[9px] font-bold ${catBadge.cls}`}>
+                          {catBadge.label}
+                        </span>
+                      </div>
                     </div>
-                    <p className="mt-0.5 text-[10px] leading-snug text-[#6F553C]">
+                    <p className="mt-1.5 text-[10px] leading-snug text-[#6F553C]">
                       {isHouseFull
-                        ? 'คลิกที่บ้านเพื่ออัปเกรด'
+                        ? 'คลิกที่บ้านเพื่ออัปเกรดไม่จำกัดเลเวล'
                         : isPenFull
-                        ? `ครบ ${maxPens}/${maxPens} คอกแล้ว`
+                        ? `คอกครบ ${maxPens}/${maxPens} (อัปบ้านเพิ่ม)`
+                        : isBuildingCapFull
+                        ? `เต็มโควต้าสิ่งปลูกสร้าง (${maxBuildings}) อัปบ้านเพิ่ม`
                         : def.descriptionTh}
                     </p>
                   </button>
@@ -1564,18 +1730,44 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             ))}
         </div>
 
-        {cropPriceMultiplier > 1 && (
-          <div className="pointer-events-auto rounded-xl border border-purple-300 bg-gradient-to-r from-amber-50/95 via-purple-50/95 to-rose-50/95 px-2.5 py-1 text-[11px] font-bold text-purple-950 shadow-md flex items-center gap-1.5 tabular-nums">
-            <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
-            <span>พรสัตว์เทพในฟาร์ม: ราคาผัก ×{cropPriceMultiplier}</span>
+        {(cropPriceMultiplier > 1 ||
+          buildingBuffs.growthReductionPct > 0 ||
+          buildingBuffs.petStatBonusPct > 0 ||
+          buildingBuffs.warehouseCount > 0) && (
+          <div className="pointer-events-auto max-w-[260px] rounded-xl border border-purple-300 bg-gradient-to-r from-amber-50/95 via-purple-50/95 to-rose-50/95 px-2.5 py-1.5 text-[10px] font-bold text-purple-950 shadow-md space-y-0.5 tabular-nums">
+            <div className="flex items-center gap-1">
+              <Sparkles className="h-3.5 w-3.5 text-fuchsia-600 shrink-0" />
+              <span>
+                บัฟฟาร์ม: บ้าน+{buildingBuffs.houseIncomePct}%
+                {buildingBuffs.windmillBonusPct > 0 ? ` · โรงสี+${buildingBuffs.windmillBonusPct}%` : ''}
+                {cropPriceMultiplier > 1 ? ` (ผัก×${cropPriceMultiplier})` : ''}
+              </span>
+            </div>
+            {(buildingBuffs.growthReductionPct > 0 ||
+              buildingBuffs.petStatBonusPct > 0 ||
+              buildingBuffs.warehouseCount > 0) && (
+              <p className="text-[10px] text-[#5C4028]">
+                {[
+                  buildingBuffs.growthReductionPct > 0
+                    ? `น้ำพุ -${buildingBuffs.growthReductionPct}% เวลาโต`
+                    : null,
+                  buildingBuffs.petStatBonusPct > 0
+                    ? `รูปปั้น +${buildingBuffs.petStatBonusPct}% พลังสัตว์`
+                    : null,
+                  buildingBuffs.warehouseCount > 0 ? 'โกดัง ×2 ไอเทม NPC' : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
           </div>
         )}
 
-        <div className="pointer-events-auto w-[248px] rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/94 p-2.5 shadow-xl">
+        <div className="pointer-events-auto w-[256px] rounded-2xl border border-[#DFCBB0]/95 bg-[#FFFDF7]/94 p-2.5 shadow-xl">
           {/* Header + Seed Chooser for Plant All */}
           <div className="mb-2 flex items-center justify-between gap-1.5">
             <span className="font-display text-[11px] font-bold text-[#3B2818] whitespace-nowrap">
-              จัดการแปลงผักด่วน
+              จัดการแปลงผัก &amp; สัตว์ด่วน
             </span>
             <div className="flex items-center gap-1" role="group" aria-label="เลือกเมล็ดสำหรับปลูกทั้งหมด">
               {CROP_ORDER.map((cid) => {
@@ -1600,7 +1792,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             </div>
           </div>
 
-          {/* 3 Quick Farm Action Buttons */}
+          {/* 4 Quick Farm & Pet Action Buttons */}
           <div className="flex flex-col gap-1.5">
             {/* 1. Plant All */}
             <button
@@ -1663,6 +1855,31 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
               </span>
               <span className="text-[11px] font-bold whitespace-nowrap">
                 {readyHarvestCount > 0 ? `+${readyHarvestCount} เข้าคลัง` : '0 ชิ้น'}
+              </span>
+            </button>
+
+            {/* 4. Collect All Pet Products -> Instant Coins + Inventory */}
+            <button
+              type="button"
+              disabled={readyPets.length === 0}
+              onClick={onCollectAllPets}
+              title="เก็บผลผลิตจากสัตว์เลี้ยงทุกตัวในฟาร์มพร้อมรับเงินทันที"
+              className={`flex w-full min-h-[38px] items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs font-bold transition-all tabular-nums ${
+                readyPets.length === 0
+                  ? 'border border-stone-200 bg-stone-100 text-stone-400 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-amber-500 to-orange-500 text-amber-950 hover:from-amber-400 hover:to-orange-400 shadow-sm cursor-pointer'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <PawPrint className="h-3.5 w-3.5 shrink-0" />
+                <span>เก็บของสัตว์ทั้งหมด ({readyPets.length})</span>
+              </span>
+              <span className="text-[10px] font-extrabold whitespace-nowrap">
+                {penCount === 0
+                  ? 'สร้างคอกก่อน'
+                  : readyPets.length > 0
+                  ? `+${readyPetPayout.toLocaleString('th-TH')}฿`
+                  : 'รอผลิต'}
               </span>
             </button>
           </div>
@@ -1796,11 +2013,13 @@ const PlotEntityTile: React.FC<{
 const FruitTreeEntityTile: React.FC<{
   entity: MapEntity;
   nowMs: number;
+  growthTimeMultiplier: number;
   isBuildMode: boolean;
   onEntityClick: (id: string) => void;
-}> = ({ entity, nowMs, isBuildMode, onEntityClick }) => {
-  const readyAt = entity.treeReadyAt ?? nowMs + FRUIT_TREE_INTERVAL_SEC * 1000;
-  const totalMs = FRUIT_TREE_INTERVAL_SEC * 1000;
+}> = ({ entity, nowMs, growthTimeMultiplier, isBuildMode, onEntityClick }) => {
+  const intervalMs = Math.max(2000, Math.round(FRUIT_TREE_INTERVAL_SEC * growthTimeMultiplier * 1000));
+  const readyAt = entity.treeReadyAt ?? nowMs + intervalMs;
+  const totalMs = intervalMs;
   const remainingMs = Math.max(0, readyAt - nowMs);
   const progress = Math.min(1, Math.max(0, 1 - remainingMs / totalMs));
   const remainingSec = Math.ceil(remainingMs / 1000);

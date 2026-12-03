@@ -1,5 +1,5 @@
 import React from 'react';
-import { Coins, Hammer, Package, PawPrint, Sparkles, Sprout, Trees } from 'lucide-react';
+import { Anvil, Coins, Hammer, Package, PawPrint, Sparkles, Sprout, Trees } from 'lucide-react';
 import {
   ANIMAL_PRODUCTS,
   ANIMAL_PRODUCT_ORDER,
@@ -17,7 +17,13 @@ import {
   getCropSellPriceWithBonus,
 } from '../types/game';
 import { CropIcon, SeedPacketIcon } from './CropArtwork';
-import { AnimalProductIcon, AscensionMaterialIcon, FruitIcon, MaterialIcon } from './WorldArtwork';
+import {
+  AnimalProductIcon,
+  AscensionMaterialIcon,
+  EnhanceStoneIcon,
+  FruitIcon,
+  MaterialIcon,
+} from './WorldArtwork';
 
 interface InventoryModalProps {
   coins: number;
@@ -27,7 +33,10 @@ interface InventoryModalProps {
   godEssence: number;
   chronoCrystals: number;
   cosmicHearts: number;
+  enhanceStones?: number;
+  advEnhanceStones?: number;
   cropPriceMultiplier: number;
+  farmIncomeMultiplier?: number;
   seeds: Record<CropId, number>;
   harvested: Record<CropId, number>;
   fruitCount: number;
@@ -43,7 +52,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   godEssence,
   chronoCrystals,
   cosmicHearts,
+  enhanceStones = 0,
+  advEnhanceStones = 0,
   cropPriceMultiplier,
+  farmIncomeMultiplier = 1,
   seeds,
   harvested,
   fruitCount,
@@ -73,17 +85,23 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   );
 
   const safeFruitCount = Math.max(0, Number(fruitCount ?? 0));
-  const totalFruitValue = safeFruitCount * FRUIT_SELL_PRICE;
+  const unitFruitPrice = Math.max(
+    FRUIT_SELL_PRICE,
+    Math.round(FRUIT_SELL_PRICE * farmIncomeMultiplier)
+  );
+  const totalFruitValue = safeFruitCount * unitFruitPrice;
 
   const totalAnimalProductCount = ANIMAL_PRODUCT_ORDER.reduce(
     (sum, id) => sum + Math.max(0, Number(animalProducts[id] ?? 0)),
     0
   );
-  const totalAnimalProductValue = ANIMAL_PRODUCT_ORDER.reduce(
-    (sum, id) =>
-      sum + Math.max(0, Number(animalProducts[id] ?? 0)) * ANIMAL_PRODUCTS[id].sellPrice,
-    0
-  );
+  const totalAnimalProductValue = ANIMAL_PRODUCT_ORDER.reduce((sum, id) => {
+    const unitPrice = Math.max(
+      ANIMAL_PRODUCTS[id].sellPrice,
+      Math.round(ANIMAL_PRODUCTS[id].sellPrice * farmIncomeMultiplier)
+    );
+    return sum + Math.max(0, Number(animalProducts[id] ?? 0)) * unitPrice;
+  }, 0);
 
   const totalProduceCount =
     totalVegetableCount + safeFruitCount + totalAnimalProductCount;
@@ -140,7 +158,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             {cropPriceMultiplier > 1 && (
               <span className="inline-flex items-center gap-1 rounded-lg bg-purple-700 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">
                 <Sparkles className="h-3 w-3" />
-                โบนัสสัตว์เทพ ×{cropPriceMultiplier}
+                โบนัสฟาร์ม ×{cropPriceMultiplier}
               </span>
             )}
           </div>
@@ -266,7 +284,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-[#7A5E42] tabular-nums">
-                  ลูกละ {FRUIT_SELL_PRICE} บาท · รวม{' '}
+                  ลูกละ {unitFruitPrice.toLocaleString('th-TH')} บาท · รวม{' '}
                   <strong className="text-[#3B2818]">
                     {totalFruitValue.toLocaleString('th-TH')} บาท
                   </strong>
@@ -321,7 +339,11 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             {ANIMAL_PRODUCT_ORDER.map((prodId) => {
               const prod = ANIMAL_PRODUCTS[prodId];
               const count = Math.max(0, Number(animalProducts[prodId] ?? 0));
-              const subtotal = count * prod.sellPrice;
+              const unitPrice = Math.max(
+                prod.sellPrice,
+                Math.round(prod.sellPrice * farmIncomeMultiplier)
+              );
+              const subtotal = count * unitPrice;
 
               return (
                 <div
@@ -348,7 +370,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                         </span>
                       </div>
                       <p className="text-[11px] text-[#7A5E42] tabular-nums">
-                        {prod.sellPrice}฿/ชิ้น
+                        {unitPrice.toLocaleString('th-TH')}฿/ชิ้น
                       </p>
                     </div>
                   </div>
@@ -462,6 +484,42 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* Category 5: Blacksmith Enhancement Stones */}
+      <section className="rounded-2xl border border-orange-300 bg-[#FFFDF7] overflow-hidden">
+        <div className="flex items-center gap-2 border-b border-orange-200 bg-gradient-to-r from-orange-50 via-amber-50 to-rose-50 px-4 py-3">
+          <Anvil className="h-4 w-4 text-orange-600" />
+          <h3 className="font-display text-sm font-bold text-orange-950">
+            หินตีบวกอุปกรณ์ (โรงตีเหล็ก Blacksmith)
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-4">
+          <div className="flex items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50/50 px-3 py-2.5">
+            <EnhanceStoneIcon kind="enhance" size={28} />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#3B2818] truncate">
+                หินตีบวก (Enhancement Stone)
+              </p>
+              <p className="text-xs font-bold text-sky-800 tabular-nums">
+                {enhanceStones.toLocaleString('th-TH')} ชิ้น (ใช้ตีบวก +1 ถึง +999)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 rounded-xl border border-fuchsia-200 bg-fuchsia-50/50 px-3 py-2.5">
+            <EnhanceStoneIcon kind="adv_enhance" size={28} />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#3B2818] truncate">
+                หินตีบวกขั้นสูง (Adv. Enhancement Stone)
+              </p>
+              <p className="text-xs font-bold text-fuchsia-800 tabular-nums">
+                {advEnhanceStones.toLocaleString('th-TH')} ชิ้น (ใช้ตีบวก +15 ขึ้นไป)
+              </p>
+            </div>
+          </div>
         </div>
       </section>
     </div>

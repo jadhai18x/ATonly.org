@@ -28,6 +28,7 @@ import {
   RARITY_META,
   SPECIES_ORDER,
   checkPetUpgradeRequirements,
+  getPetProductReward,
   getPetUpgradeStatGains,
   normalizeRarity,
 } from '../types/game';
@@ -45,6 +46,8 @@ interface PetManagerModalProps {
   coins: number;
   harvested: Record<CropId, number>;
   fruitCount: number;
+  petStatMultiplier?: number;
+  houseLevel?: number;
   lastFusionOutcome: FusionOutcome | null;
   onSelectPet: (id: string) => void;
   onUpgradePet: (petId: string) => void;
@@ -66,6 +69,8 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
   coins,
   harvested,
   fruitCount,
+  petStatMultiplier = 1,
+  houseLevel = 1,
   lastFusionOutcome,
   onSelectPet,
   onUpgradePet,
@@ -94,15 +99,23 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
     : null;
   const petLevel = upgradeCheck?.currentLevel ?? 1;
   const nextUpgrade = upgradeCheck?.nextUpgrade ?? null;
-  const prodSec = PET_PRODUCTION_SECONDS_BY_LEVEL[petLevel] ?? 20;
+  const prodSec = PET_PRODUCTION_SECONDS_BY_LEVEL[petLevel] ?? 15;
   const nextProdSec = nextUpgrade
     ? PET_PRODUCTION_SECONDS_BY_LEVEL[nextUpgrade.targetLevel] ?? prodSec
     : null;
 
   const activeSpecies = activePet ? ANIMAL_SPECIES[activePet.species] : null;
-  const activeProduct = activeSpecies ? ANIMAL_PRODUCTS[activeSpecies.productId] : null;
+  const activeReward = activePet ? getPetProductReward(activePet, houseLevel) : null;
+  const activeProduct = activeReward
+    ? ANIMAL_PRODUCTS[activeReward.productId]
+    : activeSpecies
+    ? ANIMAL_PRODUCTS[activeSpecies.productId]
+    : null;
   const activeRarity = activePet ? normalizeRarity(activePet.rarity) : 'Common';
   const activeRarityMeta = RARITY_META[activeRarity];
+  const shrineBonusPct = Math.round((petStatMultiplier - 1) * 100);
+  const displayHp = activePet ? Math.round(activePet.maxHp * petStatMultiplier) : 0;
+  const displayAtk = activePet ? Math.round(activePet.atk * petStatMultiplier) : 0;
   const activePassive = activePet?.passiveSkill
     ? PASSIVE_SKILLS[activePet.passiveSkill]
     : activeSpecies?.defaultPassive
@@ -352,7 +365,10 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                         {pet.name}
                       </p>
                       <p className="text-[11px] text-[#7A5E42] tabular-nums">
-                        Lv.{lvl} · {ready ? 'เก็บไอเทมได้!' : `ATK ${pet.atk}`}
+                        Lv.{lvl} ·{' '}
+                        {ready
+                          ? 'เก็บไอเทมได้!'
+                          : `ATK ${Math.round(pet.atk * petStatMultiplier).toLocaleString('th-TH')}`}
                       </p>
                     </div>
                   </button>
@@ -389,21 +405,26 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                     <p className="text-xs text-[#7A5E42]">
                       {activeSpecies.nameTh} · {activeRarityMeta.labelTh}
                     </p>
-                    <div className="mt-1 flex items-center gap-2.5 text-xs font-semibold text-[#4A3525] tabular-nums">
+                    <div className="mt-1 flex flex-wrap items-center gap-2.5 text-xs font-semibold text-[#4A3525] tabular-nums">
                       <span className="inline-flex items-center gap-1">
                         <Heart className="h-3.5 w-3.5 text-rose-500" />
-                        HP {activePet.maxHp.toLocaleString('th-TH')}
+                        HP {displayHp.toLocaleString('th-TH')}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1">
                         <Swords className="h-3.5 w-3.5 text-amber-600" />
-                        ATK {activePet.atk.toLocaleString('th-TH')}
+                        ATK {displayAtk.toLocaleString('th-TH')}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1">
                         <Shield className="h-3.5 w-3.5 text-sky-600" />
                         DEF {activePet.def}
                       </span>
+                      {shrineBonusPct > 0 && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                          รูปปั้นเทพเจ้า +{shrineBonusPct}%
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -468,8 +489,10 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                 <div className="flex items-center gap-2.5">
                   <AnimalProductIcon id={activeProduct.id} size={32} />
                   <div>
-                    <p className="text-xs font-bold text-[#3B2818]">
-                      ผลิต: {activeProduct.nameTh} (ขายได้ {activeProduct.sellPrice} บาท)
+                    <p className="text-xs font-bold text-[#3B2818] tabular-nums">
+                      ผลิต: {activeProduct.nameTh} ×{activeReward?.quantity ?? 1} (มูลค่า{' '}
+                      {(activeReward?.coinPayout ?? activeProduct.sellPrice).toLocaleString('th-TH')}{' '}
+                      บาท)
                     </p>
                     <p className="inline-flex items-center gap-1 text-[11px] text-[#7A5E42] tabular-nums">
                       <Clock className="h-3 w-3" />
@@ -495,7 +518,9 @@ export const PetManagerModal: React.FC<PetManagerModalProps> = ({
                       : 'bg-stone-100 text-stone-400 cursor-not-allowed'
                   }`}
                 >
-                  {isProductReady ? `เก็บ ${activeProduct.nameTh}` : 'กำลังผลิต...'}
+                  {isProductReady
+                    ? `เก็บ ${activeProduct.nameTh} ×${activeReward?.quantity ?? 1}`
+                    : 'กำลังผลิต...'}
                 </button>
               </div>
 

@@ -9,6 +9,7 @@ import {
   INITIAL_GAME_STATE,
   INITIAL_MAP_ENTITIES,
   INITIAL_PLOTS,
+  MAX_GEAR_ENHANCE_LEVEL,
   MapEntity,
   MaterialId,
   OffspringAnimal,
@@ -32,6 +33,8 @@ export interface PlayerInventoryPayload {
   godEssence?: number;
   chronoCrystals?: number;
   cosmicHearts?: number;
+  enhanceStones?: number;
+  advEnhanceStones?: number;
   ascensionPity?: {
     godS?: number;
     godSS?: number;
@@ -121,6 +124,8 @@ function sanitizeAnimalProducts(
     wool: clampInt(raw?.wool, 0, 1000000, 0),
     truffle: clampInt(raw?.truffle, 0, 1000000, 0),
     fluff: clampInt(raw?.fluff, 0, 1000000, 0),
+    dragon_scale: clampInt(raw?.dragon_scale, 0, 1000000, 0),
+    god_dust: clampInt(raw?.god_dust, 0, 1000000, 0),
   };
 }
 
@@ -129,7 +134,7 @@ function sanitizeOffspringList(raw?: OffspringAnimal[]): OffspringAnimal[] {
   const now = Date.now();
   return raw.slice(0, 50).map((pet) => {
     const level = clampInt(pet.level, 1, PET_MAX_LEVEL, 1);
-    const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[level] ?? 20;
+    const intervalSec = PET_PRODUCTION_SECONDS_BY_LEVEL[level] ?? 15;
     return {
       ...pet,
       rarity: normalizeRarity(pet.rarity),
@@ -156,6 +161,7 @@ function sanitizeGearInventory(raw?: OwnedGearItem[]): OwnedGearItem[] {
       uid,
       defId: item.defId,
       quantity: clampInt(item.quantity, 1, 9999, 1),
+      enhanceLevel: clampInt(item.enhanceLevel, 0, MAX_GEAR_ENHANCE_LEVEL, 0),
       obtainedAt: typeof item.obtainedAt === 'number' ? item.obtainedAt : Date.now(),
     });
   }
@@ -255,7 +261,7 @@ function buildPlayerProgressPayload(
   const layout = getWorldLayout(farmSize);
   return {
     user_id: uid,
-    gold: clampInt(state.coins, 0, 1000000000, 100),
+    gold: clampInt(state.coins, 0, 100000000000, 100),
     inventory: {
       ...(email ? { email: email.slice(0, 254) } : {}),
       potions: clampInt(state.potions, 0, 1000000, 2),
@@ -264,6 +270,8 @@ function buildPlayerProgressPayload(
       godEssence: clampInt(state.godEssence, 0, 1000000, 0),
       chronoCrystals: clampInt(state.chronoCrystals, 0, 1000000, 0),
       cosmicHearts: clampInt(state.cosmicHearts, 0, 1000000, 0),
+      enhanceStones: clampInt(state.enhanceStones, 0, 1000000, 0),
+      advEnhanceStones: clampInt(state.advEnhanceStones, 0, 1000000, 0),
       ascensionPity: {
         godS: clampInt(state.ascensionPity?.godS, 0, 15, 0),
         godSS: clampInt(state.ascensionPity?.godSS, 0, 15, 0),
@@ -274,7 +282,7 @@ function buildPlayerProgressPayload(
       unlockedSize: farmSize,
       farmSize,
       expansionLevel,
-      houseLevel: clampInt(state.houseLevel, 1, 3, 1),
+      houseLevel: clampInt(state.houseLevel, 1, 999999, 1),
       playerPos: {
         row: clampInt(state.playerPos?.row, layout.worldMinRow, layout.worldMaxRow, 7),
         col: clampInt(state.playerPos?.col, layout.worldMinCol, layout.worldMaxCol, 5),
@@ -289,7 +297,7 @@ function buildPlayerProgressPayload(
       offspring: sanitizeOffspringList(state.offspring),
       selectedPartyIds: (state.selectedPartyIds ?? []).slice(0, 3),
       totalHarvestedCount: clampInt(state.totalHarvestedCount, 0, 100000000, 0),
-      totalEarnedCoins: clampInt(state.totalEarnedCoins, 0, 1000000000, 0),
+      totalEarnedCoins: clampInt(state.totalEarnedCoins, 0, 100000000000, 0),
       breedSuccessCount: clampInt(state.breedSuccessCount, 0, 1000000, 0),
       breedFailCount: clampInt(state.breedFailCount, 0, 1000000, 0),
       bossClears: state.bossClears ?? {},
@@ -374,13 +382,15 @@ export async function syncUserAndLoadFarm(
   const layout = getWorldLayout(farmSize);
 
   const loadedState: GameState = {
-    coins: clampInt(cloud.gold, 0, 1000000000, 100),
+    coins: clampInt(cloud.gold, 0, 100000000000, 100),
     potions: clampInt(inv.potions, 0, 1000000, INITIAL_GAME_STATE.potions),
     dragonPotions: clampInt(inv.dragonPotions, 0, 1000000, 0),
     sacredPotions: clampInt(inv.sacredPotions, 0, 1000000, 0),
     godEssence: clampInt(inv.godEssence, 0, 1000000, 0),
     chronoCrystals: clampInt(inv.chronoCrystals, 0, 1000000, 0),
     cosmicHearts: clampInt(inv.cosmicHearts, 0, 1000000, 0),
+    enhanceStones: clampInt(inv.enhanceStones, 0, 1000000, 0),
+    advEnhanceStones: clampInt(inv.advEnhanceStones, 0, 1000000, 0),
     ascensionPity: {
       godS: clampInt(inv.ascensionPity?.godS, 0, 15, 0),
       godSS: clampInt(inv.ascensionPity?.godSS, 0, 15, 0),
@@ -391,7 +401,7 @@ export async function syncUserAndLoadFarm(
     unlockedSize: farmSize,
     farmSize,
     expansionLevel,
-    houseLevel: clampInt(inv.houseLevel, 1, 3, 1),
+    houseLevel: clampInt(inv.houseLevel, 1, 999999, 1),
     playerPos: {
       row: clampInt(inv.playerPos?.row, layout.worldMinRow, layout.worldMaxRow, 7),
       col: clampInt(inv.playerPos?.col, layout.worldMinCol, layout.worldMaxCol, 5),
@@ -409,7 +419,7 @@ export async function syncUserAndLoadFarm(
       ? inv.selectedPartyIds.slice(0, 3)
       : [],
     totalHarvestedCount: clampInt(inv.totalHarvestedCount, 0, 100000000, 0),
-    totalEarnedCoins: clampInt(inv.totalEarnedCoins, 0, 1000000000, 0),
+    totalEarnedCoins: clampInt(inv.totalEarnedCoins, 0, 100000000000, 0),
     breedSuccessCount: clampInt(inv.breedSuccessCount, 0, 1000000, 0),
     breedFailCount: clampInt(inv.breedFailCount, 0, 1000000, 0),
     bossClears: inv.bossClears ?? {},

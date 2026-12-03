@@ -1,5 +1,11 @@
 import React from 'react';
-import { AnimalProductId, AscensionMaterialId, MaterialId, NpcPersona } from '../types/game';
+import {
+  AnimalProductId,
+  AscensionMaterialId,
+  BuildItemKind,
+  MaterialId,
+  NpcPersona,
+} from '../types/game';
 
 export const AscensionMaterialIcon: React.FC<{
   id: AscensionMaterialId;
@@ -112,6 +118,41 @@ export const AnimalProductIcon: React.FC<{
         <circle cx="25" cy="28" r="2.5" fill="#B45309" />
         <circle cx="38" cy="34" r="3" fill="#B45309" />
         <circle cx="29" cy="42" r="2" fill="#B45309" />
+      </svg>
+    );
+  }
+  if (id === 'dragon_scale') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <path
+          d="M32 8L50 24L44 48L32 56L20 48L14 24L32 8Z"
+          fill="#F97316"
+          stroke="#7C2D12"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M32 14L44 26L39 45L32 50L25 45L20 26L32 14Z"
+          fill="#FACC15"
+          opacity="0.85"
+        />
+        <path d="M32 14V50M22 28L32 34L42 28" stroke="#9A3412" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === 'god_dust') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+        <circle cx="32" cy="34" r="22" fill="#FEF08A" opacity="0.45" />
+        <path
+          d="M23 18H41L46 30V48C46 51.5 43 54 39.5 54H24.5C21 54 18 51.5 18 48V30L23 18Z"
+          fill="#7C3AED"
+          stroke="#3B0764"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        <rect x="24" y="10" width="16" height="8" rx="3" fill="#FACC15" stroke="#854D0E" strokeWidth="2" />
+        <polygon points="32,26 35,33 42,34 36,38 38,45 32,41 26,45 28,38 22,34 29,33" fill="#FEF08A" />
       </svg>
     );
   }
@@ -286,9 +327,150 @@ export const AnimalPenSprite: React.FC<{ index: number }> = ({ index }) => {
   );
 };
 
+const HOUSE_PALETTES = [
+  {
+    roofFill: '#1D4ED8',
+    roofStroke: '#1E3A8A',
+    trimStroke: '#FACC15',
+    wallFill: '#EFF6FF',
+    wallStroke: '#1E3A8A',
+    auraOuter: '#60A5FA',
+    auraInner: '#FDE047',
+    gemFill: '#38BDF8',
+  },
+  {
+    roofFill: '#7C3AED',
+    roofStroke: '#4C1D95',
+    trimStroke: '#FDE047',
+    wallFill: '#FAF5FF',
+    wallStroke: '#581C87',
+    auraOuter: '#A855F7',
+    auraInner: '#FACC15',
+    gemFill: '#E879F9',
+  },
+  {
+    roofFill: '#BE123C',
+    roofStroke: '#881337',
+    trimStroke: '#FBBF24',
+    wallFill: '#FFF1F2',
+    wallStroke: '#881337',
+    auraOuter: '#FB7185',
+    auraInner: '#FBBF24',
+    gemFill: '#FACC15',
+  },
+  {
+    roofFill: '#D97706',
+    roofStroke: '#78350F',
+    trimStroke: '#FEF08A',
+    wallFill: '#FFFBEB',
+    wallStroke: '#92400E',
+    auraOuter: '#F59E0B',
+    auraInner: '#FEF08A',
+    gemFill: '#FFFFFF',
+  },
+  {
+    roofFill: '#0D9488',
+    roofStroke: '#134E4A',
+    trimStroke: '#F472B6',
+    wallFill: '#F0FDFA',
+    wallStroke: '#115E59',
+    auraOuter: '#EC4899',
+    auraInner: '#22D3EE',
+    gemFill: '#F472B6',
+  },
+];
+
 export const FarmHouseSprite: React.FC<{ level: number }> = ({ level }) => {
+  if (level >= 5) {
+    const milestone = Math.floor(level / 5);
+    const palette = HOUSE_PALETTES[(milestone - 1) % HOUSE_PALETTES.length];
+    const hasTwinTurrets = milestone >= 2;
+    const hasCrownHalo = milestone >= 3;
+
+    return (
+      <svg viewBox="0 0 180 180" className="w-full h-full overflow-visible" aria-hidden="true">
+        {/* Luminous Evolution Ground Aura */}
+        <ellipse cx="90" cy="158" rx="86" ry="20" fill={palette.auraOuter} opacity="0.28" />
+        <ellipse
+          cx="90"
+          cy="158"
+          rx="76"
+          ry="16"
+          fill="none"
+          stroke={palette.auraInner}
+          strokeWidth="3"
+          strokeDasharray="8 5"
+          opacity="0.9"
+        />
+
+        {/* Side Royal Turrets (from Lv.10+) */}
+        {hasTwinTurrets && (
+          <g>
+            <rect x="6" y="84" width="22" height="68" rx="5" fill={palette.wallFill} stroke={palette.wallStroke} strokeWidth="2.4" />
+            <path d="M2 86L17 58L32 86H2Z" fill={palette.roofFill} stroke={palette.roofStroke} strokeWidth="2.4" strokeLinejoin="round" />
+            <circle cx="17" cy="56" r="4" fill={palette.trimStroke} />
+
+            <rect x="152" y="84" width="22" height="68" rx="5" fill={palette.wallFill} stroke={palette.wallStroke} strokeWidth="2.4" />
+            <path d="M148 86L163 58L178 86H148Z" fill={palette.roofFill} stroke={palette.roofStroke} strokeWidth="2.4" strokeLinejoin="round" />
+            <circle cx="163" cy="56" r="4" fill={palette.trimStroke} />
+          </g>
+        )}
+
+        {/* Grand Estate Body */}
+        <rect x="16" y="72" width="148" height="84" rx="12" fill={palette.wallFill} stroke={palette.wallStroke} strokeWidth="3.2" />
+        <rect x="22" y="138" width="136" height="18" rx="6" fill="#E2E8F0" stroke="#475569" strokeWidth="2.2" />
+
+        {/* Tiered Palace Roof */}
+        <path
+          d="M4 80L90 8L176 80H4Z"
+          fill={palette.roofFill}
+          stroke={palette.roofStroke}
+          strokeWidth="3.4"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M16 76L90 15L164 76"
+          stroke={palette.trimStroke}
+          strokeWidth="4.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Floating Crown Crest / Halo (Lv.15+) */}
+        {hasCrownHalo && (
+          <ellipse cx="90" cy="10" rx="22" ry="6" fill="none" stroke={palette.auraInner} strokeWidth="2.6" opacity="0.9" />
+        )}
+        <polygon
+          points="90,2 98,14 90,24 82,14"
+          fill={palette.gemFill}
+          stroke={palette.trimStroke}
+          strokeWidth="2.4"
+        />
+
+        {/* Grand Double Arched Door */}
+        <path d="M71 154V110C71 98 109 98 109 110V154H71Z" fill="#78350F" stroke="#451A03" strokeWidth="2.8" />
+        <circle cx="84" cy="132" r="2.8" fill={palette.trimStroke} />
+        <circle cx="96" cy="132" r="2.8" fill={palette.trimStroke} />
+
+        {/* Illuminated Stained Windows & Flower Boxes */}
+        <rect x="28" y="94" width="28" height="26" rx="5" fill="#FEF08A" stroke={palette.wallStroke} strokeWidth="2.4" />
+        <rect x="124" y="94" width="28" height="26" rx="5" fill="#FEF08A" stroke={palette.wallStroke} strokeWidth="2.4" />
+        <rect x="25" y="118" width="34" height="8" rx="3" fill="#22C55E" stroke="#15803D" strokeWidth="1.8" />
+        <rect x="121" y="118" width="34" height="8" rx="3" fill="#22C55E" stroke="#15803D" strokeWidth="1.8" />
+        <circle cx="34" cy="118" r="3" fill={palette.gemFill} />
+        <circle cx="48" cy="118" r="3" fill={palette.trimStroke} />
+        <circle cx="132" cy="118" r="3" fill={palette.gemFill} />
+        <circle cx="144" cy="118" r="3" fill={palette.trimStroke} />
+
+        {/* Sparkle Stars around evolved house */}
+        <polygon points="24,34 27,40 33,42 27,44 24,50 21,44 15,42 21,40" fill={palette.auraInner} />
+        <polygon points="156,34 159,40 165,42 159,44 156,50 153,44 147,42 153,40" fill={palette.auraInner} />
+      </svg>
+    );
+  }
+
   if (level >= 3) {
-    // Level 3: Grand Emerald & Gold Farm Manor
+    // Level 3-4: Grand Emerald & Gold Farm Manor
     return (
       <svg viewBox="0 0 180 180" className="w-full h-full overflow-visible" aria-hidden="true">
         <ellipse cx="90" cy="158" rx="76" ry="16" fill="#234114" opacity="0.3" />
@@ -517,5 +699,291 @@ export const DungeonPortalSprite: React.FC<{ className?: string }> = ({ classNam
     <path d="M146 78C146 70 154 70 154 78C154 83 150 86 146 78Z" fill="#FB923C" stroke="#9A3412" strokeWidth="1.5" />
   </svg>
 );
+
+export const WindmillSprite: React.FC<{ size?: number; className?: string }> = ({
+  size,
+  className = '',
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 100 100"
+    className={`w-full h-full overflow-visible ${className}`}
+    aria-hidden="true"
+  >
+    <ellipse cx="50" cy="88" rx="28" ry="8" fill="#234114" opacity="0.28" />
+    {/* Stone & Timber Tower */}
+    <path
+      d="M32 86L38 36H62L68 86H32Z"
+      fill="#FEF3C7"
+      stroke="#78350F"
+      strokeWidth="2.8"
+      strokeLinejoin="round"
+    />
+    <path d="M35 66H65M36 52H64" stroke="#B45309" strokeWidth="2" opacity="0.55" />
+    {/* Conical Red Roof */}
+    <path
+      d="M32 38L50 14L68 38H32Z"
+      fill="#DC2626"
+      stroke="#7F1D1D"
+      strokeWidth="2.8"
+      strokeLinejoin="round"
+    />
+    {/* Door */}
+    <path d="M43 86V68C43 62 57 62 57 68V86H43Z" fill="#78350F" stroke="#451A03" strokeWidth="2.2" />
+    {/* Spinning 4-Blade Sails */}
+    <g transform="translate(50 38)" className="animate-aura-spin" style={{ animationDuration: '9s' }}>
+      <rect x="-3" y="-34" width="6" height="68" rx="2" fill="#92400E" />
+      <rect x="-34" y="-3" width="68" height="6" rx="2" fill="#92400E" />
+      <rect x="2" y="-32" width="12" height="22" rx="2" fill="#FFFDF7" stroke="#B45309" strokeWidth="1.8" />
+      <rect x="-14" y="10" width="12" height="22" rx="2" fill="#FFFDF7" stroke="#B45309" strokeWidth="1.8" />
+      <rect x="10" y="2" width="22" height="12" rx="2" fill="#FFFDF7" stroke="#B45309" strokeWidth="1.8" />
+      <rect x="-32" y="-14" width="22" height="12" rx="2" fill="#FFFDF7" stroke="#B45309" strokeWidth="1.8" />
+      <circle cx="0" cy="0" r="6" fill="#FACC15" stroke="#78350F" strokeWidth="2" />
+    </g>
+  </svg>
+);
+
+export const SacredFountainSprite: React.FC<{ size?: number; className?: string }> = ({
+  size,
+  className = '',
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 100 100"
+    className={`w-full h-full overflow-visible ${className}`}
+    aria-hidden="true"
+  >
+    <ellipse cx="50" cy="86" rx="34" ry="10" fill="#0369A1" opacity="0.24" />
+    {/* Outer Marble Basin */}
+    <ellipse cx="50" cy="72" rx="34" ry="14" fill="#E2E8F0" stroke="#334155" strokeWidth="2.6" />
+    <ellipse cx="50" cy="69" rx="28" ry="10" fill="#38BDF8" stroke="#0284C7" strokeWidth="2" />
+    {/* Upper Pedestal & Bowl */}
+    <rect x="44" y="42" width="12" height="28" rx="4" fill="#F8FAFC" stroke="#475569" strokeWidth="2.2" />
+    <ellipse cx="50" cy="44" rx="16" ry="6.5" fill="#F8FAFC" stroke="#475569" strokeWidth="2.2" />
+    <ellipse cx="50" cy="42" rx="12" ry="4" fill="#7DD3FC" />
+    {/* Sacred Water Jet & Falling Arcs */}
+    <path d="M50 42C50 24 42 18 34 30" stroke="#BAE6FD" strokeWidth="3.2" strokeLinecap="round" fill="none" />
+    <path d="M50 42C50 24 58 18 66 30" stroke="#BAE6FD" strokeWidth="3.2" strokeLinecap="round" fill="none" />
+    <circle cx="50" cy="20" r="4" fill="#E0F2FE" />
+    {/* Golden Shrine Gems */}
+    <circle cx="24" cy="72" r="3" fill="#FACC15" />
+    <circle cx="76" cy="72" r="3" fill="#FACC15" />
+    <circle cx="50" cy="82" r="3" fill="#FACC15" />
+  </svg>
+);
+
+export const PetShrineSprite: React.FC<{ size?: number; className?: string }> = ({
+  size,
+  className = '',
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 100 100"
+    className={`w-full h-full overflow-visible ${className}`}
+    aria-hidden="true"
+  >
+    <ellipse cx="50" cy="87" rx="30" ry="9" fill="#B45309" opacity="0.28" />
+    {/* Golden Pedestal */}
+    <rect x="26" y="68" width="48" height="16" rx="5" fill="#CBD5E1" stroke="#334155" strokeWidth="2.5" />
+    <rect x="34" y="56" width="32" height="14" rx="4" fill="#E2E8F0" stroke="#334155" strokeWidth="2.2" />
+    {/* Radiant Halo behind Statue */}
+    <circle cx="50" cy="34" r="21" fill="#FEF08A" opacity="0.45" />
+    <circle cx="50" cy="34" r="17" fill="none" stroke="#F59E0B" strokeWidth="2.5" strokeDasharray="5 3" />
+    {/* Golden Guardian Animal Statue */}
+    <path
+      d="M36 28L32 14L44 22H56L68 14L64 28C66 34 65 48 58 55H42C35 48 34 34 36 28Z"
+      fill="#FACC15"
+      stroke="#92400E"
+      strokeWidth="2.5"
+      strokeLinejoin="round"
+    />
+    <circle cx="44" cy="34" r="2.2" fill="#78350F" />
+    <circle cx="56" cy="34" r="2.2" fill="#78350F" />
+    <polygon points="50,38 53,42 50,45 47,42" fill="#EF4444" />
+    {/* Shrine Gem */}
+    <polygon points="50,59 55,64 50,69 45,64" fill="#EC4899" stroke="#831843" strokeWidth="1.5" />
+  </svg>
+);
+
+export const WarehouseSprite: React.FC<{ size?: number; className?: string }> = ({
+  size,
+  className = '',
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 100 100"
+    className={`w-full h-full overflow-visible ${className}`}
+    aria-hidden="true"
+  >
+    <ellipse cx="50" cy="87" rx="34" ry="9" fill="#234114" opacity="0.28" />
+    {/* Timber Body */}
+    <rect x="18" y="42" width="64" height="42" rx="6" fill="#D97706" stroke="#78350F" strokeWidth="2.8" />
+    {/* Pitched Slate Roof */}
+    <path
+      d="M12 46L50 18L88 46H12Z"
+      fill="#475569"
+      stroke="#1E293B"
+      strokeWidth="2.8"
+      strokeLinejoin="round"
+    />
+    {/* Cargo Double Doors */}
+    <rect x="34" y="54" width="32" height="30" rx="4" fill="#92400E" stroke="#451A03" strokeWidth="2.2" />
+    <path d="M50 54V84M34 54L50 69L66 54" stroke="#FDE68A" strokeWidth="2" />
+    {/* Side Supply Crate */}
+    <rect x="12" y="68" width="16" height="16" rx="3" fill="#FACC15" stroke="#854D0E" strokeWidth="2" />
+    <rect x="72" y="68" width="16" height="16" rx="3" fill="#F59E0B" stroke="#854D0E" strokeWidth="2" />
+  </svg>
+);
+
+export const FenceSprite: React.FC<{
+  variant: 'wood' | 'gold';
+  size?: number;
+  className?: string;
+}> = ({ variant, size, className = '' }) => {
+  const isGold = variant === 'gold';
+  const postFill = isGold ? '#FACC15' : '#B45309';
+  const railFill = isGold ? '#FEF08A' : '#D97706';
+  const stroke = isGold ? '#854D0E' : '#451A03';
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      className={`w-full h-full overflow-visible ${className}`}
+      aria-hidden="true"
+    >
+      <ellipse cx="50" cy="84" rx="36" ry="7" fill="#234114" opacity="0.22" />
+      {/* Horizontal Rails */}
+      <rect x="4" y="42" width="92" height="10" rx="3" fill={railFill} stroke={stroke} strokeWidth="2.2" />
+      <rect x="4" y="62" width="92" height="10" rx="3" fill={railFill} stroke={stroke} strokeWidth="2.2" />
+      {/* 3 Vertical Posts */}
+      {[18, 50, 82].map((cx) => (
+        <g key={cx}>
+          <path
+            d={`M${cx - 8} 82V30L${cx} 20L${cx + 8} 30V82H${cx - 8}Z`}
+            fill={postFill}
+            stroke={stroke}
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          {isGold && <circle cx={cx} cy="25" r="3" fill="#FFFFFF" opacity="0.85" />}
+        </g>
+      ))}
+    </svg>
+  );
+};
+
+export const GardenLampSprite: React.FC<{ size?: number; className?: string }> = ({
+  size,
+  className = '',
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 100 100"
+    className={`w-full h-full overflow-visible ${className}`}
+    aria-hidden="true"
+  >
+    <ellipse cx="50" cy="86" rx="18" ry="6" fill="#1E293B" opacity="0.28" />
+    {/* Soft Warm Light Halo */}
+    <circle cx="50" cy="30" r="26" fill="#FEF08A" opacity="0.35" />
+    <circle cx="50" cy="30" r="16" fill="#FDE047" opacity="0.45" />
+    {/* Cast-iron Base & Pole */}
+    <rect x="41" y="76" width="18" height="10" rx="3" fill="#334155" stroke="#0F172A" strokeWidth="2" />
+    <rect x="46" y="40" width="8" height="38" rx="3" fill="#475569" stroke="#0F172A" strokeWidth="2" />
+    {/* Lantern Housing */}
+    <path d="M36 40L40 22H60L64 40H36Z" fill="#FEF08A" stroke="#1E293B" strokeWidth="2.4" strokeLinejoin="round" />
+    <path d="M32 22L50 10L68 22H32Z" fill="#1E293B" stroke="#0F172A" strokeWidth="2" strokeLinejoin="round" />
+    <circle cx="50" cy="31" r="5" fill="#FFFFFF" opacity="0.9" />
+  </svg>
+);
+
+export const BuildingPreviewIcon: React.FC<{ kind: BuildItemKind; size?: number }> = ({
+  kind,
+  size = 28,
+}) => {
+  if (kind === 'windmill') return <WindmillSprite size={size} className="!w-auto !h-auto" />;
+  if (kind === 'fountain') return <SacredFountainSprite size={size} className="!w-auto !h-auto" />;
+  if (kind === 'shrine') return <PetShrineSprite size={size} className="!w-auto !h-auto" />;
+  if (kind === 'warehouse') return <WarehouseSprite size={size} className="!w-auto !h-auto" />;
+  if (kind === 'fence_wood') return <FenceSprite variant="wood" size={size} className="!w-auto !h-auto" />;
+  if (kind === 'fence_gold') return <FenceSprite variant="gold" size={size} className="!w-auto !h-auto" />;
+  if (kind === 'lamp') return <GardenLampSprite size={size} className="!w-auto !h-auto" />;
+  if (kind === 'tree') {
+    return (
+      <div style={{ width: size, height: size }}>
+        <FruitTreeSprite isReady progress={1} />
+      </div>
+    );
+  }
+  if (kind === 'pen') {
+    return (
+      <div style={{ width: size, height: size }}>
+        <AnimalPenSprite index={0} />
+      </div>
+    );
+  }
+  if (kind === 'house') {
+    return (
+      <div style={{ width: size, height: size }}>
+        <FarmHouseSprite level={3} />
+      </div>
+    );
+  }
+  return (
+    <div
+      style={{ width: size * 0.8, height: size * 0.8 }}
+      className="rounded border-2 border-[#6B4123] bg-[#9E6E49]"
+    />
+  );
+};
+
+export const EnhanceStoneIcon: React.FC<{
+  kind: 'enhance' | 'adv_enhance';
+  size?: number;
+  className?: string;
+}> = ({ kind, size = 28, className = '' }) => {
+  const isAdv = kind === 'adv_enhance';
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 48 48"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle
+        cx="24"
+        cy="24"
+        r="21"
+        fill={isAdv ? '#FDF2F8' : '#ECFEFF'}
+        stroke={isAdv ? '#EC4899' : '#06B6D4'}
+        strokeWidth="2"
+      />
+      <polygon
+        points="24,6 37,16 33,38 15,38 11,16"
+        fill={isAdv ? '#9333EA' : '#0284C7'}
+        stroke={isAdv ? '#4A044E' : '#0C4A6E'}
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="24,10 32,17 29,34 19,34 16,17"
+        fill={isAdv ? '#F43F5E' : '#38BDF8'}
+        opacity="0.88"
+      />
+      <polygon points="24,12 28,22 24,31 20,22" fill={isAdv ? '#FDE047' : '#E0F2FE'} />
+      {isAdv && (
+        <polygon points="37,9 38.5,12 41.5,13.5 38.5,15 37,18 35.5,15 32.5,13.5 35.5,12" fill="#FACC15" />
+      )}
+    </svg>
+  );
+};
 
 
