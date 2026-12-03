@@ -20,6 +20,7 @@ import {
   GearSlot,
   MAX_GEAR_ENHANCE_LEVEL,
   OwnedGearItem,
+  formatCompactNumber,
   getGearEffectiveStats,
   getGearEnhanceRequirement,
 } from '../types/game';
@@ -347,8 +348,8 @@ export const EquipmentGearPanel: React.FC<EquipmentGearPanelProps> = ({
                           <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] tabular-nums">
                             <span className="font-bold text-[#4A3525]">
                               {eff.bonusAtk > 0
-                                ? `+${eff.bonusAtk.toLocaleString('th-TH')} ATK`
-                                : `+${eff.bonusHp.toLocaleString('th-TH')} HP`}
+                                ? `+${formatCompactNumber(eff.bonusAtk)} ATK`
+                                : `+${formatCompactNumber(eff.bonusHp)} HP`}
                             </span>
                             <span className="text-[#7A5E42]">
                               ซ้ำ ×{item.quantity}
@@ -399,7 +400,7 @@ export const EquipmentGearPanel: React.FC<EquipmentGearPanelProps> = ({
                         <strong className="text-[#3B2818] tabular-nums">
                           ×
                           {currentEffective.multiplier >= 1000
-                            ? Math.round(currentEffective.multiplier).toLocaleString('th-TH')
+                            ? formatCompactNumber(Math.round(currentEffective.multiplier))
                             : currentEffective.multiplier.toFixed(2)}
                         </strong>{' '}
                         (+25% ทบต้นทุกขั้น)
@@ -415,8 +416,8 @@ export const EquipmentGearPanel: React.FC<EquipmentGearPanelProps> = ({
                       </p>
                       <p className="mt-0.5 font-display text-base font-bold text-[#3B2818] tabular-nums">
                         {currentEffective.bonusAtk > 0
-                          ? `+${currentEffective.bonusAtk.toLocaleString('th-TH')} ATK`
-                          : `+${currentEffective.bonusHp.toLocaleString('th-TH')} HP`}
+                          ? `+${formatCompactNumber(currentEffective.bonusAtk)} ATK`
+                          : `+${formatCompactNumber(currentEffective.bonusHp)} HP`}
                       </p>
                     </div>
 
@@ -434,14 +435,15 @@ export const EquipmentGearPanel: React.FC<EquipmentGearPanelProps> = ({
                           </p>
                           <p className="mt-0.5 font-display text-base font-bold text-emerald-700 tabular-nums">
                             {nextEffective.bonusAtk > 0
-                              ? `+${nextEffective.bonusAtk.toLocaleString('th-TH')} ATK`
-                              : `+${nextEffective.bonusHp.toLocaleString('th-TH')} HP`}
+                              ? `+${formatCompactNumber(nextEffective.bonusAtk)} ATK`
+                              : `+${formatCompactNumber(nextEffective.bonusHp)} HP`}
                             <span className="ml-1.5 text-xs font-bold text-emerald-600">
                               (+
-                              {(nextEffective.bonusAtk > 0
-                                ? nextEffective.bonusAtk - currentEffective.bonusAtk
-                                : nextEffective.bonusHp - currentEffective.bonusHp
-                              ).toLocaleString('th-TH')}
+                              {formatCompactNumber(
+                                nextEffective.bonusAtk > 0
+                                  ? nextEffective.bonusAtk - currentEffective.bonusAtk
+                                  : nextEffective.bonusHp - currentEffective.bonusHp
+                              )}
                               )
                             </span>
                           </p>
@@ -500,7 +502,7 @@ export const EquipmentGearPanel: React.FC<EquipmentGearPanelProps> = ({
                             hasEnoughCoins ? 'text-[#3B2818]' : 'text-rose-700'
                           }`}
                         >
-                          {enhanceReq.coinCost.toLocaleString('th-TH')} บาท
+                          {formatCompactNumber(enhanceReq.coinCost)} บาท
                         </p>
                       </div>
 
@@ -637,9 +639,9 @@ export const EquipmentGearPanel: React.FC<EquipmentGearPanelProps> = ({
               <div className="flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-950 tabular-nums">
                 <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
                 <span>โบนัสทีมปัจจุบัน:</span>
-                <span className="text-rose-700">+{totalBonusAtk.toLocaleString('th-TH')} ATK</span>
+                <span className="text-rose-700">+{formatCompactNumber(totalBonusAtk)} ATK</span>
                 <span>·</span>
-                <span className="text-emerald-700">+{totalBonusHp.toLocaleString('th-TH')} HP</span>
+                <span className="text-emerald-700">+{formatCompactNumber(totalBonusHp)} HP</span>
               </div>
             </div>
 
@@ -705,7 +707,7 @@ export const EquipmentGearPanel: React.FC<EquipmentGearPanelProps> = ({
                         </span>
                       </div>
                       <p className="mt-1 text-xs font-bold text-rose-700 tabular-nums">
-                        +ATK {weaponStats.bonusAtk.toLocaleString('th-TH')} (ทั้งทีม)
+                        +ATK {formatCompactNumber(weaponStats.bonusAtk)} (ทั้งทีม)
                       </p>
                     </div>
                   </div>
@@ -777,7 +779,7 @@ export const EquipmentGearPanel: React.FC<EquipmentGearPanelProps> = ({
                         </span>
                       </div>
                       <p className="mt-1 text-xs font-bold text-emerald-700 tabular-nums">
-                        +HP {armorStats.bonusHp.toLocaleString('th-TH')} (ทั้งทีม)
+                        +HP {formatCompactNumber(armorStats.bonusHp)} (ทั้งทีม)
                       </p>
                     </div>
                   </div>
@@ -879,13 +881,13 @@ export const EquipmentGearPanel: React.FC<EquipmentGearPanelProps> = ({
                           <p className="text-[11px] font-bold tabular-nums mt-0.5 text-[#4A3525]">
                             {eff.bonusAtk > 0 && (
                               <span className="text-rose-700">
-                                +{eff.bonusAtk.toLocaleString('th-TH')} ATK
+                                +{formatCompactNumber(eff.bonusAtk)} ATK
                               </span>
                             )}
                             {eff.bonusAtk > 0 && eff.bonusHp > 0 && ' · '}
                             {eff.bonusHp > 0 && (
                               <span className="text-emerald-700">
-                                +{eff.bonusHp.toLocaleString('th-TH')} HP
+                                +{formatCompactNumber(eff.bonusHp)} HP
                               </span>
                             )}
                           </p>

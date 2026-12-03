@@ -120,11 +120,11 @@ import {
   getPetProductReward,
   getPetUpgradeStatGains,
   getWorldLayout,
-  isFixedWorldLandmark,
   isTileUnlocked,
   isTileWalkable,
   normalizeExpansionNumbers,
   normalizeRarity,
+  openTowerPetBox,
 } from './types/game';
 import { farmSound } from './utils/sound';
 
@@ -210,6 +210,7 @@ function loadSavedState(): GameState {
       cosmicHearts: Math.max(0, Number(parsed.cosmicHearts ?? 0) || 0),
       enhanceStones: Math.max(0, Number(parsed.enhanceStones ?? 0) || 0),
       advEnhanceStones: Math.max(0, Number(parsed.advEnhanceStones ?? 0) || 0),
+      towerPetBoxes: Math.max(0, Number(parsed.towerPetBoxes ?? 0) || 0),
       ascensionPity: {
         godS: Math.max(0, Number(parsed.ascensionPity?.godS ?? 0) || 0),
         godSS: Math.max(0, Number(parsed.ascensionPity?.godSS ?? 0) || 0),
@@ -720,15 +721,6 @@ export default function App() {
     setGame((prev) => {
       const size = prev.farmSize ?? prev.unlockedSize;
       if (!isTileWalkable(row, col, size)) return prev;
-      if (isFixedWorldLandmark(row, col, size)) return prev;
-      const blocked = prev.mapEntities.some(
-        (ent) =>
-          row >= ent.row &&
-          row < ent.row + ent.size &&
-          col >= ent.col &&
-          col < ent.col + ent.size
-      );
-      if (blocked) return prev;
       return { ...prev, playerPos: { row, col } };
     });
   }, []);
@@ -914,20 +906,6 @@ export default function App() {
         };
 
         const nextEntities = [...prev.mapEntities, newEntity];
-        // Move player if standing on newly built footprint
-        let nextPlayerPos = prev.playerPos;
-        if (
-          prev.playerPos.row >= row &&
-          prev.playerPos.row < row + def.size &&
-          prev.playerPos.col >= col &&
-          prev.playerPos.col < col + def.size
-        ) {
-          const layout = getWorldLayout(size);
-          nextPlayerPos = {
-            row: Math.max(layout.worldMinRow, row - 1),
-            col,
-          };
-        }
 
         const nextOffspring =
           kind === 'pen' && currentPens === 0
@@ -952,7 +930,6 @@ export default function App() {
         return {
           ...prev,
           coins: prev.coins - def.price,
-          playerPos: nextPlayerPos,
           mapEntities: nextEntities,
           plots: syncPlotsFromEntities(nextEntities),
           offspring: nextOffspring,
@@ -3165,6 +3142,7 @@ export default function App() {
         enhanceStones: (prev.enhanceStones ?? 0) + (drops.enhanceStones ?? 0),
         advEnhanceStones:
           (prev.advEnhanceStones ?? 0) + (drops.advEnhanceStones ?? 0),
+        towerPetBoxes: (prev.towerPetBoxes ?? 0) + (drops.towerPetBoxes ?? 0),
         materials: nextMaterials,
         gearInventory: nextGearInventory,
         totalEarnedCoins: prev.totalEarnedCoins + goldReward,
@@ -3180,6 +3158,38 @@ export default function App() {
       };
     });
   };
+
+  const handleOpenTowerPetBox = useCallback(
+    (highestFloorCleared: number): OffspringAnimal | null => {
+      const current = latestGameRef.current;
+      if ((current.towerPetBoxes ?? 0) <= 0) return null;
+
+      const now = Date.now();
+      const petNumber = current.offspring.length + 1;
+      const hatchedPet = openTowerPetBox(
+        petNumber,
+        highestFloorCleared,
+        now,
+        Math.floor(Math.random() * 100000)
+      );
+
+      setGame((prev) => {
+        if ((prev.towerPetBoxes ?? 0) <= 0) return prev;
+        return {
+          ...prev,
+          towerPetBoxes: Math.max(0, (prev.towerPetBoxes ?? 0) - 1),
+          offspring: [...prev.offspring, hatchedPet],
+        };
+      });
+
+      farmSound.playBreedSuccess();
+      setStatusMessage(
+        `เปิดกล่องสุ่มหอคอย 100 ชั้นสำเร็จ! ได้รับ ${hatchedPet.name} (${hatchedPet.rarity}) เข้าร่วมฟาร์มแล้ว!`
+      );
+      return hatchedPet;
+    },
+    []
+  );
 
   const handleResetGame = () => {
     const fresh: GameState = {
@@ -3759,10 +3769,12 @@ export default function App() {
                   coins={game.coins}
                   enhanceStones={game.enhanceStones}
                   advEnhanceStones={game.advEnhanceStones}
+                  towerPetBoxes={game.towerPetBoxes ?? 0}
                   petStatMultiplier={buildingBuffs.petStatMultiplier}
                   onEquipGear={handleEquipGear}
                   onUnequipGear={handleUnequipGear}
                   onEnhanceGear={handleEnhanceGear}
+                  onOpenTowerPetBox={handleOpenTowerPetBox}
                   onGoToShop={() => {
                     setShopTab('BUY');
                     setActiveModal('SHOP');
@@ -3771,6 +3783,8 @@ export default function App() {
                   onGoToRanch={() => setActiveModal('RANCH')}
                   onBattleVictory={handleBattleVictory}
                   onPlayHit={() => farmSound.playHit()}
+                  onPlayCritHit={() => farmSound.playCritHit()}
+                  onPlayBossUlt={() => farmSound.playBossUlt()}
                   onPlayHeal={() => farmSound.playHeal()}
                   onPlayVictory={() => farmSound.playBreedSuccess()}
                   onPlayFail={() => farmSound.playBreedFail()}
@@ -3924,8 +3938,8 @@ export default function App() {
                 ทุกๆ 20 วินาทีจะมี NPC เดินมาหยุดที่แผงขายของพร้อมไอคอนสินค้าที่ต้องการ กดขายเพื่อรับเงินและสุ่มไอเทมพิเศษ (ไม้กระดาน, ตะปู, หมุดปักเขต)!
               </li>
               <li>
-                <strong className="font-semibold text-[#3B2818]">6. โรงตีเหล็ก (+1 ถึง +999) & ดันเจียนระดับอเวจี:</strong>{' '}
-                นำอาวุธและชุดเกราะมาตีบวกที่โรงตีเหล็ก (+25% สเตตัสทบต้นต่อขั้น, ล้มเหลวไม่แตกและไม่ลดระดับ) เพื่อรับมือบอสระดับอเวจี (HP 100M, เกราะ 85%, สกิลลบล้าง/คำสาป/สะท้อน) และล่าอุปกรณ์ Tier 5 Mythic-God!
+                <strong className="font-semibold text-[#3B2818]">6. โรงตีเหล็ก, บอส End-Game & หอคอย 100 ชั้น:</strong>{' '}
+                ตีบวกอาวุธ/ชุดเกราะได้ถึง +999 และท้าทายบอส End-Game 4 ระดับ รวมถึงโหมด <span className="font-semibold">หอคอย 100 ชั้น</span> (สู้กองทัพมอนสเตอร์ 3–5 ตัวพร้อมกัน และปราบบอสผู้พิทักษ์ทุกชั้นที่ 10 เพื่อรับกล่องสุ่มสัตว์เลี้ยงระดับ godS–godSSS)!
               </li>
             </ol>
 

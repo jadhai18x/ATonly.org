@@ -1,5 +1,10 @@
 import React, { useId } from 'react';
-import { AnimalRarity, AnimalSpeciesId, normalizeRarity } from '../types/game';
+import {
+  AnimalRarity,
+  AnimalSpeciesId,
+  TowerEnemySpriteId,
+  normalizeRarity,
+} from '../types/game';
 
 interface AnimalSpriteProps {
   species: AnimalSpeciesId;
@@ -917,4 +922,130 @@ export const GearSprite: React.FC<GearSpriteProps> = ({
     </svg>
   );
 };
+
+export const TowerMonsterSprite: React.FC<{
+  spriteId: TowerEnemySpriteId;
+  size?: number;
+  isBoss?: boolean;
+  className?: string;
+}> = ({ spriteId, size = 76, isBoss = false, className = '' }) => {
+  if (spriteId === 'guardian' || isBoss) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 120 120" fill="none" className={className} aria-hidden="true">
+        <circle cx="60" cy="60" r="56" fill="#09090B" opacity="0.55" />
+        <circle cx="60" cy="60" r="52" stroke="#DC2626" strokeWidth="3.5" strokeDasharray="8 4" />
+        <circle cx="60" cy="60" r="44" stroke="#7F1D1D" strokeWidth="2" />
+        <ellipse cx="60" cy="106" rx="44" ry="9" fill="#000000" opacity="0.6" />
+        {/* Obsidian Giant Wings */}
+        <path d="M28 58L6 20L24 30L14 10L42 40Z" fill="#18181B" stroke="#EF4444" strokeWidth="2.4" strokeLinejoin="round" />
+        <path d="M92 58L114 20L96 30L106 10L78 40Z" fill="#18181B" stroke="#EF4444" strokeWidth="2.4" strokeLinejoin="round" />
+        {/* Demonic Crimson Crown Horns */}
+        <path d="M36 32L20 6L46 24L60 8L74 24L100 6L84 32Z" fill="#991B1B" stroke="#FCA5A5" strokeWidth="2.2" strokeLinejoin="round" />
+        {/* Armored Obsidian Torso */}
+        <ellipse cx="60" cy="68" rx="34" ry="30" fill="#18181B" stroke="#DC2626" strokeWidth="3.2" />
+        <path d="M40 72L60 88L80 72L60 56Z" fill="#7F1D1D" stroke="#EF4444" strokeWidth="2" />
+        {/* Glowing Crimson Eyes */}
+        <path d="M38 52L52 57" stroke="#FCA5A5" strokeWidth="3" strokeLinecap="round" />
+        <path d="M82 52L68 57" stroke="#FCA5A5" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="46" cy="60" r="4.5" fill="#EF4444" stroke="#FEF08A" strokeWidth="1.5" />
+        <circle cx="74" cy="60" r="4.5" fill="#EF4444" stroke="#FEF08A" strokeWidth="1.5" />
+        {/* Jagged Crimson Mouth */}
+        <path d="M44 77L51 73L60 78L69 73L76 77" stroke="#EF4444" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
+  if (spriteId === 'slime') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 96 96" fill="none" className={className} aria-hidden="true">
+        <ellipse cx="48" cy="82" rx="30" ry="7" fill="#0F172A" opacity="0.35" />
+        <path d="M18 62C18 36 30 26 48 26C66 26 78 36 78 62C78 76 66 80 48 80C30 80 18 76 18 62Z" fill="#22C55E" stroke="#14532D" strokeWidth="3" />
+        <ellipse cx="35" cy="40" rx="7" ry="4" transform="rotate(-20 35 40)" fill="#BBF7D0" opacity="0.7" />
+        <circle cx="38" cy="52" r="4" fill="#FEF08A" stroke="#14532D" strokeWidth="1.8" />
+        <circle cx="58" cy="52" r="4" fill="#FEF08A" stroke="#14532D" strokeWidth="1.8" />
+        <path d="M40 63Q48 58 56 63" stroke="#14532D" strokeWidth="2.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (spriteId === 'goblin') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 96 96" fill="none" className={className} aria-hidden="true">
+        <ellipse cx="48" cy="84" rx="26" ry="6" fill="#0F172A" opacity="0.35" />
+        <polygon points="22,42 8,32 24,52" fill="#84CC16" stroke="#365314" strokeWidth="2.2" strokeLinejoin="round" />
+        <polygon points="74,42 88,32 72,52" fill="#84CC16" stroke="#365314" strokeWidth="2.2" strokeLinejoin="round" />
+        <ellipse cx="48" cy="68" rx="18" ry="15" fill="#78350F" stroke="#451A03" strokeWidth="2.4" />
+        <circle cx="48" cy="44" r="20" fill="#84CC16" stroke="#365314" strokeWidth="2.8" />
+        <path d="M35 38L44 42" stroke="#365314" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M61 38L52 42" stroke="#365314" strokeWidth="2.6" strokeLinecap="round" />
+        <circle cx="40" cy="44" r="3.4" fill="#EF4444" stroke="#FEF08A" strokeWidth="1.2" />
+        <circle cx="56" cy="44" r="3.4" fill="#EF4444" stroke="#FEF08A" strokeWidth="1.2" />
+        <path d="M40 53H56" stroke="#365314" strokeWidth="2.4" strokeLinecap="round" />
+        <polygon points="42,53 44,48 46,53" fill="#FFFFFF" />
+        <polygon points="50,53 52,48 54,53" fill="#FFFFFF" />
+      </svg>
+    );
+  }
+
+  if (spriteId === 'bat') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 96 96" fill="none" className={className} aria-hidden="true">
+        <ellipse cx="48" cy="84" rx="22" ry="5" fill="#0F172A" opacity="0.3" />
+        <path d="M34 46L8 24L16 44L6 54L30 56Z" fill="#6D28D9" stroke="#2E1065" strokeWidth="2.4" strokeLinejoin="round" />
+        <path d="M62 46L88 24L80 44L90 54L66 56Z" fill="#6D28D9" stroke="#2E1065" strokeWidth="2.4" strokeLinejoin="round" />
+        <polygon points="36,30 32,14 44,26" fill="#4C1D95" stroke="#2E1065" strokeWidth="2" />
+        <polygon points="60,30 64,14 52,26" fill="#4C1D95" stroke="#2E1065" strokeWidth="2" />
+        <circle cx="48" cy="48" r="18" fill="#5B21B6" stroke="#1E1B4B" strokeWidth="2.6" />
+        <circle cx="41" cy="46" r="3.4" fill="#F43F5E" />
+        <circle cx="55" cy="46" r="3.4" fill="#F43F5E" />
+        <polygon points="43,54 45,60 47,54" fill="#FFFFFF" />
+        <polygon points="49,54 51,60 53,54" fill="#FFFFFF" />
+      </svg>
+    );
+  }
+
+  if (spriteId === 'golem') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 96 96" fill="none" className={className} aria-hidden="true">
+        <ellipse cx="48" cy="84" rx="30" ry="7" fill="#0F172A" opacity="0.4" />
+        <rect x="24" y="24" width="48" height="54" rx="12" fill="#57534E" stroke="#1C1917" strokeWidth="3" />
+        <rect x="12" y="38" width="12" height="28" rx="5" fill="#78716C" stroke="#1C1917" strokeWidth="2.4" />
+        <rect x="72" y="38" width="12" height="28" rx="5" fill="#78716C" stroke="#1C1917" strokeWidth="2.4" />
+        <polygon points="48,30 56,38 48,46 40,38" fill="#F59E0B" stroke="#FEF08A" strokeWidth="1.4" />
+        <rect x="34" y="48" width="10" height="5" rx="2" fill="#FDE047" />
+        <rect x="52" y="48" width="10" height="5" rx="2" fill="#FDE047" />
+        <path d="M36 64H60" stroke="#1C1917" strokeWidth="3.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (spriteId === 'drake') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 96 96" fill="none" className={className} aria-hidden="true">
+        <ellipse cx="48" cy="84" rx="28" ry="6" fill="#0F172A" opacity="0.4" />
+        <path d="M26 46L8 20L24 28L18 14L38 36Z" fill="#DC2626" stroke="#450A0A" strokeWidth="2.2" strokeLinejoin="round" />
+        <path d="M70 46L88 20L72 28L78 14L58 36Z" fill="#DC2626" stroke="#450A0A" strokeWidth="2.2" strokeLinejoin="round" />
+        <ellipse cx="48" cy="54" rx="22" ry="23" fill="#B91C1C" stroke="#450A0A" strokeWidth="2.8" />
+        <ellipse cx="48" cy="62" rx="13" ry="12" fill="#FB923C" />
+        <circle cx="39" cy="46" r="3.6" fill="#FEF08A" stroke="#450A0A" strokeWidth="1.4" />
+        <circle cx="57" cy="46" r="3.6" fill="#FEF08A" stroke="#450A0A" strokeWidth="1.4" />
+        <path d="M38 56H58" stroke="#450A0A" strokeWidth="2.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  // Dark Knight
+  return (
+    <svg width={size} height={size} viewBox="0 0 96 96" fill="none" className={className} aria-hidden="true">
+      <ellipse cx="48" cy="84" rx="28" ry="6" fill="#0F172A" opacity="0.45" />
+      <path d="M26 78L32 42H64L70 78Z" fill="#312E81" stroke="#0F172A" strokeWidth="2.8" strokeLinejoin="round" />
+      <path d="M34 26L22 10L38 20L48 10L58 20L74 10L62 26Z" fill="#A855F7" stroke="#1E1B4B" strokeWidth="2" strokeLinejoin="round" />
+      <rect x="31" y="24" width="34" height="28" rx="9" fill="#1E1B4B" stroke="#A855F7" strokeWidth="2.6" />
+      <rect x="37" y="36" width="22" height="6" rx="3" fill="#09090B" />
+      <circle cx="42" cy="39" r="2.2" fill="#F43F5E" />
+      <circle cx="54" cy="39" r="2.2" fill="#F43F5E" />
+    </svg>
+  );
+};
+
 

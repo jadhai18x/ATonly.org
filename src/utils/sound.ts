@@ -91,6 +91,16 @@ class FarmSoundEngine {
     this.playTone(180, 75, 0.12, 'sawtooth', 0.06, 0);
   }
 
+  playCritHit(): void {
+    this.playTone(220, 880, 0.09, 'sawtooth', 0.08, 0);
+    this.playTone(660, 140, 0.18, 'triangle', 0.095, 0.04);
+  }
+
+  playBossUlt(): void {
+    this.playTone(140, 48, 0.28, 'sawtooth', 0.09, 0);
+    this.playTone(310, 90, 0.24, 'square', 0.055, 0.05);
+  }
+
   playHeal(): void {
     this.playTone(440, 660, 0.14, 'sine', 0.06, 0);
     this.playTone(660, 880, 0.16, 'sine', 0.06, 0.09);

@@ -35,6 +35,7 @@ export interface PlayerInventoryPayload {
   cosmicHearts?: number;
   enhanceStones?: number;
   advEnhanceStones?: number;
+  towerPetBoxes?: number;
   ascensionPity?: {
     godS?: number;
     godSS?: number;
@@ -272,6 +273,7 @@ function buildPlayerProgressPayload(
       cosmicHearts: clampInt(state.cosmicHearts, 0, 1000000, 0),
       enhanceStones: clampInt(state.enhanceStones, 0, 1000000, 0),
       advEnhanceStones: clampInt(state.advEnhanceStones, 0, 1000000, 0),
+      towerPetBoxes: clampInt(state.towerPetBoxes, 0, 1000000, 0),
       ascensionPity: {
         godS: clampInt(state.ascensionPity?.godS, 0, 15, 0),
         godSS: clampInt(state.ascensionPity?.godSS, 0, 15, 0),
@@ -391,6 +393,7 @@ export async function syncUserAndLoadFarm(
     cosmicHearts: clampInt(inv.cosmicHearts, 0, 1000000, 0),
     enhanceStones: clampInt(inv.enhanceStones, 0, 1000000, 0),
     advEnhanceStones: clampInt(inv.advEnhanceStones, 0, 1000000, 0),
+    towerPetBoxes: clampInt(inv.towerPetBoxes, 0, 1000000, 0),
     ascensionPity: {
       godS: clampInt(inv.ascensionPity?.godS, 0, 15, 0),
       godSS: clampInt(inv.ascensionPity?.godSS, 0, 15, 0),

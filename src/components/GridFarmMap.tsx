@@ -40,7 +40,6 @@ import {
   getHouseMaxPens,
   getPetProductReward,
   getWorldLayout,
-  isFixedWorldLandmark,
   isTileUnlocked,
   isTileWalkable,
   normalizeRarity,
@@ -273,10 +272,10 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
       let dr = 0;
       let dc = 0;
-      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') dr = -1;
-      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') dr = 1;
-      else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') dc = -1;
-      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') dc = 1;
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.code === 'KeyW') dr = -1;
+      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S' || e.code === 'KeyS') dr = 1;
+      else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.code === 'KeyA') dc = -1;
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D' || e.code === 'KeyD') dc = 1;
       else return;
 
       e.preventDefault();
@@ -589,6 +588,20 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
     return { row, col };
   };
 
+  const walkToPointerTile = (clientX: number, clientY: number) => {
+    if (buildKind) return;
+    const tile = resolveTileFromPointer(clientX, clientY);
+    if (tile && isTileWalkable(tile.row, tile.col, farmSize)) {
+      onWalkToTile(tile.row, tile.col);
+    }
+  };
+
+  const isPlayerInsideArea = (row: number, col: number, size: number) =>
+    playerPos.row >= row &&
+    playerPos.row < row + size &&
+    playerPos.col >= col &&
+    playerPos.col < col + size;
+
   const hoverBuildValid =
     buildKind && hoverTile ? canPlaceAt(hoverTile.row, hoverTile.col, buildKind) : false;
   const hoverWalkable = hoverTile
@@ -616,10 +629,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         if (!tile) return;
         if (buildKind) {
           onPlaceBuilding(tile.row, tile.col, buildKind);
-        } else if (
-          isTileWalkable(tile.row, tile.col, farmSize) &&
-          !isFixedWorldLandmark(tile.row, tile.col, farmSize)
-        ) {
+        } else if (isTileWalkable(tile.row, tile.col, farmSize)) {
           onWalkToTile(tile.row, tile.col);
         }
       }}
@@ -699,6 +709,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
           const top = entity.row * TILE_PX;
           const sizePx = entity.size * TILE_PX;
           const entityPopups = popups.filter((p) => p.targetId === entity.id);
+          const isPlayerOverlapping =
+            entity.kind !== 'plot' &&
+            isPlayerInsideArea(entity.row, entity.col, entity.size);
 
           return (
             <div
@@ -709,7 +722,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                 width: sizePx,
                 height: sizePx,
               }}
-              className="pointer-events-none absolute z-10"
+              className={`pointer-events-none absolute z-10 transition-opacity duration-150 ${
+                isPlayerOverlapping ? 'opacity-65' : 'opacity-100'
+              }`}
             >
               {entityPopups.map((p) => (
                 <div
@@ -739,6 +754,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   isQuickPickerOpen={quickPickerEntityId === entity.id}
                   isBuildMode={Boolean(buildKind)}
                   onEntityClick={onEntityClick}
+                  onWalkPointer={walkToPointerTile}
                   onQuickPlant={onQuickPlant}
                   onCloseQuickPicker={onCloseQuickPicker}
                 />
@@ -751,6 +767,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   growthTimeMultiplier={buildingBuffs.growthTimeMultiplier}
                   isBuildMode={Boolean(buildKind)}
                   onEntityClick={onEntityClick}
+                  onWalkPointer={walkToPointerTile}
                 />
               )}
 
@@ -760,10 +777,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   disabled={Boolean(buildKind)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    walkToPointerTile(e.clientX, e.clientY);
                     onEntityClick(entity.id);
                   }}
                   title="โรงสีแปรรูป (+20% ราคาขายผักทั้งหมด)"
-                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                  className={`relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none ${
+                    buildKind ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
                 >
                   <WindmillSprite />
                 </button>
@@ -775,10 +795,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   disabled={Boolean(buildKind)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    walkToPointerTile(e.clientX, e.clientY);
                     onEntityClick(entity.id);
                   }}
                   title="บ่อน้ำพุศักดิ์สิทธิ์ (-25% เวลาโตของผักและต้นไม้)"
-                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                  className={`relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none ${
+                    buildKind ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
                 >
                   <SacredFountainSprite />
                 </button>
@@ -790,10 +813,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   disabled={Boolean(buildKind)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    walkToPointerTile(e.clientX, e.clientY);
                     onEntityClick(entity.id);
                   }}
                   title="รูปปั้นเทพเจ้าสัตว์เลี้ยง (+15% ATK & HP สัตว์เลี้ยงทั้งหมด)"
-                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                  className={`relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none ${
+                    buildKind ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
                 >
                   <PetShrineSprite />
                 </button>
@@ -805,10 +831,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   disabled={Boolean(buildKind)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    walkToPointerTile(e.clientX, e.clientY);
                     onEntityClick(entity.id);
                   }}
                   title="โกดังเก็บของ (เพิ่มโบนัสไอเทมจาก NPC ×2)"
-                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                  className={`relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none ${
+                    buildKind ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
                 >
                   <WarehouseSprite />
                 </button>
@@ -820,10 +849,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   disabled={Boolean(buildKind)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    walkToPointerTile(e.clientX, e.clientY);
                     onEntityClick(entity.id);
                   }}
                   title="รั้วไม้ตกแต่ง"
-                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                  className={`relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none ${
+                    buildKind ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
                 >
                   <FenceSprite variant="wood" />
                 </button>
@@ -835,10 +867,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   disabled={Boolean(buildKind)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    walkToPointerTile(e.clientX, e.clientY);
                     onEntityClick(entity.id);
                   }}
                   title="รั้วทองคำตกแต่ง"
-                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                  className={`relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none ${
+                    buildKind ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
                 >
                   <FenceSprite variant="gold" />
                 </button>
@@ -850,10 +885,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   disabled={Boolean(buildKind)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    walkToPointerTile(e.clientX, e.clientY);
                     onEntityClick(entity.id);
                   }}
                   title="โคมไฟสวนเรืองแสง"
-                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                  className={`relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none ${
+                    buildKind ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
                 >
                   <GardenLampSprite />
                 </button>
@@ -865,10 +903,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   disabled={Boolean(buildKind)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    walkToPointerTile(e.clientX, e.clientY);
                     onGoToRanch();
                   }}
                   title="คลิกเพื่อเปิดหน้าต่างคอกผสมพันธุ์"
-                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+                  className={`relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none ${
+                    buildKind ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
                 >
                   <AnimalPenSprite index={entity.row + entity.col} />
                   <span className="absolute bottom-1 left-1/2 -translate-x-1/2 rounded-md bg-[#FFFDF7]/90 px-1.5 py-0.5 text-[10px] font-bold text-[#5C4028] shadow-xs whitespace-nowrap">
@@ -883,10 +924,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                   disabled={Boolean(buildKind)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    walkToPointerTile(e.clientX, e.clientY);
                     onOpenHouseModal();
                   }}
                   title="คลิกที่บ้านเพื่ออัปเกรดเลเวลไม่จำกัด"
-                  className="pointer-events-auto relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-1 focus:outline-none"
+                  className={`relative h-full w-full p-0.5 cursor-pointer transition-transform hover:-translate-y-1 focus:outline-none ${
+                    buildKind ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
                 >
                   <FarmHouseSprite level={houseLevel} />
                   <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 rounded-md border border-amber-300 bg-[#FFFDF7] px-2 py-0.5 text-[10px] font-bold text-[#3B2818] shadow-xs whitespace-nowrap tabular-nums">
@@ -907,12 +951,21 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             width: layout.ranchPavilion.size * TILE_PX,
             height: layout.ranchPavilion.size * TILE_PX,
           }}
-          className="pointer-events-none absolute z-10"
+          className={`pointer-events-none absolute z-10 transition-opacity duration-150 ${
+            isPlayerInsideArea(
+              layout.ranchPavilion.row,
+              layout.ranchPavilion.col,
+              layout.ranchPavilion.size
+            )
+              ? 'opacity-65'
+              : 'opacity-100'
+          }`}
         >
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              walkToPointerTile(e.clientX, e.clientY);
               onGoToRanch();
             }}
             title="คลิกเพื่อเปิดโรงผสมพันธุ์สัตว์"
@@ -1175,7 +1228,15 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
 
         {/* Right Zone: Farm Market Stall */}
         <div
-          className="pointer-events-none absolute z-10 flex flex-col items-center justify-center"
+          className={`pointer-events-none absolute z-10 flex flex-col items-center justify-center transition-opacity duration-150 ${
+            isPlayerInsideArea(
+              layout.marketStall.row,
+              layout.marketStall.col,
+              layout.marketStall.size
+            )
+              ? 'opacity-65'
+              : 'opacity-100'
+          }`}
           style={{
             left: layout.marketStall.col * TILE_PX,
             top: layout.marketStall.row * TILE_PX - 6,
@@ -1187,6 +1248,7 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              walkToPointerTile(e.clientX, e.clientY);
               if (npcCustomer) {
                 setIsNpcOrderOpen((prev) => !prev);
               }
@@ -1209,12 +1271,21 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             width: layout.dungeonPortal.size * TILE_PX,
             height: layout.dungeonPortal.size * TILE_PX,
           }}
-          className="pointer-events-none absolute z-10"
+          className={`pointer-events-none absolute z-10 transition-opacity duration-150 ${
+            isPlayerInsideArea(
+              layout.dungeonPortal.row,
+              layout.dungeonPortal.col,
+              layout.dungeonPortal.size
+            )
+              ? 'opacity-65'
+              : 'opacity-100'
+          }`}
         >
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              walkToPointerTile(e.clientX, e.clientY);
               onOpenDungeon();
             }}
             title="คลิกเพื่อเข้าสู่ดันเจียนต่อสู้บอส 4 ระดับ"
@@ -1301,9 +1372,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
           </div>
         )}
 
-        {/* Player Character Sprite walking smoothly across the 3-Zone World */}
+        {/* Player Character Sprite rendered cleanly IN FRONT of all buildings/structures */}
         <div
-          className="pointer-events-none absolute z-20 transition-all duration-150 ease-out"
+          className="pointer-events-none absolute z-40 transition-all duration-150 ease-out"
           style={{
             left: playerPos.col * TILE_PX - 4,
             top: playerPos.row * TILE_PX - 12,
@@ -1327,7 +1398,13 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
                 {p.text}
               </div>
             ))}
-          <CharacterAvatar character={character} size={TILE_PX + 8} />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0.5 left-1/2 h-3 w-8 -translate-x-1/2 rounded-full bg-black/25 ring-2 ring-white/65"
+          />
+          <div className="relative drop-shadow-[0_4px_6px_rgba(0,0,0,0.38)]">
+            <CharacterAvatar character={character} size={TILE_PX + 8} />
+          </div>
         </div>
       </div>
 
@@ -1899,6 +1976,7 @@ const PlotEntityTile: React.FC<{
   isQuickPickerOpen: boolean;
   isBuildMode: boolean;
   onEntityClick: (id: string) => void;
+  onWalkPointer: (clientX: number, clientY: number) => void;
   onQuickPlant: (id: string, cropId: CropId) => void;
   onCloseQuickPicker: () => void;
 }> = ({
@@ -1908,6 +1986,7 @@ const PlotEntityTile: React.FC<{
   isQuickPickerOpen,
   isBuildMode,
   onEntityClick,
+  onWalkPointer,
   onQuickPlant,
   onCloseQuickPicker,
 }) => {
@@ -1971,11 +2050,12 @@ const PlotEntityTile: React.FC<{
         disabled={isBuildMode}
         onClick={(e) => {
           e.stopPropagation();
+          onWalkPointer(e.clientX, e.clientY);
           onEntityClick(entity.id);
         }}
-        className={`pointer-events-auto relative h-full w-full rounded-lg border-2 border-[#6B4123] bg-[#9E6E49] p-0.5 shadow-sm transition-transform hover:-translate-y-0.5 cursor-pointer ${
-          isWatered ? 'bg-[#5C3A24] border-[#3C2415]' : ''
-        }`}
+        className={`relative h-full w-full rounded-lg border-2 border-[#6B4123] bg-[#9E6E49] p-0.5 shadow-sm transition-transform hover:-translate-y-0.5 cursor-pointer ${
+          isBuildMode ? 'pointer-events-none' : 'pointer-events-auto'
+        } ${isWatered ? 'bg-[#5C3A24] border-[#3C2415]' : ''}`}
       >
         <div className="relative h-full w-full overflow-hidden rounded">
           {status !== 'EMPTY' && crop && (
@@ -2016,7 +2096,15 @@ const FruitTreeEntityTile: React.FC<{
   growthTimeMultiplier: number;
   isBuildMode: boolean;
   onEntityClick: (id: string) => void;
-}> = ({ entity, nowMs, growthTimeMultiplier, isBuildMode, onEntityClick }) => {
+  onWalkPointer: (clientX: number, clientY: number) => void;
+}> = ({
+  entity,
+  nowMs,
+  growthTimeMultiplier,
+  isBuildMode,
+  onEntityClick,
+  onWalkPointer,
+}) => {
   const intervalMs = Math.max(2000, Math.round(FRUIT_TREE_INTERVAL_SEC * growthTimeMultiplier * 1000));
   const readyAt = entity.treeReadyAt ?? nowMs + intervalMs;
   const totalMs = intervalMs;
@@ -2031,10 +2119,13 @@ const FruitTreeEntityTile: React.FC<{
       disabled={isBuildMode}
       onClick={(e) => {
         e.stopPropagation();
+        onWalkPointer(e.clientX, e.clientY);
         onEntityClick(entity.id);
       }}
       title={isReady ? 'คลิกเก็บผลไม้สด!' : `รอผลไม้สุกอีก ${remainingSec} วินาที`}
-      className="pointer-events-auto relative h-full w-full cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none"
+      className={`relative h-full w-full cursor-pointer transition-transform hover:-translate-y-0.5 focus:outline-none ${
+        isBuildMode ? 'pointer-events-none' : 'pointer-events-auto'
+      }`}
     >
       <FruitTreeSprite isReady={isReady} progress={progress} />
       {isReady ? (
