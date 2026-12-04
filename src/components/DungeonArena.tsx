@@ -156,47 +156,6 @@ interface ActiveTowerEnemy extends TowerEnemyTemplate {
   hp: number;
 }
 
-const DAILY_LIMIT_STORAGE_KEY = 'happy_meadow_dungeon_daily_v2';
-const LEGACY_DAILY_LIMIT_STORAGE_KEY = 'happy_meadow_dungeon_daily_v1';
-const SELECTED_TIER_STORAGE_KEY = 'happy_meadow_dungeon_tier_v1';
-const TOWER_PROGRESS_STORAGE_KEY = 'happy_meadow_tower_progress_v1';
-const BATTLE_HISTORY_STORAGE_KEY = 'happy_meadow_dungeon_history_v1';
-
-function loadBattleHistory(): DungeonBattleRecord[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(BATTLE_HISTORY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as DungeonBattleRecord[]).slice(0, 20) : [];
-  } catch {
-    return [];
-  }
-}
-
-function loadTowerProgress(): TowerProgressState {
-  if (typeof window === 'undefined') {
-    return { highestClearedFloor: 0, selectedFloor: 1 };
-  }
-  try {
-    const raw = window.localStorage.getItem(TOWER_PROGRESS_STORAGE_KEY);
-    if (!raw) return { highestClearedFloor: 0, selectedFloor: 1 };
-    const parsed = JSON.parse(raw) as Partial<TowerProgressState>;
-    const highestClearedFloor = Math.max(
-      0,
-      Math.min(TOWER_MAX_FLOORS, Math.floor(Number(parsed.highestClearedFloor ?? 0) || 0))
-    );
-    const maxAllowed = Math.min(TOWER_MAX_FLOORS, highestClearedFloor + 1);
-    const selectedFloor = Math.max(
-      1,
-      Math.min(maxAllowed, Math.floor(Number(parsed.selectedFloor ?? maxAllowed) || maxAllowed))
-    );
-    return { highestClearedFloor, selectedFloor };
-  } catch {
-    return { highestClearedFloor: 0, selectedFloor: 1 };
-  }
-}
-
 function getLocalDateKey(now: Date = new Date()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
@@ -212,77 +171,6 @@ function buildFreshDailyTracker(dateKey: string = getLocalDateKey()): DailyDunge
     });
   });
   return { dateKey, remaining };
-}
-
-function loadDailyTracker(): DailyDungeonTracker {
-  const today = getLocalDateKey();
-  if (typeof window === 'undefined') return buildFreshDailyTracker(today);
-  try {
-    const rawV2 = window.localStorage.getItem(DAILY_LIMIT_STORAGE_KEY);
-    if (rawV2) {
-      const parsed = JSON.parse(rawV2) as Partial<DailyDungeonTracker>;
-      if (parsed && parsed.dateKey === today && parsed.remaining) {
-        const remaining: Record<string, number> = {};
-        EQUIPMENT_DUNGEON_BOSSES.forEach((b) => {
-          DUNGEON_TIER_ORDER.forEach((tier) => {
-            const key = getDungeonClearKey(b.id, tier);
-            const val = parsed.remaining?.[key];
-            remaining[key] =
-              typeof val === 'number' && Number.isFinite(val)
-                ? Math.max(0, Math.min(DAILY_DUNGEON_MAX_ENTRIES, Math.floor(val)))
-                : DAILY_DUNGEON_MAX_ENTRIES;
-          });
-        });
-        return { dateKey: today, remaining };
-      }
-    }
-
-    // Migrate today's v1 quota into :low tier if present
-    const rawV1 = window.localStorage.getItem(LEGACY_DAILY_LIMIT_STORAGE_KEY);
-    const fresh = buildFreshDailyTracker(today);
-    if (rawV1) {
-      const parsedV1 = JSON.parse(rawV1) as Partial<DailyDungeonTracker>;
-      if (parsedV1 && parsedV1.dateKey === today && parsedV1.remaining) {
-        EQUIPMENT_DUNGEON_BOSSES.forEach((b) => {
-          const val = parsedV1.remaining?.[b.id];
-          if (typeof val === 'number' && Number.isFinite(val)) {
-            fresh.remaining[getDungeonClearKey(b.id, 'low')] = Math.max(
-              0,
-              Math.min(DAILY_DUNGEON_MAX_ENTRIES, Math.floor(val))
-            );
-          }
-        });
-      }
-    }
-    return fresh;
-  } catch {
-    return buildFreshDailyTracker(today);
-  }
-}
-
-function loadSavedTier(): DungeonTier {
-  if (typeof window === 'undefined') return 'low';
-  try {
-    const raw = window.localStorage.getItem(SELECTED_TIER_STORAGE_KEY);
-    if (
-      raw === 'low' ||
-      raw === 'mid' ||
-      raw === 'high' ||
-      raw === 'nightmare' ||
-      raw === 'abyssal' ||
-      raw === 'ragnarok' ||
-      raw === 'transcendence'
-    ) {
-      return raw;
-    }
-    if (raw === 'destroyer') return 'nightmare';
-    if (raw === 'primordial') return 'abyssal';
-    if (raw === 'void_monarch') return 'ragnarok';
-    if (raw === 'cosmic_creator') return 'transcendence';
-  } catch {
-    // Ignore storage read error
-  }
-  return 'low';
 }
 
 interface DungeonArenaProps {
@@ -656,15 +544,15 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   adminCommand = null,
 }) => {
   const [subTab, setSubTab] = useState<DungeonSubTab>('MAIN_DUNGEON');
-  const [selectedTier, setSelectedTier] = useState<DungeonTier>(loadSavedTier);
+  const [selectedTier, setSelectedTier] = useState<DungeonTier>('low');
   const [selectedBossId, setSelectedBossId] = useState<string>(DUNGEON_BOSSES[0].id);
   const [activeBattleMode, setActiveBattleMode] = useState<'BOSS' | 'TOWER'>('BOSS');
   const [activeBattleBoss, setActiveBattleBoss] = useState<BossDef | null>(null);
   const [towerProgress, setTowerProgress] = useState<TowerProgressState>(
-    () => savedTowerProgress ?? (onTowerProgressChange ? { highestClearedFloor: 0, selectedFloor: 1 } : loadTowerProgress())
+    () => savedTowerProgress ?? { highestClearedFloor: 0, selectedFloor: 1 }
   );
   const [towerBracket, setTowerBracket] = useState<number>(() => {
-    const initial = savedTowerProgress ?? (onTowerProgressChange ? { highestClearedFloor: 0, selectedFloor: 1 } : loadTowerProgress());
+    const initial = savedTowerProgress ?? { highestClearedFloor: 0, selectedFloor: 1 };
     return Math.floor((Math.max(1, initial.selectedFloor) - 1) / 10);
   });
   const [activeTowerFloor, setActiveTowerFloor] = useState<TowerFloorConfig | null>(null);
@@ -694,7 +582,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const [secretRescueState, setSecretRescueState] = useState<SecretRescueState | null>(null);
   const [rescuedThisBattle, setRescuedThisBattle] = useState<boolean>(false);
   const [battleHistory, setBattleHistory] = useState<DungeonBattleRecord[]>(
-    () => savedBattleHistory ?? (onBattleHistoryChange ? [] : loadBattleHistory())
+    () => savedBattleHistory ?? []
   );
   const [lastDrops, setLastDrops] = useState<BossLootDrops>({
     dragonPotions: 0,
@@ -714,7 +602,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     if (savedDailyTracker && savedDailyTracker.dateKey === today) {
       return savedDailyTracker;
     }
-    return onDailyTrackerChange ? buildFreshDailyTracker(today) : loadDailyTracker();
+    return buildFreshDailyTracker(today);
   });
   const [dailyResetNotice, setDailyResetNotice] = useState<string | null>(null);
 
@@ -815,24 +703,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         return;
       }
       onBattleHistoryChangeRef.current(battleHistory);
-      return;
-    }
-    try {
-      window.localStorage.setItem(BATTLE_HISTORY_STORAGE_KEY, JSON.stringify(battleHistory));
-    } catch {
-      // Ignore storage quota errors
     }
   }, [battleHistory, savedBattleHistory]);
 
-  // Persist selected tier & 100-floor tower progress into cloud game_data (or localStorage fallback)
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(SELECTED_TIER_STORAGE_KEY, selectedTier);
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [selectedTier]);
-
+  // Persist 100-floor tower progress into Supabase game_data
   useEffect(() => {
     if (onTowerProgressChangeRef.current) {
       if (
@@ -843,16 +717,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         return;
       }
       onTowerProgressChangeRef.current(towerProgress);
-      return;
-    }
-    try {
-      window.localStorage.setItem(TOWER_PROGRESS_STORAGE_KEY, JSON.stringify(towerProgress));
-    } catch {
-      // Ignore storage quota errors
     }
   }, [towerProgress, savedTowerProgress]);
 
-  // Persist daily tracker & auto-reset when crossing midnight
+  // Persist daily tracker into Supabase game_data & auto-reset when crossing midnight
   useEffect(() => {
     if (onDailyTrackerChangeRef.current) {
       if (
@@ -863,12 +731,6 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         return;
       }
       onDailyTrackerChangeRef.current(dailyTracker);
-      return;
-    }
-    try {
-      window.localStorage.setItem(DAILY_LIMIT_STORAGE_KEY, JSON.stringify(dailyTracker));
-    } catch {
-      // Ignore storage quota errors
     }
   }, [dailyTracker, savedDailyTracker]);
 

@@ -4,6 +4,7 @@ import {
   Anvil,
   ArrowLeft,
   Building2,
+  CloudUpload,
   Coins,
   HelpCircle,
   Lock,
@@ -42,17 +43,10 @@ import {
   AccountRole,
   buildFreshInitialState,
   confirmCharacterCreationInCloud,
-  saveFarmStateToCloud,
+  saveGameToCloud as saveGameToCloudRepo,
   syncUserAndLoadFarm,
 } from './lib/farmRepository';
-import { clearLocalSession, getLocalSession } from './lib/localAuthStore';
-import {
-  isLocalPreviewMode,
-  isNetworkOrFetchError,
-  sb,
-  setLocalPreviewMode,
-  subscribeLocalPreviewMode,
-} from './lib/supabase';
+import { sb } from './lib/supabase';
 import {
   ADV_ENHANCE_STONE_PRICE,
   ANIMAL_PRODUCTS,
@@ -158,8 +152,6 @@ import {
   openTowerPetBox,
 } from './types/game';
 import { farmSound } from './utils/sound';
-
-const STORAGE_KEY_PREFIX = 'happy_meadow_farm_v2_';
 
 function syncPlotsFromEntities(entities: MapEntity[]): PlotData[] {
   const plotEntities = entities.filter((e) => e.kind === 'plot');
@@ -309,9 +301,10 @@ export default function App() {
   const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
   const [cloudReady, setCloudReady] = useState<boolean>(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [isSavingCloud, setIsSavingCloud] = useState<boolean>(false);
+  const [cloudSaveStatus, setCloudSaveStatus] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
   const [showAdminModal, setShowAdminModal] = useState<boolean>(false);
-  const [previewMode, setPreviewMode] = useState<boolean>(() => isLocalPreviewMode());
 
   // Admin / Developer GM Mode State
   const [showGmModal, setShowGmModal] = useState<boolean>(false);
@@ -326,6 +319,7 @@ export default function App() {
 
   const popupCounterRef = useRef(0);
   const skipNextCloudSaveRef = useRef(false);
+  const hasPendingCloudSaveRef = useRef(false);
   const lastHydratedUidRef = useRef<string | null>(null);
   const latestGameRef = useRef(game);
   latestGameRef.current = game;
@@ -336,17 +330,56 @@ export default function App() {
   // Strictly block all game loops, menus, and Canvas until Auth + Cloud + Character are verified
   const isGamePlayable = Boolean(authReady && authUser && cloudReady && hasCharacter);
 
-  useEffect(() => {
-    setPreviewMode(isLocalPreviewMode());
-    return subscribeLocalPreviewMode(setPreviewMode);
-  }, []);
+  const saveGameToCloud = useCallback(
+    async (
+      overrideState?: GameState,
+      options?: { manual?: boolean; hasCharacterOverride?: boolean }
+    ) => {
+      if (!authUser) return;
+      const targetHasChar = options?.hasCharacterOverride ?? hasCharacter;
+      if (!targetHasChar && options?.hasCharacterOverride !== true) return;
 
-  // Listen to Supabase Auth session (with automatic localStorage preview fallback on Failed to fetch)
+      const targetState = overrideState ?? latestGameRef.current;
+      const username =
+        (typeof authUser.user_metadata?.username === 'string' &&
+          authUser.user_metadata.username.trim()) ||
+        authUser.email?.split('@')[0] ||
+        'farmer';
+
+      setIsSavingCloud(true);
+      try {
+        await saveGameToCloudRepo({
+          userId: authUser.id,
+          username,
+          hasCharacter: targetHasChar,
+          gameState: targetState,
+          email: authUser.email ?? undefined,
+        });
+        hasPendingCloudSaveRef.current = false;
+        setCloudError(null);
+        setCloudSaveStatus('☁️ บันทึกขึ้น Supabase สำเร็จ');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'ไม่สามารถบันทึกขึ้น Supabase ได้';
+        setCloudError(msg);
+        setCloudSaveStatus(null);
+        if (options?.manual && typeof window !== 'undefined' && typeof window.alert === 'function') {
+          window.alert(msg);
+        }
+      } finally {
+        setIsSavingCloud(false);
+      }
+    },
+    [authUser, hasCharacter]
+  );
+
+  // Listen to 100% Online Supabase Auth session & hydrate player_saves on login
   const hydrateCloudForUser = useCallback(async (user: User | null) => {
     setCloudError(null);
+    setCloudSaveStatus(null);
     setCharacterSaveError(null);
     if (!user) {
       lastHydratedUidRef.current = null;
+      hasPendingCloudSaveRef.current = false;
       setCloudReady(false);
       setIsHydratingCloud(false);
       setHasCharacter(false);
@@ -364,6 +397,7 @@ export default function App() {
         (base) => applyAdminMaxOutRef.current(base)
       );
       skipNextCloudSaveRef.current = true;
+      hasPendingCloudSaveRef.current = false;
       setAccountRole(role);
       setHasCharacter(loadedHasChar);
       setGame(farmState);
@@ -372,9 +406,7 @@ export default function App() {
       setActiveTab('FARM');
       setNextNpcAtMs(Date.now() + 6000);
       setStatusMessage(
-        isLocalPreviewMode()
-          ? `เชื่อมต่อบัญชี ${user.email ?? ''} แล้ว (โหมดทดสอบออฟไลน์ - Preview Mode)`
-          : `เชื่อมต่อบัญชี ${user.email ?? ''} แล้ว · บันทึกข้อมูลลงตาราง player_saves อัตโนมัติ`
+        `เชื่อมต่อบัญชี ${user.email ?? ''} แล้ว · บันทึกข้อมูลลง Supabase อัตโนมัติทุก 30 วินาที`
       );
     } catch (err) {
       setCloudReady(false);
@@ -392,63 +424,23 @@ export default function App() {
       try {
         const { data, error } = await sb.auth.getSession();
         if (!active) return;
-        if (error && isNetworkOrFetchError(error)) {
-          const localSess = getLocalSession();
-          if (localSess?.user) {
-            setLocalPreviewMode(true);
-            setAuthUser(localSess.user);
-            setAuthReady(true);
-            if (lastHydratedUidRef.current !== localSess.user.id) {
-              lastHydratedUidRef.current = localSess.user.id;
-              void hydrateCloudForUser(localSess.user);
-            }
-            return;
-          }
+        if (error) {
+          setCloudError(error.message);
         }
-
         const remoteUser = data?.session?.user ?? null;
-        if (remoteUser) {
-          setLocalPreviewMode(false);
-          setAuthUser(remoteUser);
-          setAuthReady(true);
-          if (lastHydratedUidRef.current !== remoteUser.id) {
-            lastHydratedUidRef.current = remoteUser.id;
-            void hydrateCloudForUser(remoteUser);
-          }
-          return;
-        }
-
-        const localSess = getLocalSession();
-        if (localSess?.user) {
-          setLocalPreviewMode(true);
-          setAuthUser(localSess.user);
-          setAuthReady(true);
-          if (lastHydratedUidRef.current !== localSess.user.id) {
-            lastHydratedUidRef.current = localSess.user.id;
-            void hydrateCloudForUser(localSess.user);
-          }
-          return;
-        }
-
-        setAuthUser(null);
+        setAuthUser(remoteUser);
         setAuthReady(true);
+        if (remoteUser && lastHydratedUidRef.current !== remoteUser.id) {
+          lastHydratedUidRef.current = remoteUser.id;
+          void hydrateCloudForUser(remoteUser);
+        }
       } catch (err) {
         if (!active) return;
-        if (isNetworkOrFetchError(err)) {
-          const localSess = getLocalSession();
-          if (localSess?.user) {
-            setLocalPreviewMode(true);
-            setAuthUser(localSess.user);
-            setAuthReady(true);
-            if (lastHydratedUidRef.current !== localSess.user.id) {
-              lastHydratedUidRef.current = localSess.user.id;
-              void hydrateCloudForUser(localSess.user);
-            }
-            return;
-          }
-        }
         setAuthUser(null);
         setAuthReady(true);
+        if (err instanceof Error) {
+          setCloudError(err.message);
+        }
       }
     };
 
@@ -457,9 +449,7 @@ export default function App() {
     const { data: authListener } = sb.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       const remoteUser = session?.user ?? null;
-      if (event === 'SIGNED_OUT') {
-        clearLocalSession();
-        setLocalPreviewMode(false);
+      if (event === 'SIGNED_OUT' || !remoteUser) {
         setAuthUser(null);
         setAuthReady(true);
         lastHydratedUidRef.current = null;
@@ -467,19 +457,6 @@ export default function App() {
         return;
       }
 
-      if (!remoteUser) {
-        const localSess = getLocalSession();
-        if (localSess?.user) {
-          return;
-        }
-        setAuthUser(null);
-        setAuthReady(true);
-        lastHydratedUidRef.current = null;
-        void hydrateCloudForUser(null);
-        return;
-      }
-
-      setLocalPreviewMode(false);
       setAuthUser(remoteUser);
       setAuthReady(true);
       if (lastHydratedUidRef.current !== remoteUser.id) {
@@ -494,73 +471,38 @@ export default function App() {
     };
   }, [hydrateCloudForUser]);
 
-  // Persist per-user offline fallback only while logged in and active
-  useEffect(() => {
-    if (!isGamePlayable || !authUser) return;
-    try {
-      window.localStorage.setItem(`${STORAGE_KEY_PREFIX}${authUser.id}`, JSON.stringify(game));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [game, isGamePlayable, authUser]);
-
-  // Auto-save game_data to Supabase player_saves immediately on changes (upgrades, gacha, dungeon clears, farm actions)
+  // Mark pending cloud save on gameplay changes without flooding Supabase on every tick/action
   useEffect(() => {
     if (!isGamePlayable || !authUser) return;
     if (skipNextCloudSaveRef.current) {
       skipNextCloudSaveRef.current = false;
+      hasPendingCloudSaveRef.current = false;
       return;
     }
+    hasPendingCloudSaveRef.current = true;
+  }, [game, isGamePlayable, authUser]);
 
-    const username =
-      typeof authUser.user_metadata?.username === 'string'
-        ? authUser.user_metadata.username
-        : undefined;
-
-    const timer = window.setTimeout(() => {
-      void saveFarmStateToCloud(
-        authUser.id,
-        accountRole,
-        game,
-        authUser.email ?? undefined,
-        true,
-        username
-      )
-        .then(() => setCloudError(null))
-        .catch((err) => {
-          setCloudError(err instanceof Error ? err.message : 'บันทึกข้อมูลลง Supabase ไม่สำเร็จ');
-        });
-    }, 250);
-
-    return () => window.clearTimeout(timer);
-  }, [game, isGamePlayable, authUser, accountRole]);
-
-  // Periodic Cloud Auto-Save every 15 seconds while in-game
+  // Periodic Cloud Auto-Save every 30 seconds (plus flush if user switches away/closes tab)
   useEffect(() => {
     if (!isGamePlayable || !authUser) return;
 
     const interval = window.setInterval(() => {
-      const username =
-        typeof authUser.user_metadata?.username === 'string'
-          ? authUser.user_metadata.username
-          : undefined;
+      if (!hasPendingCloudSaveRef.current) return;
+      void saveGameToCloud(latestGameRef.current);
+    }, 30000);
 
-      void saveFarmStateToCloud(
-        authUser.id,
-        accountRole,
-        latestGameRef.current,
-        authUser.email ?? undefined,
-        true,
-        username
-      )
-        .then(() => setCloudError(null))
-        .catch((err) => {
-          setCloudError(err instanceof Error ? err.message : 'บันทึกอัตโนมัติ (15 วิ) ไม่สำเร็จ');
-        });
-    }, 15000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && hasPendingCloudSaveRef.current) {
+        void saveGameToCloud(latestGameRef.current);
+      }
+    };
 
-    return () => window.clearInterval(interval);
-  }, [isGamePlayable, authUser, accountRole]);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isGamePlayable, authUser, saveGameToCloud]);
 
   // Precision timer tick whenever any plot is GROWING, fruit tree is ripening, or pen pets are producing (gated by isGamePlayable)
   useEffect(() => {
@@ -712,23 +654,12 @@ export default function App() {
         setShowAuthModal(false);
         await hydrateCloudForUser(user);
       }
-    } catch {
-      // Ignore transient refresh errors
+    } catch (err) {
+      if (err instanceof Error) {
+        setCloudError(err.message);
+      }
     }
   };
-
-  const handleLocalAuthSuccess = useCallback(
-    (user: User) => {
-      setLocalPreviewMode(true);
-      lastHydratedUidRef.current = user.id;
-      setAuthUser(user);
-      setAuthReady(true);
-      setPendingAuthEmail(null);
-      setShowAuthModal(false);
-      void hydrateCloudForUser(user);
-    },
-    [hydrateCloudForUser]
-  );
 
   const handleConfirmCreateCharacter = async () => {
     if (!authUser) return;
@@ -756,9 +687,11 @@ export default function App() {
         username
       );
       skipNextCloudSaveRef.current = true;
+      hasPendingCloudSaveRef.current = false;
       setGame(nextState);
       setHasCharacter(true);
       setActiveTab('FARM');
+      setCloudSaveStatus('☁️ บันทึกขึ้น Supabase สำเร็จ');
       farmSound.playBreedSuccess();
     } catch (err) {
       setCharacterSaveError(
@@ -774,37 +707,25 @@ export default function App() {
     setIsLoggingOut(true);
     try {
       if (authUser && cloudReady) {
-        const username =
-          typeof authUser.user_metadata?.username === 'string'
-            ? authUser.user_metadata.username
-            : undefined;
         try {
-          await saveFarmStateToCloud(
-            authUser.id,
-            accountRole,
-            latestGameRef.current,
-            authUser.email ?? undefined,
-            hasCharacter,
-            username
-          );
+          await saveGameToCloud(latestGameRef.current, {
+            hasCharacterOverride: hasCharacter,
+          });
         } catch {
           // Proceed with sign-out even if final flush fails
         }
       }
-      clearLocalSession();
-      setLocalPreviewMode(false);
-      try {
-        await sb.auth.signOut();
-      } catch {
-        // Ignore network errors on signOut in offline preview mode
-      }
+      await sb.auth.signOut();
     } finally {
       lastHydratedUidRef.current = null;
+      hasPendingCloudSaveRef.current = false;
       setAuthUser(null);
       setPendingAuthEmail(null);
       setCloudReady(false);
       setHasCharacter(false);
       setAccountRole('user');
+      setCloudSaveStatus(null);
+      setCloudError(null);
       setShowAdminModal(false);
       setShowAdminToolsPanel(false);
       setShowGmModal(false);
@@ -3874,18 +3795,6 @@ export default function App() {
     SHOP: 'ร้านค้า, กล่องสุ่ม 100M & แฟชั่น',
   };
 
-  const previewModeCornerBadge = previewMode ? (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`pointer-events-none fixed right-3 z-[60] rounded-lg border border-amber-300/80 bg-[#FFFDF7]/90 px-2.5 py-1 text-[11px] font-semibold text-[#7A5E42] shadow-sm ${
-        isGamePlayable ? 'top-[62px]' : 'bottom-3'
-      }`}
-    >
-      (โหมดทดสอบออฟไลน์ - Preview Mode)
-    </div>
-  ) : null;
-
   // STRICT AUTH GATE: When unauthenticated or cloud save is not ready, hide game Canvas & menus completely and show ONLY Full-Screen Auth Screen
   if (!authReady || !authUser || !cloudReady) {
     return (
@@ -3901,11 +3810,9 @@ export default function App() {
           onPendingEmailChange={setPendingAuthEmail}
           onClose={() => setShowAuthModal(false)}
           onVerifiedRefresh={handleVerifiedRefresh}
-          onLocalAuthSuccess={handleLocalAuthSuccess}
           onRetryCloudLoad={authUser ? () => hydrateCloudForUser(authUser) : undefined}
           onForceSignOut={authUser ? handleSignOut : undefined}
         />
-        {previewModeCornerBadge}
       </>
     );
   }
@@ -3934,7 +3841,6 @@ export default function App() {
           onGoToFarm={() => void handleConfirmCreateCharacter()}
           onGoToRanch={() => void handleConfirmCreateCharacter()}
         />
-        {previewModeCornerBadge}
       </>
     );
   }
@@ -3946,7 +3852,6 @@ export default function App() {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden select-none bg-[#527C3E] text-[#2B241D]">
-      {previewModeCornerBadge}
       {/* Default Main Screen: Fullscreen 2.5D/3D Farm Zone Only */}
       <GridFarmMap
         character={game.character}
@@ -4008,6 +3913,10 @@ export default function App() {
             setShowGmModal(true);
           }
         }}
+        onSaveCloud={() => void saveGameToCloud(latestGameRef.current, { manual: true })}
+        isSavingCloud={isSavingCloud}
+        cloudSaveStatus={cloudSaveStatus}
+        cloudSaveError={cloudError}
         onLogout={handleSignOut}
         isLoggingOut={isLoggingOut}
         playerAccountLabel={accountLabel}
@@ -4054,11 +3963,41 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6D6C0] bg-[#FAF4EA] px-2.5 py-1.5 text-xs font-bold text-[#3B2818] tabular-nums whitespace-nowrap">
                 <Coins className="h-3.5 w-3.5 text-amber-500" />
                 <span>{game.coins.toLocaleString('th-TH')} บาท</span>
               </span>
+
+              {(cloudSaveStatus || cloudError) && (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className={`inline-flex items-center rounded-xl border px-2.5 py-1 text-[11px] font-bold whitespace-nowrap ${
+                    cloudError
+                      ? 'border-rose-300 bg-rose-50 text-rose-800'
+                      : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  {cloudError ? `⚠️ ${cloudError}` : cloudSaveStatus}
+                </span>
+              )}
+
+              <button
+                type="button"
+                disabled={isSavingCloud}
+                onClick={() => void saveGameToCloud(latestGameRef.current, { manual: true })}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-900 hover:bg-sky-100 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                title="บันทึกข้อมูลขึ้น Supabase ทันที"
+              >
+                <CloudUpload className={`h-3.5 w-3.5 text-sky-600 ${isSavingCloud ? 'animate-pulse' : ''}`} />
+                <span className="hidden md:inline">
+                  {isSavingCloud ? 'กำลังบันทึก...' : 'บันทึกข้อมูลขึ้นคลาวด์ (Save Cloud)'}
+                </span>
+                <span className="md:hidden">
+                  {isSavingCloud ? 'บันทึก...' : 'Save Cloud'}
+                </span>
+              </button>
 
               {authUser ? (
                 <>

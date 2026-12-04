@@ -18,17 +18,21 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script>
       // ตั้งค่าการเชื่อมต่อ Supabase (นำ URL และ Anon Key จากหน้า Project Settings -> API มาวางที่นี่)
-      const SUPABASE_URL = 'https://supabase.co';
-      const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...';
+      const SUPABASE_URL = 'https://qcvcqplubzoqyqfbcgmw.supabase.co/rest/v1/';
+      const SUPABASE_ANON_KEY = 'sb_publishable_hyuaJfUOt6tdGDmjyfDd8w_bGmxNAN4';
+      const cleanSupabaseUrl =
+        typeof SUPABASE_URL === 'string' ? SUPABASE_URL.trim().replace(/\/+$/, '') : '';
+      const cleanSupabaseAnonKey =
+        typeof SUPABASE_ANON_KEY === 'string' ? SUPABASE_ANON_KEY.trim() : '';
       let sb = null;
       try {
         if (
           window.supabase &&
           typeof window.supabase.createClient === 'function' &&
-          typeof SUPABASE_URL === 'string' &&
-          SUPABASE_URL.startsWith('http')
+          cleanSupabaseUrl.startsWith('http') &&
+          cleanSupabaseAnonKey.length > 0
         ) {
-          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          sb = window.supabase.createClient(cleanSupabaseUrl, cleanSupabaseAnonKey, {
             auth: {
               persistSession: true,
               autoRefreshToken: true,
@@ -40,8 +44,8 @@
         sb = null;
       }
       window.__SUPABASE_ENV__ = {
-        SUPABASE_URL,
-        SUPABASE_ANON_KEY,
+        SUPABASE_URL: cleanSupabaseUrl,
+        SUPABASE_ANON_KEY: cleanSupabaseAnonKey,
         sb,
       };
     </script>

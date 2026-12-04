@@ -84,12 +84,18 @@ export const supabaseUrl = resolved.url;
 export const isSupabaseConfigured = resolved.configured;
 
 function createCdnOrBundledClient(url: string, key: string): SupabaseClient {
+  const cleanUrl = url.trim().replace(/\/+$/, '');
+  const cleanKey = key.trim();
   const winEnv = typeof window !== 'undefined' ? window.__SUPABASE_ENV__ : undefined;
-  if (
-    winEnv?.sb &&
-    winEnv.SUPABASE_URL === url &&
-    winEnv.SUPABASE_ANON_KEY === key
-  ) {
+  const winUrl =
+    typeof winEnv?.SUPABASE_URL === 'string'
+      ? winEnv.SUPABASE_URL.trim().replace(/\/+$/, '')
+      : '';
+  const winKey =
+    typeof winEnv?.SUPABASE_ANON_KEY === 'string'
+      ? winEnv.SUPABASE_ANON_KEY.trim()
+      : '';
+  if (winEnv?.sb && winUrl === cleanUrl && winKey === cleanKey) {
     return winEnv.sb;
   }
 
@@ -102,15 +108,16 @@ function createCdnOrBundledClient(url: string, key: string): SupabaseClient {
   };
 
   if (typeof window !== 'undefined' && typeof window.supabase?.createClient === 'function') {
-    return window.supabase.createClient(url, key, clientOptions);
+    return window.supabase.createClient(cleanUrl, cleanKey, clientOptions);
   }
-  return createBundledClient(url, key, clientOptions);
+  return createBundledClient(cleanUrl, cleanKey, clientOptions);
 }
 
-const UNCONFIGURED_MSG = 'Failed to fetch (Supabase credentials not configured)';
+const UNCONFIGURED_MSG =
+  'ยังไม่ได้ตั้งค่า SUPABASE_URL และ SUPABASE_ANON_KEY ในไฟล์ index.html หรือ src/lib/supabase.ts';
 
-function createSafeUnconfiguredClient(): SupabaseClient {
-  const authError = { message: UNCONFIGURED_MSG, name: 'AuthRetryableFetchError', status: 0 };
+function createUnconfiguredClient(): SupabaseClient {
+  const authError = { message: UNCONFIGURED_MSG };
   return {
     auth: {
       getSession: async () => ({ data: { session: null }, error: null }),
@@ -133,11 +140,7 @@ function createSafeUnconfiguredClient(): SupabaseClient {
         }),
         then: undefined,
       }),
-      upsert: () => ({
-        select: () => ({
-          single: async () => ({ data: null, error: authError }),
-        }),
-      }),
+      upsert: async () => ({ data: null, error: authError }),
       update: () => ({
         eq: async () => ({ data: null, error: authError }),
       }),
@@ -147,82 +150,31 @@ function createSafeUnconfiguredClient(): SupabaseClient {
 
 export const sb: SupabaseClient = isSupabaseConfigured
   ? createCdnOrBundledClient(resolved.url, resolved.anonKey)
-  : createSafeUnconfiguredClient();
+  : createUnconfiguredClient();
 
-// --- Auto-Fallback Local Preview Mode State ---
-let localPreviewMode = false;
-const previewModeListeners = new Set<(enabled: boolean) => void>();
-
-export function isLocalPreviewMode(): boolean {
-  return localPreviewMode;
-}
-
-export function setLocalPreviewMode(enabled: boolean): void {
-  if (localPreviewMode === enabled) return;
-  localPreviewMode = enabled;
-  previewModeListeners.forEach((listener) => listener(enabled));
-}
-
-export function subscribeLocalPreviewMode(listener: (enabled: boolean) => void): () => void {
-  previewModeListeners.add(listener);
-  return () => {
-    previewModeListeners.delete(listener);
-  };
-}
-
-/**
- * Detects network/sandbox failures (e.g., TypeError: Failed to fetch in AI Studio Preview Sandbox,
- * AuthRetryableFetchError, offline network, or unreachable placeholder endpoint).
- */
-export function isNetworkOrFetchError(err: unknown): boolean {
-  if (!err) return false;
-  if (err instanceof TypeError) {
-    return true;
+export function requireSupabase(): SupabaseClient {
+  if (!isSupabaseConfigured) {
+    throw new Error(UNCONFIGURED_MSG);
   }
-  const obj = typeof err === 'object' ? (err as Record<string, unknown>) : null;
-  const name = obj && typeof obj.name === 'string' ? obj.name : '';
-  const status = obj && typeof obj.status === 'number' ? obj.status : null;
-  const message =
-    err instanceof Error
-      ? err.message
-      : obj && typeof obj.message === 'string'
-      ? obj.message
-      : typeof err === 'string'
-      ? err
-      : '';
-
-  const lower = message.toLowerCase();
-  if (name === 'AuthRetryableFetchError') return true;
-  if (status === 0) return true;
-  return (
-    lower.includes('failed to fetch') ||
-    lower.includes('fetch failed') ||
-    lower.includes('networkerror') ||
-    lower.includes('network request failed') ||
-    lower.includes('load failed') ||
-    lower.includes('err_name_not_resolved') ||
-    lower.includes('err_internet_disconnected') ||
-    lower.includes('err_connection') ||
-    lower.includes('typeerror: fetch')
-  );
+  return sb;
 }
 
 /**
- * Convert a bare Username (e.g. "user" or "ADMIN") into a valid synthetic email
- * ("user@farmgame.com" / "admin@farmgame.com") while preserving real emails as-is.
+ * แปลงชื่อผู้ใช้เป็นอีเมลมาตรฐานก่อนส่งเข้า sb.auth.signUp() และ sb.auth.signInWithPassword()
+ * เช่น "bank123" -> "bank123@gmail.com" (ตัดช่องว่างทั้งหมดและแปลงเป็นตัวพิมพ์เล็ก)
  */
 export function resolveAuthEmailFromIdentifier(rawIdentifier: string): {
   email: string;
   username: string;
   isSyntheticEmail: boolean;
 } {
-  const trimmed = rawIdentifier.trim();
-  if (!trimmed) {
+  const compact = rawIdentifier.trim().replace(/\s+/g, '');
+  if (!compact) {
     return { email: '', username: '', isSyntheticEmail: false };
   }
 
-  if (trimmed.includes('@')) {
-    const cleanEmail = trimmed.toLowerCase();
+  if (compact.includes('@')) {
+    const cleanEmail = compact.toLowerCase();
     const localName = cleanEmail.split('@')[0] || 'farmer';
     return {
       email: cleanEmail,
@@ -231,22 +183,10 @@ export function resolveAuthEmailFromIdentifier(rawIdentifier: string): {
     };
   }
 
-  const asciiSlug = trimmed
-    .toLowerCase()
-    .replace(/\s+/g, '_')
-    .replace(/[^a-z0-9._-]/g, '');
-
-  const localPart =
-    asciiSlug.length >= 2
-      ? asciiSlug
-      : `u_${Array.from(trimmed)
-          .map((ch) => ch.codePointAt(0)?.toString(16) ?? '')
-          .join('')
-          .slice(0, 24)}`;
-
+  const normalizedLower = compact.toLowerCase();
   return {
-    email: `${localPart}@farmgame.com`,
-    username: trimmed,
+    email: `${normalizedLower}@gmail.com`,
+    username: compact,
     isSyntheticEmail: true,
   };
 }
@@ -262,7 +202,8 @@ export function isAdminAccountUser(user: {
   const emailLower = (user.email ?? '').trim().toLowerCase();
   return (
     metaUsername === 'ADMIN' ||
-    emailLower === 'admin@farmgame.com' ||
+    emailLower === 'admin@gmail.com' ||
+    emailLower === 'admin@farmgame.local' ||
     emailLower === ADMIN_EMAIL.toLowerCase()
   );
 }

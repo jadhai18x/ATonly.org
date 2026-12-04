@@ -3996,7 +3996,7 @@ export const INITIAL_PLOTS: PlotData[] = Array.from({ length: 6 }, (_, index) =>
 }));
 
 export const INITIAL_GAME_STATE: GameState = {
-  coins: 160,
+  coins: 100,
   potions: 2,
   dragonPotions: 0,
   sacredPotions: 0,

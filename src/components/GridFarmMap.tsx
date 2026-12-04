@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CloudUpload,
   Coins,
   Droplets,
   Expand,
@@ -111,6 +112,10 @@ interface GridFarmMapProps {
   onDismissNpc: () => void;
   onGoToRanch: () => void;
   onOpenGmPrompt: () => void;
+  onSaveCloud?: () => void;
+  isSavingCloud?: boolean;
+  cloudSaveStatus?: string | null;
+  cloudSaveError?: string | null;
   onLogout?: () => void;
   isLoggingOut?: boolean;
   playerAccountLabel?: string;
@@ -171,6 +176,10 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   onDismissNpc,
   onGoToRanch,
   onOpenGmPrompt,
+  onSaveCloud,
+  isSavingCloud = false,
+  cloudSaveStatus = null,
+  cloudSaveError = null,
   onLogout,
   isLoggingOut = false,
   playerAccountLabel,
@@ -1547,76 +1556,113 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         </div>
       </div>
 
-      {/* 2. Top-Right HUD: Camera Zoom Controls & Logout Button */}
+      {/* 2. Top-Right HUD: Camera Zoom Controls, Save Cloud & Logout Button */}
       <div
-        className="pointer-events-none fixed top-3 right-3 z-30 flex items-center gap-2"
+        className="pointer-events-none fixed top-3 right-3 z-30 flex flex-col items-end gap-1.5"
         onClick={(e) => e.stopPropagation()}
       >
-        <div
-          className="pointer-events-auto inline-flex items-center gap-1 rounded-2xl border border-[#DFCBB0]/85 bg-[#FFFDF7]/86 p-1 shadow-lg"
-          role="group"
-          aria-label="ปุ่มซูมเข้า-ออกมุมกล้อง"
-        >
-          <button
-            type="button"
-            onClick={handleZoomOut}
-            disabled={isMinZoom}
-            title="ซูมออก (เห็นภาพรวมฟาร์ม)"
-            aria-label="ซูมออก"
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-              isMinZoom
-                ? 'text-stone-400 cursor-not-allowed'
-                : 'bg-[#FAF4EA] text-[#3B2818] hover:bg-[#EFE3D2] cursor-pointer'
-            }`}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <div
+            className="pointer-events-auto inline-flex items-center gap-1 rounded-2xl border border-[#DFCBB0]/85 bg-[#FFFDF7]/86 p-1 shadow-lg"
+            role="group"
+            aria-label="ปุ่มซูมเข้า-ออกมุมกล้อง"
           >
-            <ZoomOut className="h-4 w-4" />
-          </button>
+            <button
+              type="button"
+              onClick={handleZoomOut}
+              disabled={isMinZoom}
+              title="ซูมออก (เห็นภาพรวมฟาร์ม)"
+              aria-label="ซูมออก"
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
+                isMinZoom
+                  ? 'text-stone-400 cursor-not-allowed'
+                  : 'bg-[#FAF4EA] text-[#3B2818] hover:bg-[#EFE3D2] cursor-pointer'
+              }`}
+            >
+              <ZoomOut className="h-4 w-4" />
+            </button>
 
-          <button
-            type="button"
-            onClick={handleZoomReset}
-            title="รีเซ็ตระยะซูมมาตรฐาน (100%)"
-            aria-label="รีเซ็ตระยะซูมมาตรฐาน"
-            className="inline-flex h-9 min-w-[52px] items-center justify-center rounded-xl border border-[#E6D6C0] bg-white/90 px-2 text-xs font-bold text-[#3B2818] hover:bg-[#FAF4EA] cursor-pointer tabular-nums"
-          >
-            {zoomDisplayPct}%
-          </button>
+            <button
+              type="button"
+              onClick={handleZoomReset}
+              title="รีเซ็ตระยะซูมมาตรฐาน (100%)"
+              aria-label="รีเซ็ตระยะซูมมาตรฐาน"
+              className="inline-flex h-9 min-w-[52px] items-center justify-center rounded-xl border border-[#E6D6C0] bg-white/90 px-2 text-xs font-bold text-[#3B2818] hover:bg-[#FAF4EA] cursor-pointer tabular-nums"
+            >
+              {zoomDisplayPct}%
+            </button>
 
-          <button
-            type="button"
-            onClick={handleZoomIn}
-            disabled={isMaxZoom}
-            title="ซูมเข้า (ดูตัวละครและออร่าใกล้ๆ)"
-            aria-label="ซูมเข้า"
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-              isMaxZoom
-                ? 'text-stone-400 cursor-not-allowed'
-                : 'bg-[#5C3D24] text-white hover:bg-[#4A301C] cursor-pointer'
-            }`}
-          >
-            <ZoomIn className="h-4 w-4" />
-          </button>
+            <button
+              type="button"
+              onClick={handleZoomIn}
+              disabled={isMaxZoom}
+              title="ซูมเข้า (ดูตัวละครและออร่าใกล้ๆ)"
+              aria-label="ซูมเข้า"
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
+                isMaxZoom
+                  ? 'text-stone-400 cursor-not-allowed'
+                  : 'bg-[#5C3D24] text-white hover:bg-[#4A301C] cursor-pointer'
+              }`}
+            >
+              <ZoomIn className="h-4 w-4" />
+            </button>
+          </div>
+
+          {onSaveCloud && (
+            <button
+              type="button"
+              disabled={isSavingCloud}
+              onClick={onSaveCloud}
+              title="บันทึกข้อมูลฟาร์มล่าสุดขึ้น Supabase ทันที"
+              aria-label="บันทึกข้อมูลขึ้นคลาวด์ (Save Cloud)"
+              className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-sky-300 bg-[#FFFDF7]/94 px-3 sm:px-3.5 py-2 text-xs font-bold text-sky-900 shadow-lg hover:bg-sky-50 hover:border-sky-400 disabled:opacity-60 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <CloudUpload
+                className={`h-4 w-4 shrink-0 text-sky-600 ${isSavingCloud ? 'animate-pulse' : ''}`}
+              />
+              <span className="hidden md:inline">
+                {isSavingCloud ? 'กำลังบันทึก...' : 'บันทึกข้อมูลขึ้นคลาวด์ (Save Cloud)'}
+              </span>
+              <span className="md:hidden">
+                {isSavingCloud ? 'บันทึก...' : 'Save Cloud'}
+              </span>
+            </button>
+          )}
+
+          {onLogout && (
+            <button
+              type="button"
+              disabled={isLoggingOut}
+              onClick={onLogout}
+              title={
+                playerAccountLabel
+                  ? `บันทึกข้อมูลและออกจากระบบ (${playerAccountLabel})`
+                  : 'บันทึกข้อมูลและออกจากระบบ'
+              }
+              aria-label="ออกจากระบบ (Logout)"
+              className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-rose-300 bg-[#FFFDF7]/92 px-3 sm:px-3.5 py-2 text-xs font-bold text-rose-800 shadow-lg hover:bg-rose-50 hover:border-rose-400 disabled:opacity-60 cursor-pointer whitespace-nowrap transition-colors"
+            >
+              <LogOut className="h-4 w-4 shrink-0 text-rose-600" />
+              <span className="hidden sm:inline">
+                {isLoggingOut ? 'กำลังบันทึก...' : 'ออกจากระบบ (Logout)'}
+              </span>
+              <span className="sm:hidden">{isLoggingOut ? 'บันทึก...' : 'Logout'}</span>
+            </button>
+          )}
         </div>
 
-        {onLogout && (
-          <button
-            type="button"
-            disabled={isLoggingOut}
-            onClick={onLogout}
-            title={
-              playerAccountLabel
-                ? `บันทึกข้อมูลและออกจากระบบ (${playerAccountLabel})`
-                : 'บันทึกข้อมูลและออกจากระบบ'
-            }
-            aria-label="ออกจากระบบ (Logout)"
-            className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-rose-300 bg-[#FFFDF7]/92 px-3 sm:px-3.5 py-2 text-xs font-bold text-rose-800 shadow-lg hover:bg-rose-50 hover:border-rose-400 disabled:opacity-60 cursor-pointer whitespace-nowrap transition-colors"
+        {(cloudSaveStatus || cloudSaveError) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`pointer-events-auto rounded-xl border px-3 py-1 text-[11px] font-bold shadow-md whitespace-nowrap ${
+              cloudSaveError
+                ? 'border-rose-300 bg-rose-50/95 text-rose-800'
+                : 'border-emerald-300 bg-emerald-50/95 text-emerald-900'
+            }`}
           >
-            <LogOut className="h-4 w-4 shrink-0 text-rose-600" />
-            <span className="hidden sm:inline">
-              {isLoggingOut ? 'กำลังบันทึก...' : 'ออกจากระบบ (Logout)'}
-            </span>
-            <span className="sm:hidden">{isLoggingOut ? 'บันทึก...' : 'Logout'}</span>
-          </button>
+            {cloudSaveError ? `⚠️ บันทึกไม่สำเร็จ: ${cloudSaveError}` : cloudSaveStatus}
+          </div>
         )}
       </div>
 

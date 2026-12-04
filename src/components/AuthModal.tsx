@@ -16,36 +16,50 @@ import {
   UserCheck,
   UserPlus,
 } from 'lucide-react';
-import { localSignInWithPassword, localSignUp } from '../lib/localAuthStore';
 import {
-  isNetworkOrFetchError,
+  isSupabaseConfigured,
   resolveAuthEmailFromIdentifier,
   sb,
-  setLocalPreviewMode,
 } from '../lib/supabase';
 import { INITIAL_CHARACTER } from '../types/game';
 import { CharacterAvatar } from './CharacterArtwork';
 
-const PLAYER_SAVES_SQL = `-- รันคำสั่งนี้ใน Supabase -> SQL Editor เพื่อสร้างตาราง player_saves
+const PLAYER_SAVES_SQL = `-- รันคำสั่งนี้ใน Supabase -> SQL Editor เพื่อสร้าง/อัปเดตตาราง player_saves
 CREATE TABLE IF NOT EXISTS public.player_saves (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  username text,
   has_character boolean NOT NULL DEFAULT false,
   game_data jsonb NOT NULL DEFAULT '{}'::jsonb,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.player_saves
+  ADD COLUMN IF NOT EXISTS username text,
+  ADD COLUMN IF NOT EXISTS has_character boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS game_data jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.player_saves TO authenticated;
+
 ALTER TABLE public.player_saves ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can read own save" ON public.player_saves;
 CREATE POLICY "Users can read own save"
   ON public.player_saves FOR SELECT
+  TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can insert own save" ON public.player_saves;
 CREATE POLICY "Users can insert own save"
   ON public.player_saves FOR INSERT
+  TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update own save" ON public.player_saves;
 CREATE POLICY "Users can update own save"
   ON public.player_saves FOR UPDATE
+  TO authenticated
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);`;
 
@@ -59,7 +73,6 @@ interface AuthModalProps {
   onPendingEmailChange: (email: string | null) => void;
   onClose: () => void;
   onVerifiedRefresh: () => Promise<void>;
-  onLocalAuthSuccess?: (user: User) => void;
   onRetryCloudLoad?: () => Promise<void>;
   onForceSignOut?: () => Promise<void>;
 }
@@ -74,7 +87,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onPendingEmailChange,
   onClose,
   onVerifiedRefresh,
-  onLocalAuthSuccess,
   onRetryCloudLoad,
   onForceSignOut,
 }) => {
@@ -108,26 +120,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (err instanceof Error && err.message) {
       return err.message;
     }
-    return 'ไม่สามารถยืนยันตัวตนได้ กรุณาลองใหม่อีกครั้ง';
-  };
-
-  const runLocalFallbackAuth = async (email: string, username: string) => {
-    setLocalPreviewMode(true);
-    setErrorMsg(null);
-    setInfoMsg(null);
-    const localResult =
-      mode === 'REGISTER'
-        ? await localSignUp(email, password, username)
-        : await localSignInWithPassword(email, password);
-    onPendingEmailChange(null);
-    onLocalAuthSuccess?.(localResult.user);
-    onClose();
+    return 'ไม่สามารถยืนยันตัวตนกับ Supabase ได้ กรุณาลองใหม่อีกครั้ง';
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
+
+    if (!isSupabaseConfigured) {
+      setErrorMsg(
+        'ยังไม่ได้ตั้งค่า SUPABASE_URL และ SUPABASE_ANON_KEY กรุณานำคีย์มาวางที่ไฟล์ index.html หรือ src/lib/supabase.ts'
+      );
+      return;
+    }
 
     const { email, username } = resolveAuthEmailFromIdentifier(identifier);
     if (!email) {
@@ -141,7 +147,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setLoading(true);
     try {
-      // ลองเชื่อมต่อกับ Supabase จริงก่อนเสมอ
       if (mode === 'REGISTER') {
         const { data, error } = await sb.auth.signUp({
           email,
@@ -153,15 +158,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             },
           },
         });
-        if (error) {
-          if (isNetworkOrFetchError(error)) {
-            await runLocalFallbackAuth(email, username);
-            return;
-          }
-          throw error;
-        }
+        if (error) throw error;
 
-        setLocalPreviewMode(false);
         if (data.session) {
           onPendingEmailChange(null);
           onClose();
@@ -177,31 +175,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           password,
         });
         if (error) {
-          if (isNetworkOrFetchError(error)) {
-            await runLocalFallbackAuth(email, username);
-            return;
-          }
           if (error.message.toLowerCase().includes('email not confirmed')) {
             onPendingEmailChange(email);
           }
           throw error;
         }
-        setLocalPreviewMode(false);
         if (data.session) {
           onPendingEmailChange(null);
           onClose();
         }
       }
     } catch (err) {
-      if (isNetworkOrFetchError(err)) {
-        try {
-          await runLocalFallbackAuth(email, username);
-          return;
-        } catch (localErr) {
-          setErrorMsg(getExactSupabaseError(localErr));
-          return;
-        }
-      }
       setErrorMsg(getExactSupabaseError(err));
     } finally {
       setLoading(false);
@@ -221,24 +205,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           emailRedirectTo: window.location.origin,
         },
       });
-      if (error) {
-        if (isNetworkOrFetchError(error)) {
-          setLocalPreviewMode(true);
-          setInfoMsg('สลับสู่โหมดทดสอบออฟไลน์แล้ว สามารถกดสมัครสมาชิกหรือเข้าสู่ระบบได้ทันที');
-          onPendingEmailChange(null);
-          return;
-        }
-        throw error;
-      }
+      if (error) throw error;
       setInfoMsg('ส่งอีเมลยืนยันอีกครั้งเรียบร้อยแล้ว กรุณาตรวจสอบกล่องจดหมายของคุณ');
     } catch (err) {
-      if (isNetworkOrFetchError(err)) {
-        setLocalPreviewMode(true);
-        setInfoMsg('สลับสู่โหมดทดสอบออฟไลน์แล้ว สามารถกดสมัครสมาชิกหรือเข้าสู่ระบบได้ทันที');
-        onPendingEmailChange(null);
-      } else {
-        setErrorMsg(getExactSupabaseError(err));
-      }
+      setErrorMsg(getExactSupabaseError(err));
     } finally {
       setLoading(false);
     }
@@ -382,19 +352,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <CharacterAvatar character={INITIAL_CHARACTER} size={136} />
             </div>
             <p className="mt-1 text-xs font-bold text-[#2B3D1B]">
-              บันทึกข้อมูลอัตโนมัติทุก 15 วินาทีบน Supabase
+              บันทึกข้อมูลอัตโนมัติทุก 30 วินาทีบน Supabase (ออนไลน์ 100%)
             </p>
           </div>
 
           <div className="space-y-1 text-[11px] font-medium text-[#354623]">
             <p>• ไอดีใหม่: เปิดหน้าสร้างตัวละคร (เลือกเพศ/แต่งตัว) ทันที</p>
-            <p>• ไอดีเดิม: โหลดเซฟตัวละครเดิมเข้าสู่ฟาร์มโดยอัตโนมัติ</p>
+            <p>• ไอดีเดิม: ล็อกอินเล่นข้ามเครื่องได้ทันที</p>
             <p>• รองรับชื่อผู้ใช้ ADMIN สำหรับผู้ดูแลระบบ</p>
           </div>
         </div>
 
         {/* Right Login / Register Form Column */}
         <div className="p-6 sm:p-8 flex flex-col justify-center">
+          {!isSupabaseConfigured && (
+            <div className="mb-4 rounded-2xl border border-amber-400 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-950">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" />
+                <div>
+                  <p className="font-bold">กรุณาตั้งค่า Supabase URL และ Anon Key ก่อนใช้งาน</p>
+                  <p className="mt-0.5 text-[11px] text-amber-900">
+                    เปิดไฟล์ <code className="font-mono font-bold">index.html</code> หรือ{' '}
+                    <code className="font-mono font-bold">src/lib/supabase.ts</code> แล้วใส่ค่าจริงของโปรเจกต์ Supabase
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {showPendingBanner ? (
             <div className="space-y-4">
@@ -402,7 +386,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <p className="font-display text-sm font-bold">รอการยืนยันอีเมล</p>
                 <p className="mt-1">
                   บัญชี <strong>{pendingEmail}</strong> รอการยืนยันอีเมลจาก Supabase Auth
-                  (หากใช้อีเมลจำลองเช่น @farmgame.com แนะนำให้ปิด &ldquo;Confirm email&rdquo; ใน Supabase Dashboard &rarr; Authentication &rarr; Providers &rarr; Email)
+                  (หากใช้อีเมลจำลองเช่น username@gmail.com แนะนำให้ปิด &ldquo;Confirm email&rdquo; ใน Supabase Dashboard &rarr; Authentication &rarr; Providers &rarr; Email)
                 </p>
               </div>
 

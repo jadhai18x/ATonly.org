@@ -31,18 +31,9 @@ import {
   normalizeRarity,
 } from '../types/game';
 import {
-  getAllLocalPlayerSaves,
-  getLocalPlayerSave,
-  upsertLocalPlayerSave,
-} from './localAuthStore';
-import {
   PLAYER_SAVES_TABLE,
   isAdminAccountUser,
-  isLocalPreviewMode,
-  isNetworkOrFetchError,
-  isSupabaseConfigured,
-  sb,
-  setLocalPreviewMode,
+  requireSupabase,
 } from './supabase';
 
 export type AccountRole = 'admin' | 'user';
@@ -103,6 +94,7 @@ export interface PlayerSaveGameDataPayload {
 
 export interface PlayerSaveRow {
   user_id: string;
+  username?: string | null;
   has_character: boolean;
   game_data: PlayerSaveGameDataPayload | null;
   updated_at?: string;
@@ -354,7 +346,7 @@ export function buildGameDataPayload(
   return {
     ...(email ? { email: email.slice(0, 254) } : {}),
     ...(username ? { username: username.slice(0, 60) } : {}),
-    coins: clampInt(state.coins, 0, 999999999999, 160),
+    coins: clampInt(state.coins, 0, 999999999999, 100),
     potions: clampInt(state.potions, 0, 1000000, 2),
     dragonPotions: clampInt(state.dragonPotions, 0, 1000000, 0),
     sacredPotions: clampInt(state.sacredPotions, 0, 1000000, 0),
@@ -523,61 +515,31 @@ export function buildFreshInitialState(): GameState {
   };
 }
 
-function syncLocalSaveAndLoad(
-  uid: string,
-  email: string,
-  metaUsername: string,
-  resolvedRole: AccountRole,
-  isAdminUser: boolean,
-  applyAdminMaxOut?: (base: GameState) => GameState
-): {
-  role: AccountRole;
+export async function saveGameToCloud(params: {
+  userId: string;
+  username: string;
   hasCharacter: boolean;
-  farmState: GameState;
-} {
-  const existingLocal = getLocalPlayerSave(uid);
-  if (!existingLocal) {
-    let defaultNewState = buildFreshInitialState();
-    if (isAdminUser && applyAdminMaxOut) {
-      defaultNewState = applyAdminMaxOut({
-        ...defaultNewState,
-        character: { ...defaultNewState.character, name: 'ADMIN' },
-      });
-    }
-    const payload = buildGameDataPayload(defaultNewState, email, metaUsername);
-    upsertLocalPlayerSave({
-      user_id: uid,
-      has_character: false,
-      game_data: payload as unknown as Record<string, unknown>,
-      updated_at: new Date().toISOString(),
-    });
-    return {
-      role: resolvedRole,
-      hasCharacter: false,
-      farmState: defaultNewState,
-    };
-  }
+  gameState: GameState;
+  email?: string;
+}): Promise<void> {
+  const client = requireSupabase();
+  const { userId, username, hasCharacter, gameState, email } = params;
+  const cleanUsername = username.trim() || email?.split('@')[0] || 'farmer';
 
-  let loadedState = hydrateGameStateFromPayload(
-    existingLocal.game_data as unknown as PlayerSaveGameDataPayload
-  );
-  if (isAdminUser && applyAdminMaxOut && !loadedState.isAdminMode) {
-    loadedState = applyAdminMaxOut(loadedState);
-    upsertLocalPlayerSave({
-      user_id: uid,
-      has_character: Boolean(existingLocal.has_character),
-      game_data: buildGameDataPayload(loadedState, email, metaUsername) as unknown as Record<
-        string,
-        unknown
-      >,
+  const { error } = await client.from(PLAYER_SAVES_TABLE).upsert(
+    {
+      user_id: userId,
+      username: cleanUsername,
+      has_character: hasCharacter,
+      game_data: buildGameDataPayload(gameState, email, cleanUsername),
       updated_at: new Date().toISOString(),
-    });
+    },
+    { onConflict: 'user_id' }
+  );
+
+  if (error) {
+    throw new Error(error.message);
   }
-  return {
-    role: resolvedRole,
-    hasCharacter: Boolean(existingLocal.has_character),
-    farmState: loadedState,
-  };
 }
 
 export async function syncUserAndLoadFarm(
@@ -588,8 +550,9 @@ export async function syncUserAndLoadFarm(
   hasCharacter: boolean;
   farmState: GameState;
 }> {
+  const client = requireSupabase();
   const uid = user.id;
-  const email = (user.email ?? `${uid}@farmgame.com`).slice(0, 254);
+  const email = (user.email ?? `${uid}@gmail.com`).slice(0, 254);
   const metaUsername =
     typeof user.user_metadata?.username === 'string' && user.user_metadata.username.trim()
       ? user.user_metadata.username.trim()
@@ -597,124 +560,74 @@ export async function syncUserAndLoadFarm(
   const isAdminUser = isAdminAccountUser(user);
   const resolvedRole: AccountRole = isAdminUser ? 'admin' : 'user';
 
-  if (isLocalPreviewMode() || !isSupabaseConfigured || uid.startsWith('local-')) {
-    setLocalPreviewMode(true);
-    return syncLocalSaveAndLoad(
-      uid,
-      email,
-      metaUsername,
-      resolvedRole,
-      isAdminUser,
-      applyAdminMaxOut
-    );
+  const { data: existingSave, error: fetchErr } = await client
+    .from(PLAYER_SAVES_TABLE)
+    .select('user_id, username, has_character, game_data')
+    .eq('user_id', uid)
+    .maybeSingle();
+
+  if (fetchErr) {
+    throw new Error(fetchErr.message);
   }
 
-  try {
-    const { data: existingSave, error: fetchErr } = await sb
-      .from(PLAYER_SAVES_TABLE)
-      .select('user_id, has_character, game_data')
-      .eq('user_id', uid)
-      .maybeSingle();
-
-    if (fetchErr) {
-      if (isNetworkOrFetchError(fetchErr)) {
-        setLocalPreviewMode(true);
-        return syncLocalSaveAndLoad(
-          uid,
-          email,
-          metaUsername,
-          resolvedRole,
-          isAdminUser,
-          applyAdminMaxOut
-        );
-      }
-      throw new Error(`โหลดข้อมูลเซฟจากตาราง player_saves ไม่สำเร็จ: ${fetchErr.message}`);
+  if (!existingSave) {
+    let defaultNewState: GameState = {
+      ...buildFreshInitialState(),
+      coins: 100,
+    };
+    if (isAdminUser && applyAdminMaxOut) {
+      defaultNewState = applyAdminMaxOut({
+        ...defaultNewState,
+        character: { ...defaultNewState.character, name: 'ADMIN' },
+      });
     }
 
-    if (!existingSave) {
-      let defaultNewState = buildFreshInitialState();
-      if (isAdminUser && applyAdminMaxOut) {
-        defaultNewState = applyAdminMaxOut({
-          ...defaultNewState,
-          character: { ...defaultNewState.character, name: 'ADMIN' },
-        });
-      }
-
-      const rowPayload: Omit<PlayerSaveRow, 'updated_at'> & { updated_at: string } = {
+    const { error: insertErr } = await client.from(PLAYER_SAVES_TABLE).upsert(
+      {
         user_id: uid,
+        username: metaUsername,
         has_character: false,
         game_data: buildGameDataPayload(defaultNewState, email, metaUsername),
         updated_at: new Date().toISOString(),
-      };
+      },
+      { onConflict: 'user_id' }
+    );
 
-      const { error: insertErr } = await sb
-        .from(PLAYER_SAVES_TABLE)
-        .upsert(rowPayload, { onConflict: 'user_id' });
-
-      if (insertErr) {
-        if (isNetworkOrFetchError(insertErr)) {
-          setLocalPreviewMode(true);
-          return syncLocalSaveAndLoad(
-            uid,
-            email,
-            metaUsername,
-            resolvedRole,
-            isAdminUser,
-            applyAdminMaxOut
-          );
-        }
-        throw new Error(`สร้างแถวเซฟเริ่มต้นใน player_saves ไม่สำเร็จ: ${insertErr.message}`);
-      }
-
-      return {
-        role: resolvedRole,
-        hasCharacter: false,
-        farmState: defaultNewState,
-      };
-    }
-
-    const row = existingSave as PlayerSaveRow;
-    let loadedState = hydrateGameStateFromPayload(row.game_data);
-    let needsSyncBack = false;
-
-    if (isAdminUser && applyAdminMaxOut && !loadedState.isAdminMode) {
-      loadedState = applyAdminMaxOut(loadedState);
-      needsSyncBack = true;
-    }
-
-    if (needsSyncBack) {
-      await sb
-        .from(PLAYER_SAVES_TABLE)
-        .upsert(
-          {
-            user_id: uid,
-            has_character: Boolean(row.has_character),
-            game_data: buildGameDataPayload(loadedState, email, metaUsername),
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'user_id' }
-        );
+    if (insertErr) {
+      throw new Error(insertErr.message);
     }
 
     return {
       role: resolvedRole,
-      hasCharacter: Boolean(row.has_character),
-      farmState: loadedState,
+      hasCharacter: false,
+      farmState: defaultNewState,
     };
-  } catch (err) {
-    if (isNetworkOrFetchError(err)) {
-      setLocalPreviewMode(true);
-      return syncLocalSaveAndLoad(
-        uid,
-        email,
-        metaUsername,
-        resolvedRole,
-        isAdminUser,
-        applyAdminMaxOut
-      );
-    }
-    throw err;
   }
+
+  const row = existingSave as PlayerSaveRow;
+  let loadedState = hydrateGameStateFromPayload(row.game_data);
+  let needsSyncBack = false;
+
+  if (isAdminUser && applyAdminMaxOut && !loadedState.isAdminMode) {
+    loadedState = applyAdminMaxOut(loadedState);
+    needsSyncBack = true;
+  }
+
+  if (needsSyncBack) {
+    await saveGameToCloud({
+      userId: uid,
+      username: metaUsername,
+      hasCharacter: Boolean(row.has_character),
+      gameState: loadedState,
+      email,
+    });
+  }
+
+  return {
+    role: resolvedRole,
+    hasCharacter: Boolean(row.has_character),
+    farmState: loadedState,
+  };
 }
 
 export async function confirmCharacterCreationInCloud(
@@ -723,55 +636,13 @@ export async function confirmCharacterCreationInCloud(
   email?: string,
   username?: string
 ): Promise<void> {
-  const payload = {
-    user_id: uid,
-    has_character: true,
-    game_data: buildGameDataPayload(state, email, username),
-    updated_at: new Date().toISOString(),
-  };
-
-  if (isLocalPreviewMode() || !isSupabaseConfigured || uid.startsWith('local-')) {
-    setLocalPreviewMode(true);
-    upsertLocalPlayerSave({
-      user_id: uid,
-      has_character: true,
-      game_data: payload.game_data as unknown as Record<string, unknown>,
-      updated_at: payload.updated_at,
-    });
-    return;
-  }
-
-  try {
-    const { error } = await sb
-      .from(PLAYER_SAVES_TABLE)
-      .upsert(payload, { onConflict: 'user_id' });
-
-    if (error) {
-      if (isNetworkOrFetchError(error)) {
-        setLocalPreviewMode(true);
-        upsertLocalPlayerSave({
-          user_id: uid,
-          has_character: true,
-          game_data: payload.game_data as unknown as Record<string, unknown>,
-          updated_at: payload.updated_at,
-        });
-        return;
-      }
-      throw new Error(`บันทึกตัวละครลง player_saves ไม่สำเร็จ: ${error.message}`);
-    }
-  } catch (err) {
-    if (isNetworkOrFetchError(err)) {
-      setLocalPreviewMode(true);
-      upsertLocalPlayerSave({
-        user_id: uid,
-        has_character: true,
-        game_data: payload.game_data as unknown as Record<string, unknown>,
-        updated_at: payload.updated_at,
-      });
-      return;
-    }
-    throw err;
-  }
+  await saveGameToCloud({
+    userId: uid,
+    username: username || email?.split('@')[0] || 'farmer',
+    hasCharacter: true,
+    gameState: state,
+    email,
+  });
 }
 
 export async function saveFarmStateToCloud(
@@ -782,64 +653,33 @@ export async function saveFarmStateToCloud(
   hasCharacter = true,
   username?: string
 ): Promise<void> {
-  const payload = {
-    user_id: uid,
-    has_character: hasCharacter,
-    game_data: buildGameDataPayload(state, email, username),
-    updated_at: new Date().toISOString(),
-  };
-
-  if (isLocalPreviewMode() || !isSupabaseConfigured || uid.startsWith('local-')) {
-    setLocalPreviewMode(true);
-    upsertLocalPlayerSave({
-      user_id: uid,
-      has_character: hasCharacter,
-      game_data: payload.game_data as unknown as Record<string, unknown>,
-      updated_at: payload.updated_at,
-    });
-    return;
-  }
-
-  try {
-    const { error } = await sb
-      .from(PLAYER_SAVES_TABLE)
-      .upsert(payload, { onConflict: 'user_id' });
-
-    if (error) {
-      if (isNetworkOrFetchError(error)) {
-        setLocalPreviewMode(true);
-        upsertLocalPlayerSave({
-          user_id: uid,
-          has_character: hasCharacter,
-          game_data: payload.game_data as unknown as Record<string, unknown>,
-          updated_at: payload.updated_at,
-        });
-        return;
-      }
-      throw new Error(`บันทึกข้อมูลลงตาราง player_saves ไม่สำเร็จ: ${error.message}`);
-    }
-  } catch (err) {
-    if (isNetworkOrFetchError(err)) {
-      setLocalPreviewMode(true);
-      upsertLocalPlayerSave({
-        user_id: uid,
-        has_character: hasCharacter,
-        game_data: payload.game_data as unknown as Record<string, unknown>,
-        updated_at: payload.updated_at,
-      });
-      return;
-    }
-    throw err;
-  }
+  await saveGameToCloud({
+    userId: uid,
+    username: username || email?.split('@')[0] || 'farmer',
+    hasCharacter,
+    gameState: state,
+    email,
+  });
 }
 
-function mapRowsToAdminSummary(rows: Partial<PlayerSaveRow>[]): AdminPlayerSummary[] {
-  return rows.map((row) => {
+export async function fetchAllPlayersForAdmin(): Promise<AdminPlayerSummary[]> {
+  const client = requireSupabase();
+
+  const { data: rows, error } = await client
+    .from(PLAYER_SAVES_TABLE)
+    .select('user_id, username, has_character, game_data');
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return ((rows ?? []) as Partial<PlayerSaveRow>[]).map((row) => {
     const gd = (row.game_data ?? {}) as PlayerSaveGameDataPayload;
-    const email = gd.email ?? gd.username ?? row.user_id ?? 'unknown';
+    const username = row.username ?? gd.username;
+    const email = gd.email ?? username ?? row.user_id ?? 'unknown';
     const isAdmin =
-      (gd.username ?? '').toUpperCase() === 'ADMIN' ||
-      isAdminAccountUser({ email, user_metadata: { username: gd.username } });
+      (username ?? '').toUpperCase() === 'ADMIN' ||
+      isAdminAccountUser({ email, user_metadata: { username } });
     const entities = sanitizeMapEntities(gd.mapEntities, gd.plots);
     return {
       uid: row.user_id ?? '',
@@ -854,39 +694,4 @@ function mapRowsToAdminSummary(rows: Partial<PlayerSaveRow>[]): AdminPlayerSumma
       plots: derivePlotsFromEntities(entities),
     };
   });
-}
-
-export async function fetchAllPlayersForAdmin(): Promise<AdminPlayerSummary[]> {
-  if (isLocalPreviewMode() || !isSupabaseConfigured) {
-    setLocalPreviewMode(true);
-    return mapRowsToAdminSummary(
-      getAllLocalPlayerSaves() as unknown as Partial<PlayerSaveRow>[]
-    );
-  }
-
-  try {
-    const { data: rows, error } = await sb
-      .from(PLAYER_SAVES_TABLE)
-      .select('user_id, has_character, game_data');
-
-    if (error) {
-      if (isNetworkOrFetchError(error)) {
-        setLocalPreviewMode(true);
-        return mapRowsToAdminSummary(
-          getAllLocalPlayerSaves() as unknown as Partial<PlayerSaveRow>[]
-        );
-      }
-      throw new Error(`โหลดข้อมูลผู้เล่นทั้งหมดจาก player_saves ไม่สำเร็จ: ${error.message}`);
-    }
-
-    return mapRowsToAdminSummary((rows ?? []) as Partial<PlayerSaveRow>[]);
-  } catch (err) {
-    if (isNetworkOrFetchError(err)) {
-      setLocalPreviewMode(true);
-      return mapRowsToAdminSummary(
-        getAllLocalPlayerSaves() as unknown as Partial<PlayerSaveRow>[]
-      );
-    }
-    throw err;
-  }
 }
