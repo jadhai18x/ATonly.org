@@ -703,6 +703,25 @@ export interface DivineGachaPullEntry {
   labelTh: string;
 }
 
+export interface TowerProgressData {
+  highestClearedFloor: number;
+  selectedFloor: number;
+}
+
+export interface DailyDungeonTrackerData {
+  dateKey: string;
+  remaining: Record<string, number>;
+}
+
+export interface DungeonBattleHistoryRecord {
+  id: string;
+  timestamp: number;
+  modeLabel: string;
+  targetName: string;
+  outcome: 'VICTORY' | 'DEFEAT';
+  note?: string;
+}
+
 export interface GameState {
   coins: number;
   potions: number;
@@ -746,6 +765,9 @@ export interface GameState {
   bossClears: Record<string, number>;
   gearInventory: OwnedGearItem[];
   equippedGear: EquippedGearState;
+  towerProgress?: TowerProgressData;
+  dungeonDailyTracker?: DailyDungeonTrackerData;
+  dungeonBattleHistory?: DungeonBattleHistoryRecord[];
 }
 
 export const STARTER_FARM_SIZE = 8;
@@ -4045,4 +4067,9 @@ export const INITIAL_GAME_STATE: GameState = {
     weaponUid: null,
     armorUid: null,
   },
+  towerProgress: {
+    highestClearedFloor: 0,
+    selectedFloor: 1,
+  },
+  dungeonBattleHistory: [],
 };

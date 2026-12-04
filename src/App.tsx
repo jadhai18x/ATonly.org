@@ -40,10 +40,19 @@ import { BreedOutcome, RanchBreedingView } from './components/RanchBreedingView'
 import { ShopMarketPanel, ShopTab } from './components/ShopMarketPanel';
 import {
   AccountRole,
+  buildFreshInitialState,
+  confirmCharacterCreationInCloud,
   saveFarmStateToCloud,
   syncUserAndLoadFarm,
 } from './lib/farmRepository';
-import { supabase } from './lib/supabase';
+import { clearLocalSession, getLocalSession } from './lib/localAuthStore';
+import {
+  isLocalPreviewMode,
+  isNetworkOrFetchError,
+  sb,
+  setLocalPreviewMode,
+  subscribeLocalPreviewMode,
+} from './lib/supabase';
 import {
   ADV_ENHANCE_STONE_PRICE,
   ANIMAL_PRODUCTS,
@@ -78,7 +87,9 @@ import {
   DIVINE_BOX_TITLE_ORDER,
   DRAGON_POTION_PRICE,
   DUNGEON_TIER_ORDER,
+  DailyDungeonTrackerData,
   DivineGachaPullEntry,
+  DungeonBattleHistoryRecord,
   ENHANCE_STONE_PRICE,
   EQUIPMENT_DUNGEON_BOSSES,
   EQUIPMENT_ITEMS,
@@ -122,6 +133,7 @@ import {
   PlotData,
   RARITY_META,
   SACRED_POTION_PRICE,
+  TowerProgressData,
   checkPetUpgradeRequirements,
   clampPetStatsToRebalance,
   createFusedPetForTier,
@@ -147,7 +159,7 @@ import {
 } from './types/game';
 import { farmSound } from './utils/sound';
 
-const STORAGE_KEY = 'happy_meadow_farm_v2';
+const STORAGE_KEY_PREFIX = 'happy_meadow_farm_v2_';
 
 function syncPlotsFromEntities(entities: MapEntity[]): PlotData[] {
   const plotEntities = entities.filter((e) => e.kind === 'plot');
@@ -162,218 +174,7 @@ function syncPlotsFromEntities(entities: MapEntity[]): PlotData[] {
   }));
 }
 
-function loadSavedState(): GameState {
-  if (typeof window === 'undefined') return INITIAL_GAME_STATE;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_GAME_STATE;
-    const parsed = JSON.parse(raw) as Partial<GameState>;
-    if (
-      typeof parsed.coins !== 'number' ||
-      !parsed.seeds ||
-      !parsed.harvested
-    ) {
-      return INITIAL_GAME_STATE;
-    }
-
-    let mapEntities: MapEntity[];
-    if (Array.isArray(parsed.mapEntities) && parsed.mapEntities.length > 0) {
-      mapEntities = parsed.mapEntities.map((e, idx) => ({
-        id: String(e.id || `ent-${idx + 1}`),
-        kind: e.kind ?? 'plot',
-        row: Number(e.row ?? 0),
-        col: Number(e.col ?? 0),
-        size: e.size === 2 ? 2 : 1,
-        plotStatus: e.plotStatus ?? 'EMPTY',
-        cropId: e.cropId ?? null,
-        wateredAt: e.wateredAt ?? null,
-        readyAt: e.readyAt ?? null,
-        splashNonce: 0,
-        treeReadyAt: e.treeReadyAt ?? null,
-      }));
-    } else {
-      // Migrate older 6-plot saves onto the 16x16 grid
-      const oldPlots = Array.isArray(parsed.plots) ? parsed.plots : [];
-      let plotIdx = 0;
-      mapEntities = INITIAL_MAP_ENTITIES.map((e) => {
-        if (e.kind !== 'plot') return { ...e };
-        const old = oldPlots[plotIdx++];
-        if (!old) return { ...e };
-        return {
-          ...e,
-          plotStatus: old.status ?? 'EMPTY',
-          cropId: old.cropId ?? null,
-          wateredAt: old.wateredAt ?? null,
-          readyAt: old.readyAt ?? null,
-          splashNonce: 0,
-        };
-      });
-    }
-
-    const { farmSize, expansionLevel } = normalizeExpansionNumbers(
-      parsed.farmSize ?? parsed.unlockedSize,
-      parsed.expansionLevel
-    );
-    const layout = getWorldLayout(farmSize);
-    const houseLevel = Math.max(1, Math.floor(Number(parsed.houseLevel ?? 1) || 1));
-    const parsedRow = Number(parsed.playerPos?.row ?? 7);
-    const parsedCol = Number(parsed.playerPos?.col ?? 5);
-
-    return {
-      coins: Number(parsed.coins ?? 160) || 0,
-      potions: Number(parsed.potions ?? 2) || 0,
-      dragonPotions: Number(parsed.dragonPotions ?? 0) || 0,
-      sacredPotions: Number(parsed.sacredPotions ?? 0) || 0,
-      godEssence: Math.max(0, Number(parsed.godEssence ?? 0) || 0),
-      chronoCrystals: Math.max(0, Number(parsed.chronoCrystals ?? 0) || 0),
-      cosmicHearts: Math.max(0, Number(parsed.cosmicHearts ?? 0) || 0),
-      enhanceStones: Math.max(0, Number(parsed.enhanceStones ?? 0) || 0),
-      advEnhanceStones: Math.max(0, Number(parsed.advEnhanceStones ?? 0) || 0),
-      towerPetBoxes: Math.max(0, Number(parsed.towerPetBoxes ?? 0) || 0),
-      unlockedTitles: Array.isArray(parsed.unlockedTitles)
-        ? Array.from(
-            new Set(
-              parsed.unlockedTitles.filter((t): t is CosmicTitleId =>
-                COSMIC_TITLE_ORDER.includes(t)
-              )
-            )
-          )
-        : [],
-      unlockedAuras: Array.isArray(parsed.unlockedAuras)
-        ? Array.from(
-            new Set(
-              parsed.unlockedAuras.filter((a): a is CharacterAuraId =>
-                CHARACTER_AURA_ORDER.includes(a)
-              )
-            )
-          )
-        : [],
-      equippedTitle:
-        parsed.equippedTitle && COSMIC_TITLE_ORDER.includes(parsed.equippedTitle)
-          ? parsed.equippedTitle
-          : null,
-      equippedAura:
-        parsed.equippedAura && CHARACTER_AURA_ORDER.includes(parsed.equippedAura)
-          ? parsed.equippedAura
-          : null,
-      divineGachaPity: Math.max(
-        0,
-        Math.min(DIVINE_ASCENSION_PITY_MAX, Number(parsed.divineGachaPity ?? 0) || 0)
-      ),
-      divineGachaTotalPulls: Math.max(0, Number(parsed.divineGachaTotalPulls ?? 0) || 0),
-      isAdminMode: Boolean(parsed.isAdminMode),
-      ascensionPity: {
-        godS: Math.max(0, Number(parsed.ascensionPity?.godS ?? 0) || 0),
-        godSS: Math.max(0, Number(parsed.ascensionPity?.godSS ?? 0) || 0),
-        godSSS: Math.max(0, Number(parsed.ascensionPity?.godSSS ?? 0) || 0),
-      },
-      seeds: {
-        carrot: Number(parsed.seeds.carrot ?? 0) || 0,
-        corn: Number(parsed.seeds.corn ?? 0) || 0,
-        tomato: Number(parsed.seeds.tomato ?? 0) || 0,
-      },
-      harvested: {
-        carrot: Number(parsed.harvested.carrot ?? 0) || 0,
-        corn: Number(parsed.harvested.corn ?? 0) || 0,
-        tomato: Number(parsed.harvested.tomato ?? 0) || 0,
-      },
-      fruitCount: Number(parsed.fruitCount ?? 0) || 0,
-      animalProducts: {
-        egg: Number(parsed.animalProducts?.egg ?? 0) || 0,
-        milk: Number(parsed.animalProducts?.milk ?? 0) || 0,
-        wool: Number(parsed.animalProducts?.wool ?? 0) || 0,
-        truffle: Number(parsed.animalProducts?.truffle ?? 0) || 0,
-        fluff: Number(parsed.animalProducts?.fluff ?? 0) || 0,
-        dragon_scale: Number(parsed.animalProducts?.dragon_scale ?? 0) || 0,
-        god_dust: Number(parsed.animalProducts?.god_dust ?? 0) || 0,
-      },
-      materials: {
-        plank: Number(parsed.materials?.plank ?? 3) || 0,
-        peg: Number(parsed.materials?.peg ?? 3) || 0,
-        nail: Number(parsed.materials?.nail ?? 2) || 0,
-        stone: Number(parsed.materials?.stone ?? 1) || 0,
-        hammer: Number(parsed.materials?.hammer ?? 0) || 0,
-      },
-      unlockedSize: farmSize,
-      farmSize,
-      expansionLevel,
-      houseLevel,
-      playerPos: {
-        row: Math.max(
-          layout.worldMinRow,
-          Math.min(layout.worldMaxRow, Number.isFinite(parsedRow) ? parsedRow : 7)
-        ),
-        col: Math.max(
-          layout.worldMinCol,
-          Math.min(layout.worldMaxCol, Number.isFinite(parsedCol) ? parsedCol : 5)
-        ),
-      },
-      mapEntities,
-      plots: syncPlotsFromEntities(mapEntities),
-      totalHarvestedCount: Number(parsed.totalHarvestedCount ?? 0) || 0,
-      totalEarnedCoins: Number(parsed.totalEarnedCoins ?? 0) || 0,
-      character: parsed.character ?? INITIAL_CHARACTER,
-      fatherBreeder: parsed.fatherBreeder ?? null,
-      motherBreeder: parsed.motherBreeder ?? null,
-      offspring: Array.isArray(parsed.offspring)
-        ? parsed.offspring.map((pet) => {
-            const lvl = Math.max(1, Math.min(99, Math.floor(Number(pet.level ?? 1) || 1)));
-            const intervalSec = getPetProductionSeconds(lvl);
-            const species = ANIMAL_SPECIES[pet.species] ? pet.species : 'pig';
-            const rarity = normalizeRarity(pet.rarity);
-            const clampedStats = clampPetStatsToRebalance(rarity, {
-              hp: pet.hp,
-              maxHp: pet.maxHp,
-              atk: pet.atk,
-              def: pet.def,
-              level: lvl,
-            });
-            return {
-              ...pet,
-              species,
-              rarity,
-              passiveSkill: pet.passiveSkill ?? ANIMAL_SPECIES[species].defaultPassive,
-              level: lvl,
-              hp: clampedStats.hp,
-              maxHp: clampedStats.maxHp,
-              atk: clampedStats.atk,
-              def: clampedStats.def,
-              origin: pet.origin === 'bought' ? ('bought' as const) : ('bred' as const),
-              productReadyAt:
-                typeof pet.productReadyAt === 'number'
-                  ? pet.productReadyAt
-                  : Date.now() + intervalSec * 1000,
-            };
-          })
-        : [],
-      selectedPartyIds: Array.isArray(parsed.selectedPartyIds) ? parsed.selectedPartyIds : [],
-      breedSuccessCount: Number(parsed.breedSuccessCount ?? 0),
-      breedFailCount: Number(parsed.breedFailCount ?? 0),
-      bossClears: parsed.bossClears ?? {},
-      gearInventory: Array.isArray(parsed.gearInventory)
-        ? parsed.gearInventory
-            .filter((g) => g && EQUIPMENT_ITEMS[g.defId])
-            .map((g) => ({
-              ...g,
-              quantity: Math.max(1, Math.floor(Number(g.quantity ?? 1) || 1)),
-              enhanceLevel: Math.max(
-                0,
-                Math.min(
-                  MAX_GEAR_ENHANCE_LEVEL,
-                  Math.floor(Number(g.enhanceLevel ?? 0) || 0)
-                )
-              ),
-            }))
-        : [],
-      equippedGear: {
-        weaponUid: parsed.equippedGear?.weaponUid ?? null,
-        armorUid: parsed.equippedGear?.armorUid ?? null,
-      },
-    };
-  } catch {
-    return INITIAL_GAME_STATE;
-  }
-}
+// Offline per-account fallback is written only while authenticated.
 
 const BABY_PREFIXES = ['น้อง', 'จิ๋ว', 'ปุ๊กปิ๊ก', 'สายฟ้า', 'เจ้าตัวเล็ก', 'ดาวน้อย'];
 
@@ -469,7 +270,7 @@ type PetsSubTab = 'MANAGE' | 'BREED' | 'MERGE';
 type ShopSubTab = 'SHOP' | 'COSMETICS' | 'INVENTORY' | 'CHARACTER';
 
 export default function App() {
-  const [game, setGame] = useState<GameState>(loadSavedState);
+  const [game, setGame] = useState<GameState>(buildFreshInitialState);
   const [activeTab, setActiveTab] = useState<MainScreenTab>('FARM');
   const [petsSubTab, setPetsSubTab] = useState<PetsSubTab>('MANAGE');
   const [shopSubTab, setShopSubTab] = useState<ShopSubTab>('SHOP');
@@ -496,15 +297,21 @@ export default function App() {
   const [, setLastNpcRewardNote] = useState<string | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState<boolean>(false);
 
-  // Supabase Auth & Cloud Sync State
+  // Supabase Strict Auth Gate & Cloud Sync State
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [pendingAuthEmail, setPendingAuthEmail] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [isHydratingCloud, setIsHydratingCloud] = useState<boolean>(false);
   const [accountRole, setAccountRole] = useState<AccountRole>('user');
+  const [hasCharacter, setHasCharacter] = useState<boolean>(false);
+  const [savingCharacter, setSavingCharacter] = useState<boolean>(false);
+  const [characterSaveError, setCharacterSaveError] = useState<string | null>(null);
+  const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
   const [cloudReady, setCloudReady] = useState<boolean>(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
   const [showAdminModal, setShowAdminModal] = useState<boolean>(false);
+  const [previewMode, setPreviewMode] = useState<boolean>(() => isLocalPreviewMode());
 
   // Admin / Developer GM Mode State
   const [showGmModal, setShowGmModal] = useState<boolean>(false);
@@ -522,60 +329,162 @@ export default function App() {
   const lastHydratedUidRef = useRef<string | null>(null);
   const latestGameRef = useRef(game);
   latestGameRef.current = game;
+  const applyAdminMaxOutRef = useRef<(prev: GameState, overrideCharacter?: CharacterConfig) => GameState>(
+    (prev) => prev
+  );
 
-  // Listen to Supabase Auth session and hydrate cloud farm save on login
+  // Strictly block all game loops, menus, and Canvas until Auth + Cloud + Character are verified
+  const isGamePlayable = Boolean(authReady && authUser && cloudReady && hasCharacter);
+
+  useEffect(() => {
+    setPreviewMode(isLocalPreviewMode());
+    return subscribeLocalPreviewMode(setPreviewMode);
+  }, []);
+
+  // Listen to Supabase Auth session (with automatic localStorage preview fallback on Failed to fetch)
   const hydrateCloudForUser = useCallback(async (user: User | null) => {
     setCloudError(null);
+    setCharacterSaveError(null);
     if (!user) {
       lastHydratedUidRef.current = null;
       setCloudReady(false);
+      setIsHydratingCloud(false);
+      setHasCharacter(false);
       setAccountRole('user');
+      setGame(buildFreshInitialState());
+      setActiveTab('FARM');
+      setNpcCustomer(null);
       return;
     }
 
+    setIsHydratingCloud(true);
     try {
-      const { role, farmState } = await syncUserAndLoadFarm(user, latestGameRef.current);
+      const { role, hasCharacter: loadedHasChar, farmState } = await syncUserAndLoadFarm(
+        user,
+        (base) => applyAdminMaxOutRef.current(base)
+      );
       skipNextCloudSaveRef.current = true;
       setAccountRole(role);
+      setHasCharacter(loadedHasChar);
       setGame(farmState);
       setCloudReady(true);
       setPendingAuthEmail(null);
+      setActiveTab('FARM');
+      setNextNpcAtMs(Date.now() + 6000);
       setStatusMessage(
-        `เชื่อมต่อบัญชี ${user.email ?? ''} แล้ว · โหลดและบันทึกข้อมูลลง Supabase อัตโนมัติ`
+        isLocalPreviewMode()
+          ? `เชื่อมต่อบัญชี ${user.email ?? ''} แล้ว (โหมดทดสอบออฟไลน์ - Preview Mode)`
+          : `เชื่อมต่อบัญชี ${user.email ?? ''} แล้ว · บันทึกข้อมูลลงตาราง player_saves อัตโนมัติ`
       );
     } catch (err) {
       setCloudReady(false);
+      setHasCharacter(false);
       setCloudError(err instanceof Error ? err.message : 'ไม่สามารถโหลดข้อมูลจาก Supabase ได้');
+    } finally {
+      setIsHydratingCloud(false);
     }
   }, []);
 
   useEffect(() => {
     let active = true;
 
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      const user = data.session?.user ?? null;
-      setAuthUser(user);
-      setAuthReady(true);
-      if (user && lastHydratedUidRef.current !== user.id) {
-        lastHydratedUidRef.current = user.id;
-        void hydrateCloudForUser(user);
-      }
-    });
+    const restoreSession = async () => {
+      try {
+        const { data, error } = await sb.auth.getSession();
+        if (!active) return;
+        if (error && isNetworkOrFetchError(error)) {
+          const localSess = getLocalSession();
+          if (localSess?.user) {
+            setLocalPreviewMode(true);
+            setAuthUser(localSess.user);
+            setAuthReady(true);
+            if (lastHydratedUidRef.current !== localSess.user.id) {
+              lastHydratedUidRef.current = localSess.user.id;
+              void hydrateCloudForUser(localSess.user);
+            }
+            return;
+          }
+        }
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+        const remoteUser = data?.session?.user ?? null;
+        if (remoteUser) {
+          setLocalPreviewMode(false);
+          setAuthUser(remoteUser);
+          setAuthReady(true);
+          if (lastHydratedUidRef.current !== remoteUser.id) {
+            lastHydratedUidRef.current = remoteUser.id;
+            void hydrateCloudForUser(remoteUser);
+          }
+          return;
+        }
+
+        const localSess = getLocalSession();
+        if (localSess?.user) {
+          setLocalPreviewMode(true);
+          setAuthUser(localSess.user);
+          setAuthReady(true);
+          if (lastHydratedUidRef.current !== localSess.user.id) {
+            lastHydratedUidRef.current = localSess.user.id;
+            void hydrateCloudForUser(localSess.user);
+          }
+          return;
+        }
+
+        setAuthUser(null);
+        setAuthReady(true);
+      } catch (err) {
+        if (!active) return;
+        if (isNetworkOrFetchError(err)) {
+          const localSess = getLocalSession();
+          if (localSess?.user) {
+            setLocalPreviewMode(true);
+            setAuthUser(localSess.user);
+            setAuthReady(true);
+            if (lastHydratedUidRef.current !== localSess.user.id) {
+              lastHydratedUidRef.current = localSess.user.id;
+              void hydrateCloudForUser(localSess.user);
+            }
+            return;
+          }
+        }
+        setAuthUser(null);
+        setAuthReady(true);
+      }
+    };
+
+    void restoreSession();
+
+    const { data: authListener } = sb.auth.onAuthStateChange((event, session) => {
       if (!active) return;
-      const user = session?.user ?? null;
-      setAuthUser(user);
-      setAuthReady(true);
-      if (event === 'SIGNED_OUT' || !user) {
+      const remoteUser = session?.user ?? null;
+      if (event === 'SIGNED_OUT') {
+        clearLocalSession();
+        setLocalPreviewMode(false);
+        setAuthUser(null);
+        setAuthReady(true);
         lastHydratedUidRef.current = null;
         void hydrateCloudForUser(null);
         return;
       }
-      if (lastHydratedUidRef.current !== user.id) {
-        lastHydratedUidRef.current = user.id;
-        void hydrateCloudForUser(user);
+
+      if (!remoteUser) {
+        const localSess = getLocalSession();
+        if (localSess?.user) {
+          return;
+        }
+        setAuthUser(null);
+        setAuthReady(true);
+        lastHydratedUidRef.current = null;
+        void hydrateCloudForUser(null);
+        return;
+      }
+
+      setLocalPreviewMode(false);
+      setAuthUser(remoteUser);
+      setAuthReady(true);
+      if (lastHydratedUidRef.current !== remoteUser.id) {
+        lastHydratedUidRef.current = remoteUser.id;
+        void hydrateCloudForUser(remoteUser);
       }
     });
 
@@ -585,41 +494,78 @@ export default function App() {
     };
   }, [hydrateCloudForUser]);
 
-  // Persist locally as offline fallback
+  // Persist per-user offline fallback only while logged in and active
   useEffect(() => {
+    if (!isGamePlayable || !authUser) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(game));
+      window.localStorage.setItem(`${STORAGE_KEY_PREFIX}${authUser.id}`, JSON.stringify(game));
     } catch {
       // Ignore storage quota errors
     }
-  }, [game]);
+  }, [game, isGamePlayable, authUser]);
 
-  // Auto-save coins (gold), inventory, and plots to Supabase whenever player plants, waters, harvests, or buys/sells
+  // Auto-save game_data to Supabase player_saves immediately on changes (upgrades, gacha, dungeon clears, farm actions)
   useEffect(() => {
-    if (!authReady || !cloudReady || !authUser) return;
+    if (!isGamePlayable || !authUser) return;
     if (skipNextCloudSaveRef.current) {
       skipNextCloudSaveRef.current = false;
       return;
     }
+
+    const username =
+      typeof authUser.user_metadata?.username === 'string'
+        ? authUser.user_metadata.username
+        : undefined;
 
     const timer = window.setTimeout(() => {
       void saveFarmStateToCloud(
         authUser.id,
         accountRole,
         game,
-        authUser.email ?? undefined
+        authUser.email ?? undefined,
+        true,
+        username
       )
         .then(() => setCloudError(null))
         .catch((err) => {
           setCloudError(err instanceof Error ? err.message : 'บันทึกข้อมูลลง Supabase ไม่สำเร็จ');
         });
-    }, 150);
+    }, 250);
 
     return () => window.clearTimeout(timer);
-  }, [game, authReady, cloudReady, authUser, accountRole]);
+  }, [game, isGamePlayable, authUser, accountRole]);
 
-  // Precision timer tick whenever any plot is GROWING, fruit tree is ripening, or pen pets are producing
+  // Periodic Cloud Auto-Save every 15 seconds while in-game
   useEffect(() => {
+    if (!isGamePlayable || !authUser) return;
+
+    const interval = window.setInterval(() => {
+      const username =
+        typeof authUser.user_metadata?.username === 'string'
+          ? authUser.user_metadata.username
+          : undefined;
+
+      void saveFarmStateToCloud(
+        authUser.id,
+        accountRole,
+        latestGameRef.current,
+        authUser.email ?? undefined,
+        true,
+        username
+      )
+        .then(() => setCloudError(null))
+        .catch((err) => {
+          setCloudError(err instanceof Error ? err.message : 'บันทึกอัตโนมัติ (15 วิ) ไม่สำเร็จ');
+        });
+    }, 15000);
+
+    return () => window.clearInterval(interval);
+  }, [isGamePlayable, authUser, accountRole]);
+
+  // Precision timer tick whenever any plot is GROWING, fruit tree is ripening, or pen pets are producing (gated by isGamePlayable)
+  useEffect(() => {
+    if (!isGamePlayable) return;
+
     const checkHasPending = (
       entities: MapEntity[],
       pets: OffspringAnimal[],
@@ -674,10 +620,12 @@ export default function App() {
     }, 150);
 
     return () => window.clearInterval(interval);
-  }, [game.mapEntities, game.offspring]);
+  }, [isGamePlayable, game.mapEntities, game.offspring]);
 
-  // AI NPC Customer 20-second arrival & waiting countdown loop in the live world
+  // AI NPC Customer 20-second arrival & waiting countdown loop (gated by isGamePlayable)
   useEffect(() => {
+    if (!isGamePlayable) return;
+
     const tickNpc = () => {
       const current = Date.now();
       setNowMs(current);
@@ -696,19 +644,20 @@ export default function App() {
 
     const interval = window.setInterval(tickNpc, 1000);
     return () => window.clearInterval(interval);
-  }, [npcCustomer, nextNpcAtMs]);
+  }, [isGamePlayable, npcCustomer, nextNpcAtMs]);
 
   // Return to main Farm View with Escape key
   useEffect(() => {
-    if (activeTab === 'FARM') return;
+    if (!isGamePlayable || activeTab === 'FARM') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setActiveTab('FARM');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab]);
+  }, [isGamePlayable, activeTab]);
 
   useEffect(() => {
+    if (!isGamePlayable) return;
     const current = Date.now();
     setNowMs(current);
     setGame((prev) => {
@@ -733,7 +682,7 @@ export default function App() {
         plots: syncPlotsFromEntities(nextEntities),
       };
     });
-  }, []);
+  }, [isGamePlayable]);
 
   const pushPopup = useCallback(
     (targetId: string, text: string, tone: FloatingPopup['tone']) => {
@@ -753,38 +702,121 @@ export default function App() {
   };
 
   const handleVerifiedRefresh = async () => {
-    const { data } = await supabase.auth.getSession();
-    const user = data.session?.user ?? null;
-    if (user) {
+    try {
+      const { data } = await sb.auth.getSession();
+      const user = data.session?.user ?? null;
+      if (user) {
+        lastHydratedUidRef.current = user.id;
+        setAuthUser(user);
+        setPendingAuthEmail(null);
+        setShowAuthModal(false);
+        await hydrateCloudForUser(user);
+      }
+    } catch {
+      // Ignore transient refresh errors
+    }
+  };
+
+  const handleLocalAuthSuccess = useCallback(
+    (user: User) => {
+      setLocalPreviewMode(true);
       lastHydratedUidRef.current = user.id;
       setAuthUser(user);
+      setAuthReady(true);
       setPendingAuthEmail(null);
       setShowAuthModal(false);
-      await hydrateCloudForUser(user);
+      void hydrateCloudForUser(user);
+    },
+    [hydrateCloudForUser]
+  );
+
+  const handleConfirmCreateCharacter = async () => {
+    if (!authUser) return;
+    setSavingCharacter(true);
+    setCharacterSaveError(null);
+    try {
+      const current = latestGameRef.current;
+      const cleanChar: CharacterConfig = {
+        ...current.character,
+        name: current.character.name.trim() || 'นักทำฟาร์ม',
+      };
+      const nextState: GameState =
+        cleanChar.name === 'ADMINTEST' && !current.isAdminMode
+          ? applyAdminMaxOutRef.current(current, cleanChar)
+          : { ...current, character: cleanChar };
+      const username =
+        typeof authUser.user_metadata?.username === 'string'
+          ? authUser.user_metadata.username
+          : undefined;
+
+      await confirmCharacterCreationInCloud(
+        authUser.id,
+        nextState,
+        authUser.email ?? undefined,
+        username
+      );
+      skipNextCloudSaveRef.current = true;
+      setGame(nextState);
+      setHasCharacter(true);
+      setActiveTab('FARM');
+      farmSound.playBreedSuccess();
+    } catch (err) {
+      setCharacterSaveError(
+        err instanceof Error ? err.message : 'ไม่สามารถบันทึกตัวละครลง Supabase ได้'
+      );
+    } finally {
+      setSavingCharacter(false);
     }
   };
 
   const handleSignOut = async () => {
-    if (authUser && cloudReady) {
-      try {
-        await saveFarmStateToCloud(
-          authUser.id,
-          accountRole,
-          latestGameRef.current,
-          authUser.email ?? undefined
-        );
-      } catch {
-        // Proceed with sign-out even if final flush fails
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      if (authUser && cloudReady) {
+        const username =
+          typeof authUser.user_metadata?.username === 'string'
+            ? authUser.user_metadata.username
+            : undefined;
+        try {
+          await saveFarmStateToCloud(
+            authUser.id,
+            accountRole,
+            latestGameRef.current,
+            authUser.email ?? undefined,
+            hasCharacter,
+            username
+          );
+        } catch {
+          // Proceed with sign-out even if final flush fails
+        }
       }
+      clearLocalSession();
+      setLocalPreviewMode(false);
+      try {
+        await sb.auth.signOut();
+      } catch {
+        // Ignore network errors on signOut in offline preview mode
+      }
+    } finally {
+      lastHydratedUidRef.current = null;
+      setAuthUser(null);
+      setPendingAuthEmail(null);
+      setCloudReady(false);
+      setHasCharacter(false);
+      setAccountRole('user');
+      setShowAdminModal(false);
+      setShowAdminToolsPanel(false);
+      setShowGmModal(false);
+      setShowHouseModal(false);
+      setShowHelpModal(false);
+      setShowResetConfirm(false);
+      setActiveTab('FARM');
+      setNpcCustomer(null);
+      setGame(buildFreshInitialState());
+      setIsLoggingOut(false);
+      setStatusMessage('ออกจากระบบแล้ว · เข้าสู่ระบบเพื่อซิงค์ข้อมูลกับ Supabase');
     }
-    await supabase.auth.signOut();
-    lastHydratedUidRef.current = null;
-    setAuthUser(null);
-    setPendingAuthEmail(null);
-    setCloudReady(false);
-    setAccountRole('user');
-    setShowAdminModal(false);
-    setStatusMessage('ออกจากระบบแล้ว · เข้าสู่ระบบเพื่อซิงค์ข้อมูลกับ Supabase');
   };
 
   // --- Map Movement, Expansion & Construction Handlers ---
@@ -2710,6 +2742,7 @@ export default function App() {
     },
     []
   );
+  applyAdminMaxOutRef.current = applyAdminMaxOut;
 
   const activateAdminMode = useCallback(
     (sourceLabel: string, overrideCharacter?: CharacterConfig) => {
@@ -2752,14 +2785,10 @@ export default function App() {
         remaining[getDungeonClearKey(b.id, tier)] = 5;
       });
     });
-    try {
-      window.localStorage.setItem(
-        'happy_meadow_dungeon_daily_v2',
-        JSON.stringify({ dateKey: today, remaining })
-      );
-    } catch {
-      // Ignore storage error
-    }
+    setGame((prev) => ({
+      ...prev,
+      dungeonDailyTracker: { dateKey: today, remaining },
+    }));
     const nonce = Date.now();
     setAdminDungeonCmd({ nonce, type: 'RESET_DAILY' });
     farmSound.playHarvest();
@@ -2767,14 +2796,10 @@ export default function App() {
   };
 
   const handleAdminWarpTower100 = () => {
-    try {
-      window.localStorage.setItem(
-        'happy_meadow_tower_progress_v1',
-        JSON.stringify({ highestClearedFloor: 100, selectedFloor: 100 })
-      );
-    } catch {
-      // Ignore storage error
-    }
+    setGame((prev) => ({
+      ...prev,
+      towerProgress: { highestClearedFloor: 100, selectedFloor: 100 },
+    }));
     const nonce = Date.now();
     setAdminDungeonCmd({ nonce, type: 'WARP_TOWER_100' });
     farmSound.playBreedSuccess();
@@ -2798,6 +2823,18 @@ export default function App() {
         : 'เติมเงินสูงสุด 999,999,999,999 บาท เรียบร้อย!'
     );
   };
+
+  const handleTowerProgressChange = useCallback((next: TowerProgressData) => {
+    setGame((prev) => ({ ...prev, towerProgress: next }));
+  }, []);
+
+  const handleDailyTrackerChange = useCallback((next: DailyDungeonTrackerData) => {
+    setGame((prev) => ({ ...prev, dungeonDailyTracker: next }));
+  }, []);
+
+  const handleBattleHistoryChange = useCallback((next: DungeonBattleHistoryRecord[]) => {
+    setGame((prev) => ({ ...prev, dungeonBattleHistory: next }));
+  }, []);
 
   // --- Character Handler ---
   const handleCharacterChange = (next: CharacterConfig) => {
@@ -3724,6 +3761,11 @@ export default function App() {
         },
       };
     });
+    if (drops.rescuedByHero) {
+      setStatusMessage(
+        `⚡ ปาฏิหาริย์! ผ่านด่าน ${boss.nameTh} โดยการช่วยเหลือจาก ${drops.rescuedByHero} (999,999,999! CRITICAL)`
+      );
+    }
   };
 
   const handleOpenTowerPetBox = useCallback(
@@ -3832,8 +3874,79 @@ export default function App() {
     SHOP: 'ร้านค้า, กล่องสุ่ม 100M & แฟชั่น',
   };
 
+  const previewModeCornerBadge = previewMode ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`pointer-events-none fixed right-3 z-[60] rounded-lg border border-amber-300/80 bg-[#FFFDF7]/90 px-2.5 py-1 text-[11px] font-semibold text-[#7A5E42] shadow-sm ${
+        isGamePlayable ? 'top-[62px]' : 'bottom-3'
+      }`}
+    >
+      (โหมดทดสอบออฟไลน์ - Preview Mode)
+    </div>
+  ) : null;
+
+  // STRICT AUTH GATE: When unauthenticated or cloud save is not ready, hide game Canvas & menus completely and show ONLY Full-Screen Auth Screen
+  if (!authReady || !authUser || !cloudReady) {
+    return (
+      <>
+        <div style={{ display: 'none' }} aria-hidden="true" data-game-locked="auth" />
+        <AuthModal
+          fullScreenGate
+          isCheckingSession={!authReady}
+          isHydratingCloud={isHydratingCloud}
+          cloudError={cloudError}
+          currentUser={authUser}
+          pendingEmail={pendingAuthEmail}
+          onPendingEmailChange={setPendingAuthEmail}
+          onClose={() => setShowAuthModal(false)}
+          onVerifiedRefresh={handleVerifiedRefresh}
+          onLocalAuthSuccess={handleLocalAuthSuccess}
+          onRetryCloudLoad={authUser ? () => hydrateCloudForUser(authUser) : undefined}
+          onForceSignOut={authUser ? handleSignOut : undefined}
+        />
+        {previewModeCornerBadge}
+      </>
+    );
+  }
+
+  // NEW ACCOUNT GATE: If has_character is false, render ONLY Character Creation screen until confirmed
+  if (!hasCharacter) {
+    const accountDisplay =
+      (typeof authUser.user_metadata?.username === 'string' &&
+        authUser.user_metadata.username) ||
+      authUser.email ||
+      'ผู้เล่น';
+    return (
+      <>
+        <div style={{ display: 'none' }} aria-hidden="true" data-game-locked="character" />
+        <CharacterStudio
+          creationMode
+          character={game.character}
+          hasBreeders={Boolean(game.fatherBreeder && game.motherBreeder)}
+          userLabel={accountDisplay}
+          isAdminAccount={Boolean(game.isAdminMode || accountRole === 'admin')}
+          savingCharacter={savingCharacter}
+          saveError={characterSaveError}
+          onChange={handleCharacterChange}
+          onConfirmCreateCharacter={handleConfirmCreateCharacter}
+          onLogout={handleSignOut}
+          onGoToFarm={() => void handleConfirmCreateCharacter()}
+          onGoToRanch={() => void handleConfirmCreateCharacter()}
+        />
+        {previewModeCornerBadge}
+      </>
+    );
+  }
+
+  const accountLabel =
+    (typeof authUser.user_metadata?.username === 'string' && authUser.user_metadata.username) ||
+    authUser.email ||
+    '';
+
   return (
     <div className="relative w-screen h-screen overflow-hidden select-none bg-[#527C3E] text-[#2B241D]">
+      {previewModeCornerBadge}
       {/* Default Main Screen: Fullscreen 2.5D/3D Farm Zone Only */}
       <GridFarmMap
         character={game.character}
@@ -3895,6 +4008,9 @@ export default function App() {
             setShowGmModal(true);
           }
         }}
+        onLogout={handleSignOut}
+        isLoggingOut={isLoggingOut}
+        playerAccountLabel={accountLabel}
       />
 
       {/* Discreet Cloud Sync Error Banner (only rendered if an error happens) */}
@@ -4210,6 +4326,14 @@ export default function App() {
                   onPlayHeal={() => farmSound.playHeal()}
                   onPlayVictory={() => farmSound.playBreedSuccess()}
                   onPlayFail={() => farmSound.playBreedFail()}
+                  onPlayDivineRescueIntro={() => farmSound.playDivineRescueIntro()}
+                  onPlayDivineBeam={() => farmSound.playDivineBeam()}
+                  savedTowerProgress={game.towerProgress}
+                  onTowerProgressChange={handleTowerProgressChange}
+                  savedDailyTracker={game.dungeonDailyTracker}
+                  onDailyTrackerChange={handleDailyTrackerChange}
+                  savedBattleHistory={game.dungeonBattleHistory}
+                  onBattleHistoryChange={handleBattleHistoryChange}
                   adminCommand={adminDungeonCmd}
                 />
               )}

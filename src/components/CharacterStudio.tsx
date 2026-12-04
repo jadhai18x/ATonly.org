@@ -1,5 +1,13 @@
 import React from 'react';
-import { Shuffle, Sparkles, Sprout, Heart } from 'lucide-react';
+import {
+  CheckCircle2,
+  Heart,
+  LogOut,
+  ShieldCheck,
+  Shuffle,
+  Sparkles,
+  Sprout,
+} from 'lucide-react';
 import {
   CharacterConfig,
   Gender,
@@ -12,7 +20,14 @@ import { CharacterAvatar } from './CharacterArtwork';
 interface CharacterStudioProps {
   character: CharacterConfig;
   hasBreeders: boolean;
+  creationMode?: boolean;
+  userLabel?: string;
+  isAdminAccount?: boolean;
+  savingCharacter?: boolean;
+  saveError?: string | null;
   onChange: (next: CharacterConfig) => void;
+  onConfirmCreateCharacter?: () => void;
+  onLogout?: () => void;
   onGoToFarm: () => void;
   onGoToRanch: () => void;
 }
@@ -64,7 +79,14 @@ const HATS: { id: HatId; label: string }[] = [
 export const CharacterStudio: React.FC<CharacterStudioProps> = ({
   character,
   hasBreeders,
+  creationMode = false,
+  userLabel,
+  isAdminAccount = false,
+  savingCharacter = false,
+  saveError = null,
   onChange,
+  onConfirmCreateCharacter,
+  onLogout,
   onGoToFarm,
   onGoToRanch,
 }) => {
@@ -99,9 +121,9 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
     });
   };
 
-  return (
+  const studioContent = (
     <section
-      aria-label="หน้าตัวละครและแต่งตัว"
+      aria-label={creationMode ? 'หน้าสร้างตัวละครใหม่' : 'หน้าตัวละครและแต่งตัว'}
       className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)] items-start"
     >
       {/* Left: Live 2.5D Character Showcase Card */}
@@ -109,7 +131,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div>
             <h1 className="font-display text-lg font-bold text-[#3B2818]">
-              ตัวละครของคุณ
+              {creationMode ? 'สร้างตัวละครของคุณ' : 'ตัวละครของคุณ'}
             </h1>
             <p className="text-xs text-[#7A5E42]">
               เพศ{character.gender === 'female' ? 'หญิง' : 'ชาย'} · ชาวไร่ประจำฟาร์มสุขใจ
@@ -137,28 +159,50 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
           </div>
         </div>
 
-        {/* Quick Navigation CTAs */}
-        <div className="mt-5 flex flex-col gap-2.5">
-          <button
-            type="button"
-            onClick={onGoToRanch}
-            className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-amber-950 transition-colors hover:bg-amber-400 cursor-pointer"
-          >
-            <Heart className="h-4 w-4" />
-            <span>
-              {hasBreeders ? 'ไปคอกสัตว์และผสมพันธุ์' : 'เลือกพ่อแม่พันธุ์สัตว์เริ่มต้น'}
-            </span>
-          </button>
+        {creationMode ? (
+          <div className="mt-5 space-y-2.5">
+            {saveError && (
+              <p className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {saveError}
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={savingCharacter}
+              onClick={onConfirmCreateCharacter}
+              className="inline-flex w-full min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>
+                {savingCharacter
+                  ? 'กำลังบันทึกตัวละคร...'
+                  : 'ยืนยันสร้างตัวละคร & เข้าสู่ฟาร์ม'}
+              </span>
+            </button>
+          </div>
+        ) : (
+          <div className="mt-5 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={onGoToRanch}
+              className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-amber-950 transition-colors hover:bg-amber-400 cursor-pointer"
+            >
+              <Heart className="h-4 w-4" />
+              <span>
+                {hasBreeders ? 'ไปคอกสัตว์และผสมพันธุ์' : 'เลือกพ่อแม่พันธุ์สัตว์เริ่มต้น'}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onGoToFarm}
-            className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#D8C3A5] bg-[#FAF4EA] px-4 py-2.5 text-sm font-semibold text-[#4A3525] transition-colors hover:bg-[#EFE3D2] cursor-pointer"
-          >
-            <Sprout className="h-4 w-4 text-emerald-700" />
-            <span>ไปปลูกผักทำฟาร์ม (6 แปลง)</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={onGoToFarm}
+              className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#D8C3A5] bg-[#FAF4EA] px-4 py-2.5 text-sm font-semibold text-[#4A3525] transition-colors hover:bg-[#EFE3D2] cursor-pointer"
+            >
+              <Sprout className="h-4 w-4 text-emerald-700" />
+              <span>ไปปลูกผักทำฟาร์ม</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Right: Dress-Up & Gender Studio */}
@@ -366,5 +410,53 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
         </div>
       </div>
     </section>
+  );
+
+  if (!creationMode) {
+    return studioContent;
+  }
+
+  return (
+    <main
+      aria-label="หน้าต่างสร้างตัวละครเริ่มต้น"
+      className="fixed inset-0 z-50 overflow-y-auto bg-gradient-to-b from-[#E5F6D3] via-[#F2F7E9] to-[#DFECCF] p-4 sm:p-8"
+    >
+      <div className="mx-auto w-full max-w-[1120px] space-y-5">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DFCBB0] bg-[#FFFDF7] px-5 py-3.5 shadow-sm">
+          <div>
+            <div className="flex items-center gap-2">
+              <Sprout className="h-5 w-5 text-emerald-700" />
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#3B2818]">
+                ยินดีต้อนรับสู่ฟาร์มตามใจฉัน! สร้างตัวละครเริ่มต้นของคุณ
+              </h2>
+              {isAdminAccount && (
+                <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-300">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>โหมด ADMIN พร้อมใช้งาน</span>
+                </span>
+              )}
+            </div>
+            {userLabel && (
+              <p className="mt-0.5 text-xs text-[#7A5E42]">
+                บัญชีผู้เล่น: <strong className="text-[#3B2818]">{userLabel}</strong> · เลือกเพศและแต่งตัวแล้วกดยืนยันเพื่อเข้าสู่ฟาร์ม
+              </p>
+            )}
+          </div>
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-3.5 py-1.5 text-xs font-bold text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>ออกจากระบบ</span>
+            </button>
+          )}
+        </header>
+
+        {studioContent}
+      </div>
+    </main>
   );
 };

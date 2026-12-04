@@ -33,6 +33,8 @@ import {
   DUNGEON_BOSSES,
   DUNGEON_TIERS,
   DUNGEON_TIER_ORDER,
+  DailyDungeonTrackerData,
+  DungeonBattleHistoryRecord,
   DungeonTier,
   EQUIPMENT_DUNGEON_BOSSES,
   EQUIPMENT_ITEMS,
@@ -53,6 +55,7 @@ import {
   TowerBossSpecialSkillId,
   TowerEnemyTemplate,
   TowerFloorConfig,
+  TowerProgressData,
   computeDungeonDamage,
   formatCompactNumber,
   getDungeonClearKey,
@@ -66,6 +69,7 @@ import { AnimalSprite, BossSprite, GearSprite, TowerMonsterSprite } from './Anim
 import { BattleVfxBurst, BattleVfxCanvas, BattleVfxKind } from './BattleVfxCanvas';
 import { CharacterWithCosmetics } from './CharacterAuraOverlay';
 import { EquipmentGearPanel } from './EquipmentGearPanel';
+import { MahathepBankSprite } from './MahathepBankArtwork';
 
 export interface BossLootDrops {
   actualCoins?: number;
@@ -81,6 +85,7 @@ export interface BossLootDrops {
   gearDefIds: string[];
   towerPetBoxes?: number;
   towerFloor?: number;
+  rescuedByHero?: string;
 }
 
 interface CombatUnit {
@@ -107,11 +112,26 @@ interface CombatUnit {
 interface FloatingDmgEntry {
   id: string;
   target: 'boss' | 'team';
-  kind: 'normal' | 'crit' | 'poison' | 'heal';
+  kind: 'normal' | 'crit' | 'poison' | 'heal' | 'rainbow_crit';
   text: string;
   subLabel?: string;
   xOffsetPct: number;
   yOffsetPx: number;
+}
+
+interface SecretRescueState {
+  stage: 'CUTIN' | 'BEAM';
+  mode: 'BOSS' | 'TOWER';
+  targetName: string;
+}
+
+interface DungeonBattleRecord {
+  id: string;
+  timestamp: number;
+  modeLabel: string;
+  targetName: string;
+  outcome: 'VICTORY' | 'DEFEAT';
+  note?: string;
 }
 
 type DungeonSubTab =
@@ -140,6 +160,19 @@ const DAILY_LIMIT_STORAGE_KEY = 'happy_meadow_dungeon_daily_v2';
 const LEGACY_DAILY_LIMIT_STORAGE_KEY = 'happy_meadow_dungeon_daily_v1';
 const SELECTED_TIER_STORAGE_KEY = 'happy_meadow_dungeon_tier_v1';
 const TOWER_PROGRESS_STORAGE_KEY = 'happy_meadow_tower_progress_v1';
+const BATTLE_HISTORY_STORAGE_KEY = 'happy_meadow_dungeon_history_v1';
+
+function loadBattleHistory(): DungeonBattleRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(BATTLE_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as DungeonBattleRecord[]).slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
 
 function loadTowerProgress(): TowerProgressState {
   if (typeof window === 'undefined') {
@@ -292,6 +325,14 @@ interface DungeonArenaProps {
   onPlayHeal: () => void;
   onPlayVictory: () => void;
   onPlayFail: () => void;
+  onPlayDivineRescueIntro?: () => void;
+  onPlayDivineBeam?: () => void;
+  savedTowerProgress?: TowerProgressData;
+  onTowerProgressChange?: (next: TowerProgressData) => void;
+  savedDailyTracker?: DailyDungeonTrackerData;
+  onDailyTrackerChange?: (next: DailyDungeonTrackerData) => void;
+  savedBattleHistory?: DungeonBattleHistoryRecord[];
+  onBattleHistoryChange?: (next: DungeonBattleHistoryRecord[]) => void;
   adminCommand?: { nonce: number; type: 'RESET_DAILY' | 'WARP_TOWER_100' } | null;
 }
 
@@ -604,6 +645,14 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   onPlayHeal,
   onPlayVictory,
   onPlayFail,
+  onPlayDivineRescueIntro,
+  onPlayDivineBeam,
+  savedTowerProgress,
+  onTowerProgressChange,
+  savedDailyTracker,
+  onDailyTrackerChange,
+  savedBattleHistory,
+  onBattleHistoryChange,
   adminCommand = null,
 }) => {
   const [subTab, setSubTab] = useState<DungeonSubTab>('MAIN_DUNGEON');
@@ -611,10 +660,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const [selectedBossId, setSelectedBossId] = useState<string>(DUNGEON_BOSSES[0].id);
   const [activeBattleMode, setActiveBattleMode] = useState<'BOSS' | 'TOWER'>('BOSS');
   const [activeBattleBoss, setActiveBattleBoss] = useState<BossDef | null>(null);
-  const [towerProgress, setTowerProgress] = useState<TowerProgressState>(loadTowerProgress);
-  const [towerBracket, setTowerBracket] = useState<number>(() =>
-    Math.floor((loadTowerProgress().selectedFloor - 1) / 10)
+  const [towerProgress, setTowerProgress] = useState<TowerProgressState>(
+    () => savedTowerProgress ?? (onTowerProgressChange ? { highestClearedFloor: 0, selectedFloor: 1 } : loadTowerProgress())
   );
+  const [towerBracket, setTowerBracket] = useState<number>(() => {
+    const initial = savedTowerProgress ?? (onTowerProgressChange ? { highestClearedFloor: 0, selectedFloor: 1 } : loadTowerProgress());
+    return Math.floor((Math.max(1, initial.selectedFloor) - 1) / 10);
+  });
   const [activeTowerFloor, setActiveTowerFloor] = useState<TowerFloorConfig | null>(null);
   const [activeTowerBossSkill, setActiveTowerBossSkill] =
     useState<TowerBossSpecialSkillId | null>(null);
@@ -639,6 +691,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     nonce: number;
     tone: 'gold' | 'crimson' | 'purple';
   } | null>(null);
+  const [secretRescueState, setSecretRescueState] = useState<SecretRescueState | null>(null);
+  const [rescuedThisBattle, setRescuedThisBattle] = useState<boolean>(false);
+  const [battleHistory, setBattleHistory] = useState<DungeonBattleRecord[]>(
+    () => savedBattleHistory ?? (onBattleHistoryChange ? [] : loadBattleHistory())
+  );
   const [lastDrops, setLastDrops] = useState<BossLootDrops>({
     dragonPotions: 0,
     sacredPotions: 0,
@@ -652,13 +709,44 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     gearDefIds: [],
     towerPetBoxes: 0,
   });
-  const [dailyTracker, setDailyTracker] = useState<DailyDungeonTracker>(loadDailyTracker);
+  const [dailyTracker, setDailyTracker] = useState<DailyDungeonTracker>(() => {
+    const today = getLocalDateKey();
+    if (savedDailyTracker && savedDailyTracker.dateKey === today) {
+      return savedDailyTracker;
+    }
+    return onDailyTrackerChange ? buildFreshDailyTracker(today) : loadDailyTracker();
+  });
   const [dailyResetNotice, setDailyResetNotice] = useState<string | null>(null);
 
+  const onTowerProgressChangeRef = useRef(onTowerProgressChange);
+  onTowerProgressChangeRef.current = onTowerProgressChange;
+  const onDailyTrackerChangeRef = useRef(onDailyTrackerChange);
+  onDailyTrackerChangeRef.current = onDailyTrackerChange;
+  const onBattleHistoryChangeRef = useRef(onBattleHistoryChange);
+  onBattleHistoryChangeRef.current = onBattleHistoryChange;
+
   const timerRef = useRef<number | null>(null);
+  const rescueTimersRef = useRef<number[]>([]);
+  const secretRescueTriggeredRef = useRef<boolean>(false);
   const vfxCounterRef = useRef(0);
   const shakeTimerRef = useRef<number | null>(null);
   const flashTimerRef = useRef<number | null>(null);
+
+  const clearRescueTimers = () => {
+    for (const tid of rescueTimersRef.current) {
+      window.clearTimeout(tid);
+    }
+    rescueTimersRef.current = [];
+  };
+
+  const appendBattleHistory = (entry: Omit<DungeonBattleRecord, 'id' | 'timestamp'>) => {
+    const rec: DungeonBattleRecord = {
+      ...entry,
+      id: `bh-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      timestamp: Date.now(),
+    };
+    setBattleHistory((prev) => [rec, ...prev].slice(0, 20));
+  };
 
   const triggerVfxBurst = (kind: BattleVfxKind) => {
     const id = `vfx-${++vfxCounterRef.current}-${Date.now()}`;
@@ -666,7 +754,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     setVfxBursts((prev) => [...prev.slice(-10), { id, kind, createdAt }]);
     window.setTimeout(() => {
       setVfxBursts((prev) => prev.filter((b) => b.id !== id));
-    }, 1150);
+    }, 1400);
   };
 
   const triggerScreenShake = (intensity: 'light' | 'heavy') => {
@@ -699,7 +787,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     setFloatingDmgs((prev) => [...prev.slice(-14), { ...entry, id }]);
     window.setTimeout(() => {
       setFloatingDmgs((prev) => prev.filter((d) => d.id !== id));
-    }, 1260);
+    }, 1500);
   };
 
   useEffect(() => {
@@ -707,6 +795,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
+      clearRescueTimers();
       if (shakeTimerRef.current !== null) {
         window.clearTimeout(shakeTimerRef.current);
       }
@@ -716,7 +805,26 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     };
   }, []);
 
-  // Persist selected tier & 100-floor tower progress
+  useEffect(() => {
+    if (onBattleHistoryChangeRef.current) {
+      if (
+        savedBattleHistory &&
+        savedBattleHistory.length === battleHistory.length &&
+        savedBattleHistory[0]?.id === battleHistory[0]?.id
+      ) {
+        return;
+      }
+      onBattleHistoryChangeRef.current(battleHistory);
+      return;
+    }
+    try {
+      window.localStorage.setItem(BATTLE_HISTORY_STORAGE_KEY, JSON.stringify(battleHistory));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [battleHistory, savedBattleHistory]);
+
+  // Persist selected tier & 100-floor tower progress into cloud game_data (or localStorage fallback)
   useEffect(() => {
     try {
       window.localStorage.setItem(SELECTED_TIER_STORAGE_KEY, selectedTier);
@@ -726,21 +834,43 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   }, [selectedTier]);
 
   useEffect(() => {
+    if (onTowerProgressChangeRef.current) {
+      if (
+        savedTowerProgress &&
+        savedTowerProgress.highestClearedFloor === towerProgress.highestClearedFloor &&
+        savedTowerProgress.selectedFloor === towerProgress.selectedFloor
+      ) {
+        return;
+      }
+      onTowerProgressChangeRef.current(towerProgress);
+      return;
+    }
     try {
       window.localStorage.setItem(TOWER_PROGRESS_STORAGE_KEY, JSON.stringify(towerProgress));
     } catch {
       // Ignore storage quota errors
     }
-  }, [towerProgress]);
+  }, [towerProgress, savedTowerProgress]);
 
   // Persist daily tracker & auto-reset when crossing midnight
   useEffect(() => {
+    if (onDailyTrackerChangeRef.current) {
+      if (
+        savedDailyTracker &&
+        savedDailyTracker.dateKey === dailyTracker.dateKey &&
+        JSON.stringify(savedDailyTracker.remaining) === JSON.stringify(dailyTracker.remaining)
+      ) {
+        return;
+      }
+      onDailyTrackerChangeRef.current(dailyTracker);
+      return;
+    }
     try {
       window.localStorage.setItem(DAILY_LIMIT_STORAGE_KEY, JSON.stringify(dailyTracker));
     } catch {
       // Ignore storage quota errors
     }
-  }, [dailyTracker]);
+  }, [dailyTracker, savedDailyTracker]);
 
   useEffect(() => {
     const checkDateRollover = () => {
@@ -924,9 +1054,29 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       (u.passiveSkill ?? ANIMAL_SPECIES[u.species].defaultPassive) === 'godsss_omni_double'
   );
 
-  const concludeVictory = (finalParty: CombatUnit[]) => {
+  const concludeVictory = (
+    finalParty: CombatUnit[],
+    rescuedBySecretHero = false
+  ) => {
     const bossToReward = activeBattleBoss ?? selectedBoss;
-    const drops = rollBossDrops(bossToReward, finalParty);
+    const baseDrops = rollBossDrops(bossToReward, finalParty);
+    const drops: BossLootDrops = rescuedBySecretHero
+      ? { ...baseDrops, rescuedByHero: 'มหาเทพแบงค์สุดหล่อ' }
+      : baseDrops;
+    const modeLabel = bossToReward.isExtremeAbyss
+      ? 'นรกอเวจีไร้ที่สิ้นสุด'
+      : bossToReward.isEquipmentDungeon
+      ? 'ดันเจียนอาวุธ & ชุดเกราะ'
+      : 'ดันเจียนบอสหลัก';
+    appendBattleHistory({
+      modeLabel,
+      targetName: bossToReward.nameTh,
+      outcome: 'VICTORY',
+      note: rescuedBySecretHero
+        ? 'ผ่านด่านโดยการช่วยเหลือจาก มหาเทพแบงค์สุดหล่อ'
+        : undefined,
+    });
+    setRescuedThisBattle(rescuedBySecretHero);
     setLastDrops(drops);
     setIsBossTurn(false);
     setPhase('VICTORY');
@@ -969,6 +1119,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    clearRescueTimers();
+    secretRescueTriggeredRef.current = false;
+    setSecretRescueState(null);
+    setRescuedThisBattle(false);
 
     const units: CombatUnit[] = activePartySource.map((o) => {
       const buffedMaxHp = Math.round(o.maxHp * effectivePetHpMult) + gearBonusHp;
@@ -1106,9 +1260,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
 
       const aliveUnits = workingParty.filter((u) => u.hp > 0);
       if (aliveUnits.length === 0) {
-        setIsBossTurn(false);
-        setPhase('DEFEAT');
-        onPlayFail();
+        triggerDefeatOrSecretRescue('BOSS', workingParty, null);
         return;
       }
 
@@ -1434,11 +1586,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       }
 
       const stillAlive = nextParty.some((u) => u.hp > 0);
-      setIsBossTurn(false);
       if (!stillAlive) {
-        setPhase('DEFEAT');
-        onPlayFail();
+        triggerDefeatOrSecretRescue('BOSS', nextParty, null);
+        return;
       }
+      setIsBossTurn(false);
     }, 520);
   };
 
@@ -1686,8 +1838,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     }
 
     if (nextAliveAfterAttack.length === 0) {
-      setPhase('DEFEAT');
-      onPlayFail();
+      triggerDefeatOrSecretRescue('BOSS', nextPartyAfterAttack, null);
       return;
     }
 
@@ -1727,7 +1878,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
 
   const concludeTowerVictory = (
     finalParty: CombatUnit[],
-    floorCfg: TowerFloorConfig
+    floorCfg: TowerFloorConfig,
+    rescuedBySecretHero = false
   ) => {
     const hasGodSSSCoinBoost = finalParty.some(
       (u) =>
@@ -1760,6 +1912,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       gearDefIds: floorCfg.dropGearDefIds,
       towerPetBoxes: floorCfg.rewardTowerPetBoxes,
       towerFloor: floorCfg.floor,
+      ...(rescuedBySecretHero ? { rescuedByHero: 'มหาเทพแบงค์สุดหล่อ' } : {}),
     };
 
     const syntheticTowerBoss: BossDef = {
@@ -1804,6 +1957,15 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       };
     });
 
+    appendBattleHistory({
+      modeLabel: `หอคอย 100 ชั้น · ชั้นที่ ${floorCfg.floor}`,
+      targetName: floorCfg.titleTh,
+      outcome: 'VICTORY',
+      note: rescuedBySecretHero
+        ? 'ผ่านด่านโดยการช่วยเหลือจาก มหาเทพแบงค์สุดหล่อ'
+        : undefined,
+    });
+    setRescuedThisBattle(rescuedBySecretHero);
     setLastDrops(drops);
     setLastHatchedBoxPet(null);
     setIsBossTurn(false);
@@ -1816,6 +1978,103 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     );
   };
 
+  const triggerDefeatOrSecretRescue = (
+    mode: 'BOSS' | 'TOWER',
+    finalParty: CombatUnit[],
+    towerFloorCfg: TowerFloorConfig | null
+  ) => {
+    const targetName =
+      mode === 'TOWER' && towerFloorCfg
+        ? `ชั้นที่ ${towerFloorCfg.floor} (${towerFloorCfg.titleTh})`
+        : (activeBattleBoss ?? selectedBoss).nameTh;
+    const modeLabel =
+      mode === 'TOWER' && towerFloorCfg
+        ? `หอคอย 100 ชั้น · ชั้นที่ ${towerFloorCfg.floor}`
+        : (activeBattleBoss ?? selectedBoss).isExtremeAbyss
+        ? 'นรกอเวจีไร้ที่สิ้นสุด'
+        : (activeBattleBoss ?? selectedBoss).isEquipmentDungeon
+        ? 'ดันเจียนอาวุธ & ชุดเกราะ'
+        : 'ดันเจียนบอสหลัก';
+
+    // 10% Secret Rescue Event chance when the final pet falls to 0 HP
+    if (!secretRescueTriggeredRef.current && Math.random() < 0.10) {
+      secretRescueTriggeredRef.current = true;
+      clearRescueTimers();
+      setIsBossTurn(true);
+      setSecretRescueState({ stage: 'CUTIN', mode, targetName });
+      if (onPlayDivineRescueIntro) onPlayDivineRescueIntro();
+      else onPlayVictory();
+      triggerScreenShake('heavy');
+      triggerScreenFlash('gold');
+      setCombatLog((prev) =>
+        [
+          '⚡ ปาฏิหาริย์! มหาเทพแบงค์สุดหล่อ ปรากฏตัวเข้าช่วยเหลือ!',
+          ...prev,
+        ].slice(0, 4)
+      );
+
+      // After 2 seconds: fire massive rainbow obliteration beam -> 999,999,999! (CRITICAL) -> Boss HP = 0
+      const beamTimer = window.setTimeout(() => {
+        setSecretRescueState({ stage: 'BEAM', mode, targetName });
+        if (onPlayDivineBeam) onPlayDivineBeam();
+        else if (onPlayCritHit) onPlayCritHit();
+        else onPlayHit();
+
+        triggerVfxBurst('divine_rainbow_beam');
+        triggerScreenShake('heavy');
+        triggerScreenFlash('gold');
+        setBossHitPulse(true);
+        const pulseTimer = window.setTimeout(() => setBossHitPulse(false), 360);
+        rescueTimersRef.current.push(pulseTimer);
+
+        spawnFloatingDmg({
+          target: 'boss',
+          kind: 'rainbow_crit',
+          text: '999,999,999!',
+          subLabel: 'CRITICAL! ⚡ มหาเทพแบงค์สุดหล่อ',
+          xOffsetPct: 50,
+          yOffsetPx: -26,
+        });
+
+        setBossHp(0);
+        if (mode === 'TOWER') {
+          setTowerEnemies((prev) => prev.map((e) => ({ ...e, hp: 0 })));
+        }
+
+        setCombatLog((prev) =>
+          [
+            'ผ่านด่านโดยการช่วยเหลือจาก มหาเทพแบงค์สุดหล่อ',
+            '🌈 มหาเทพแบงค์สุดหล่อ ปล่อยลำแสงทำลายล้าง 999,999,999! (CRITICAL)',
+            ...prev,
+          ].slice(0, 4)
+        );
+      }, 2000);
+
+      // Finish rescue transition & award full stage rewards
+      const finishTimer = window.setTimeout(() => {
+        setSecretRescueState(null);
+        if (mode === 'TOWER' && towerFloorCfg) {
+          concludeTowerVictory(finalParty, towerFloorCfg, true);
+        } else {
+          concludeVictory(finalParty, true);
+        }
+      }, 3400);
+
+      rescueTimersRef.current.push(beamTimer, finishTimer);
+      return;
+    }
+
+    // 90% normal defeat
+    appendBattleHistory({
+      modeLabel,
+      targetName,
+      outcome: 'DEFEAT',
+    });
+    setIsBossTurn(false);
+    setPhase('DEFEAT');
+    onPlayFail();
+  };
+
   const startTowerBattle = (overrideFloor?: number) => {
     if (activePartySource.length === 0) return;
     const requestedFloor = overrideFloor ?? towerProgress.selectedFloor;
@@ -1826,6 +2085,10 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    clearRescueTimers();
+    secretRescueTriggeredRef.current = false;
+    setSecretRescueState(null);
+    setRescuedThisBattle(false);
 
     const units: CombatUnit[] = activePartySource.map((o) => {
       const buffedMaxHp = Math.round(o.maxHp * effectivePetHpMult) + gearBonusHp;
@@ -1978,9 +2241,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
 
       const alivePets = workingParty.filter((u) => u.hp > 0);
       if (alivePets.length === 0) {
-        setIsBossTurn(false);
-        setPhase('DEFEAT');
-        onPlayFail();
+        triggerDefeatOrSecretRescue('TOWER', workingParty, floorCfg);
         return;
       }
 
@@ -2205,11 +2466,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         return;
       }
 
-      setIsBossTurn(false);
       if (nextAlivePets.length === 0) {
-        setPhase('DEFEAT');
-        onPlayFail();
+        triggerDefeatOrSecretRescue('TOWER', nextParty, floorCfg);
+        return;
       }
+      setIsBossTurn(false);
     }, 520);
   };
 
@@ -2458,9 +2719,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     }
 
     if (aliveAfterReflect.length === 0) {
-      setIsBossTurn(false);
-      setPhase('DEFEAT');
-      onPlayFail();
+      triggerDefeatOrSecretRescue('TOWER', updatedPartyAfterReflect, activeTowerFloor);
       return;
     }
 
@@ -3692,7 +3951,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setPhase('PREP')}
+              onClick={() => {
+                clearRescueTimers();
+                setSecretRescueState(null);
+                setPhase('PREP');
+              }}
               className="min-h-[38px] rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-3.5 py-1.5 text-xs font-semibold text-[#5C4028] hover:bg-[#EFE3D2] cursor-pointer"
             >
               กลับหน้าเตรียมทีม
@@ -3708,7 +3971,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 ? 'animate-battle-shake-light'
                 : ''
             } ${
-              bossUltPulse || isBossEnraged
+              secretRescueState
+                ? 'border-amber-300 bg-gradient-to-b from-[#451A03] via-[#581C87] to-[#1E1B4B] ring-2 ring-amber-300/80'
+                : bossUltPulse || isBossEnraged
                 ? 'border-rose-500 bg-gradient-to-b from-[#5B1726] via-[#3A1424] to-[#1D1220]'
                 : 'border-[#3E3554] bg-gradient-to-b from-[#332B47] via-[#272038] to-[#1D182B]'
             }`}
@@ -3728,6 +3993,30 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               />
             )}
 
+            {/* Secret Rescue Hero In-Arena Descent & Rainbow Annihilation Beam */}
+            {secretRescueState && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-25 flex items-center justify-center"
+              >
+                <div className="absolute left-[18%] sm:left-[26%] top-1/2 -translate-y-1/2 animate-divine-cutin">
+                  <MahathepBankSprite
+                    size={136}
+                    firingBeam={secretRescueState.stage === 'BEAM'}
+                  />
+                </div>
+                {secretRescueState.stage === 'BEAM' && (
+                  <div
+                    className="animate-divine-beam absolute left-[32%] right-[12%] top-1/2 -translate-y-1/2 h-16 sm:h-24 rounded-full shadow-[0_0_48px_rgba(253,224,71,0.95)]"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, rgba(253,224,71,0.92), #FFFFFF, #FB7185, #C084FC, #38BDF8, rgba(253,224,71,0.92))',
+                    }}
+                  />
+                )}
+              </div>
+            )}
+
             {/* 60FPS Particle Explosions, Laser Beams & Shockwave Rings */}
             <BattleVfxCanvas bursts={vfxBursts} />
 
@@ -3738,13 +4027,17 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 const leftPct = Math.max(12, Math.min(88, leftBase + (d.xOffsetPct - 50) * 0.45));
                 const topPx = 110 + d.yOffsetPx;
                 const animClass =
-                  d.kind === 'crit'
+                  d.kind === 'rainbow_crit'
+                    ? 'animate-dmg-rainbow-crit'
+                    : d.kind === 'crit'
                     ? 'animate-dmg-crit'
                     : d.kind === 'poison'
                     ? 'animate-dmg-poison'
                     : 'animate-dmg-normal';
                 const colorClass =
-                  d.kind === 'crit'
+                  d.kind === 'rainbow_crit'
+                    ? 'rainbow-cosmic-text text-3xl sm:text-5xl font-black drop-shadow-[0_4px_20px_rgba(253,224,71,0.98)]'
+                    : d.kind === 'crit'
                     ? 'text-yellow-300 text-2xl sm:text-4xl font-black drop-shadow-[0_3px_12px_rgba(250,204,21,0.95)]'
                     : d.kind === 'poison'
                     ? 'text-purple-300 text-lg sm:text-2xl font-extrabold drop-shadow-[0_2px_10px_rgba(168,85,247,0.9)]'
@@ -3761,7 +4054,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     {d.subLabel && (
                       <span
                         className={`text-[10px] sm:text-xs font-black tracking-wide uppercase ${
-                          d.kind === 'crit'
+                          d.kind === 'rainbow_crit'
+                            ? 'text-amber-200 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]'
+                            : d.kind === 'crit'
                             ? 'text-amber-200'
                             : d.kind === 'poison'
                             ? 'text-fuchsia-200'
@@ -3773,7 +4068,14 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                         {d.subLabel}
                       </span>
                     )}
-                    <span className={colorClass} style={{ WebkitTextStroke: '1px rgba(15,10,20,0.65)' }}>
+                    <span
+                      className={colorClass}
+                      style={
+                        d.kind === 'rainbow_crit'
+                          ? undefined
+                          : { WebkitTextStroke: '1px rgba(15,10,20,0.65)' }
+                      }
+                    >
                       {d.text}
                     </span>
                   </div>
@@ -4226,6 +4528,19 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   ? `ชัยชนะ! ผ่านหอคอยชั้นที่ ${currentTowerFloor.floor} (${currentTowerFloor.titleTh}) แล้ว`
                   : `ชัยชนะ! ปราบ ${selectedBoss.nameTh} (${selectedBoss.isExtremeAbyss ? 'นรกอเวจีไร้ที่สิ้นสุด' : DUNGEON_TIERS[selectedBossTier].labelTh}) สำเร็จ`}
               </h3>
+              {rescuedThisBattle && (
+                <div className="mx-auto mt-3 flex max-w-lg items-center justify-center gap-3 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-[#2E1065] via-[#701A75] to-[#78350F] px-4 py-2.5 text-left text-amber-100 shadow-md">
+                  <MahathepBankSprite size={48} className="shrink-0" />
+                  <div>
+                    <p className="font-display text-xs font-extrabold text-amber-300">
+                      ⚡ ปาฏิหาริย์แห่งมหาเทพ! (999,999,999 CRITICAL!)
+                    </p>
+                    <p className="text-xs font-bold text-white">
+                      ผ่านด่านโดยการช่วยเหลือจาก มหาเทพแบงค์สุดหล่อ
+                    </p>
+                  </div>
+                </div>
+              )}
               <p className="mt-1 text-sm text-emerald-900 tabular-nums">
                 ได้รับ +
                 {formatCompactNumber(
@@ -4541,6 +4856,144 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   ))}
                 </div>
               </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Persistent Battle History Panel (including Secret Rescue clears) */}
+      {phase !== 'BATTLE' && battleHistory.length > 0 && (
+        <div className="rounded-3xl border border-[#DFCBB0] bg-[#FFFDF7] p-4 sm:p-5 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-bold text-[#3B2818]">
+              ประวัติการต่อสู้ล่าสุด ({battleHistory.length})
+            </h3>
+            <span className="text-[11px] font-semibold text-[#7A5E42]">
+              บันทึกอัตโนมัติในเครื่อง
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+            {battleHistory.slice(0, 8).map((rec) => {
+              const isRescue = Boolean(rec.note);
+              return (
+                <div
+                  key={rec.id}
+                  className={`rounded-xl border px-3 py-2 text-xs ${
+                    isRescue
+                      ? 'border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50 to-rose-50 text-[#3B2818]'
+                      : rec.outcome === 'VICTORY'
+                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                      : 'border-rose-200 bg-rose-50/70 text-rose-950'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 font-bold">
+                    <span className="truncate">
+                      {rec.outcome === 'VICTORY' ? '🏆 ชนะ' : '💀 แพ้'} · {rec.targetName}
+                    </span>
+                    <span className="shrink-0 text-[10px] font-semibold opacity-75 tabular-nums">
+                      {new Date(rec.timestamp).toLocaleTimeString('th-TH', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                  <p className="text-[10px] opacity-80 truncate">{rec.modeLabel}</p>
+                  {rec.note && (
+                    <p className="mt-0.5 text-[11px] font-extrabold text-amber-800">
+                      ⚡ {rec.note}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen Secret Rescue Cut-In Overlay (10% Miracle Event) */}
+      {secretRescueState && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="มหาเทพแบงค์สุดหล่อมาช่วยคุณแล้ว"
+          className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden p-4 select-none ${
+            secretRescueState.stage === 'CUTIN'
+              ? 'animate-battle-shake-heavy'
+              : 'pointer-events-none'
+          }`}
+          style={{
+            background:
+              secretRescueState.stage === 'CUTIN'
+                ? 'radial-gradient(circle at center, rgba(250,204,21,0.38) 0%, rgba(126,34,206,0.82) 48%, rgba(15,23,42,0.94) 100%)'
+                : 'radial-gradient(circle at center, rgba(254,240,138,0.28) 0%, rgba(15,23,42,0.35) 75%, transparent 100%)',
+          }}
+        >
+          {/* Golden Lightning Screen-Edge Rays */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1200 700"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 h-full w-full opacity-85 animate-lightning-crack"
+          >
+            <path
+              d="M90 0 L180 210 L110 240 L250 480"
+              stroke="#FEF08A"
+              strokeWidth="8"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M1110 0 L1020 200 L1095 235 L940 500"
+              stroke="#FDE047"
+              strokeWidth="8"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M320 680 L430 470 L375 440 L510 250"
+              stroke="#38BDF8"
+              strokeWidth="5"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M880 680 L765 470 L820 440 L690 250"
+              stroke="#F472B6"
+              strokeWidth="5"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          {secretRescueState.stage === 'CUTIN' ? (
+            <div className="relative z-10 flex max-w-3xl flex-col items-center text-center animate-divine-cutin space-y-5">
+              <MahathepBankSprite size={196} />
+
+              <div className="rounded-3xl border-2 border-amber-300 bg-gradient-to-r from-[#451A03]/95 via-[#7E22CE]/95 to-[#451A03]/95 px-6 py-4 shadow-[0_0_55px_rgba(253,224,71,0.95)]">
+                <p className="font-display text-2xl sm:text-4xl font-black tracking-wide text-amber-200 drop-shadow-[0_3px_14px_rgba(250,204,21,0.95)]">
+                  ⚡ มหาเทพแบงค์สุดหล่อมาช่วยคุณแล้ว! ⚡
+                </p>
+                <p className="mt-1.5 text-xs sm:text-sm font-bold text-amber-100/95">
+                  เหตุการณ์ลับปาฏิหาริย์ (10%) · เตรียมปล่อยลำแสงทำลายล้างใส่ {secretRescueState.targetName}!
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="relative z-10 flex w-full flex-col items-center justify-center text-center">
+              <div
+                className="animate-divine-beam w-full max-w-5xl h-20 sm:h-28 rounded-full shadow-[0_0_70px_rgba(253,224,71,0.98)]"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(253,224,71,0.95), #FFFFFF, #FB7185, #C084FC, #38BDF8, #34D399, rgba(253,224,71,0.95))',
+                }}
+              />
+              <p className="mt-4 rainbow-cosmic-text font-display text-4xl sm:text-6xl font-black tracking-tight tabular-nums drop-shadow-[0_4px_24px_rgba(253,224,71,0.98)]">
+                999,999,999! (CRITICAL)
+              </p>
             </div>
           )}
         </div>

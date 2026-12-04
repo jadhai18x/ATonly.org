@@ -7,6 +7,8 @@ import {
   CosmicTitleId,
   CropId,
   DIVINE_ASCENSION_PITY_MAX,
+  DailyDungeonTrackerData,
+  DungeonBattleHistoryRecord,
   EQUIPMENT_ITEMS,
   EquippedGearState,
   GameState,
@@ -20,18 +22,35 @@ import {
   OffspringAnimal,
   OwnedGearItem,
   PlotData,
+  TOWER_MAX_FLOORS,
+  TowerProgressData,
   clampPetStatsToRebalance,
   getPetProductionSeconds,
   getWorldLayout,
   normalizeExpansionNumbers,
   normalizeRarity,
 } from '../types/game';
-import { ADMIN_EMAIL, requireSupabase } from './supabase';
+import {
+  getAllLocalPlayerSaves,
+  getLocalPlayerSave,
+  upsertLocalPlayerSave,
+} from './localAuthStore';
+import {
+  PLAYER_SAVES_TABLE,
+  isAdminAccountUser,
+  isLocalPreviewMode,
+  isNetworkOrFetchError,
+  isSupabaseConfigured,
+  sb,
+  setLocalPreviewMode,
+} from './supabase';
 
 export type AccountRole = 'admin' | 'user';
 
-export interface PlayerInventoryPayload {
+export interface PlayerSaveGameDataPayload {
   email?: string;
+  username?: string;
+  coins?: number;
   potions?: number;
   dragonPotions?: number;
   sacredPotions?: number;
@@ -64,6 +83,7 @@ export interface PlayerInventoryPayload {
   seeds?: Record<CropId, number>;
   harvested?: Record<CropId, number>;
   mapEntities?: MapEntity[];
+  plots?: PlotData[];
   character?: GameState['character'];
   fatherBreeder?: GameState['fatherBreeder'];
   motherBreeder?: GameState['motherBreeder'];
@@ -76,13 +96,15 @@ export interface PlayerInventoryPayload {
   bossClears?: Record<string, number>;
   gearInventory?: OwnedGearItem[];
   equippedGear?: EquippedGearState;
+  towerProgress?: TowerProgressData;
+  dungeonDailyTracker?: DailyDungeonTrackerData;
+  dungeonBattleHistory?: DungeonBattleHistoryRecord[];
 }
 
-export interface PlayerProgressRow {
+export interface PlayerSaveRow {
   user_id: string;
-  gold: number;
-  inventory: PlayerInventoryPayload;
-  plots: PlotData[];
+  has_character: boolean;
+  game_data: PlayerSaveGameDataPayload | null;
   updated_at?: string;
 }
 
@@ -90,8 +112,11 @@ export interface AdminPlayerSummary {
   uid: string;
   email: string;
   role: AccountRole;
+  hasCharacter: boolean;
   coins: number;
   potions: number;
+  houseLevel: number;
+  highestTowerFloor: number;
   seeds: Record<CropId, number>;
   plots: PlotData[];
 }
@@ -145,7 +170,7 @@ function sanitizeAnimalProducts(
 function sanitizeOffspringList(raw?: OffspringAnimal[]): OffspringAnimal[] {
   if (!Array.isArray(raw)) return [];
   const now = Date.now();
-  return raw.slice(0, 50).map((pet) => {
+  return raw.slice(0, 60).map((pet) => {
     const level = clampInt(pet.level, 1, 99, 1);
     const rarity = normalizeRarity(pet.rarity);
     const intervalSec = getPetProductionSeconds(level);
@@ -177,7 +202,7 @@ function sanitizeGearInventory(raw?: OwnedGearItem[]): OwnedGearItem[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: OwnedGearItem[] = [];
-  for (const item of raw.slice(0, 100)) {
+  for (const item of raw.slice(0, 120)) {
     if (!item || typeof item.defId !== 'string' || !EQUIPMENT_ITEMS[item.defId]) continue;
     const uid = String(item.uid || `gear-${item.defId}`);
     if (seen.has(uid)) continue;
@@ -273,277 +298,595 @@ function sanitizeCharacter(raw?: GameState['character']): GameState['character']
   };
 }
 
-function buildPlayerProgressPayload(
-  uid: string,
+function sanitizeTowerProgress(raw?: Partial<TowerProgressData>): TowerProgressData {
+  const highestClearedFloor = clampInt(raw?.highestClearedFloor, 0, TOWER_MAX_FLOORS, 0);
+  const maxAllowed = Math.min(TOWER_MAX_FLOORS, highestClearedFloor + 1);
+  const selectedFloor = clampInt(raw?.selectedFloor, 1, maxAllowed, maxAllowed);
+  return {
+    highestClearedFloor,
+    selectedFloor,
+  };
+}
+
+function sanitizeDailyTracker(
+  raw?: Partial<DailyDungeonTrackerData>
+): DailyDungeonTrackerData | undefined {
+  if (!raw || typeof raw.dateKey !== 'string' || !raw.remaining || typeof raw.remaining !== 'object') {
+    return undefined;
+  }
+  const remaining: Record<string, number> = {};
+  Object.entries(raw.remaining).forEach(([k, v]) => {
+    remaining[k] = clampInt(v, 0, 5, 5);
+  });
+  return {
+    dateKey: raw.dateKey.slice(0, 20),
+    remaining,
+  };
+}
+
+function sanitizeBattleHistory(
+  raw?: DungeonBattleHistoryRecord[]
+): DungeonBattleHistoryRecord[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 20).map((r, idx) => ({
+    id: String(r?.id || `hist-${idx}`),
+    timestamp: typeof r?.timestamp === 'number' ? r.timestamp : Date.now(),
+    modeLabel: String(r?.modeLabel || '').slice(0, 80),
+    targetName: String(r?.targetName || '').slice(0, 80),
+    outcome: r?.outcome === 'DEFEAT' ? 'DEFEAT' : 'VICTORY',
+    ...(typeof r?.note === 'string' && r.note.trim() ? { note: r.note.slice(0, 120) } : {}),
+  }));
+}
+
+export function buildGameDataPayload(
   state: GameState,
-  email?: string
-): Omit<PlayerProgressRow, 'updated_at'> {
+  email?: string,
+  username?: string
+): PlayerSaveGameDataPayload {
   const cleanEntities = sanitizeMapEntities(state.mapEntities);
   const { farmSize, expansionLevel } = normalizeExpansionNumbers(
     state.farmSize ?? state.unlockedSize,
     state.expansionLevel
   );
   const layout = getWorldLayout(farmSize);
+  const cleanGear = sanitizeGearInventory(state.gearInventory);
+
   return {
-    user_id: uid,
-    gold: clampInt(state.coins, 0, 999999999999, 100),
-    inventory: {
-      ...(email ? { email: email.slice(0, 254) } : {}),
-      potions: clampInt(state.potions, 0, 1000000, 2),
-      dragonPotions: clampInt(state.dragonPotions, 0, 1000000, 0),
-      sacredPotions: clampInt(state.sacredPotions, 0, 1000000, 0),
-      godEssence: clampInt(state.godEssence, 0, 1000000, 0),
-      chronoCrystals: clampInt(state.chronoCrystals, 0, 1000000, 0),
-      cosmicHearts: clampInt(state.cosmicHearts, 0, 1000000, 0),
-      enhanceStones: clampInt(state.enhanceStones, 0, 1000000, 0),
-      advEnhanceStones: clampInt(state.advEnhanceStones, 0, 1000000, 0),
-      towerPetBoxes: clampInt(state.towerPetBoxes, 0, 1000000, 0),
-      unlockedTitles: Array.isArray(state.unlockedTitles)
-        ? state.unlockedTitles.filter((t): t is CosmicTitleId => COSMIC_TITLE_ORDER.includes(t))
-        : [],
-      unlockedAuras: Array.isArray(state.unlockedAuras)
-        ? state.unlockedAuras.filter((a): a is CharacterAuraId => CHARACTER_AURA_ORDER.includes(a))
-        : [],
-      equippedTitle:
-        state.equippedTitle && COSMIC_TITLE_ORDER.includes(state.equippedTitle)
-          ? state.equippedTitle
-          : null,
-      equippedAura:
-        state.equippedAura && CHARACTER_AURA_ORDER.includes(state.equippedAura)
-          ? state.equippedAura
-          : null,
-      divineGachaPity: clampInt(state.divineGachaPity, 0, DIVINE_ASCENSION_PITY_MAX, 0),
-      divineGachaTotalPulls: clampInt(state.divineGachaTotalPulls, 0, 100000000, 0),
-      isAdminMode: Boolean(state.isAdminMode),
-      ascensionPity: {
-        godS: clampInt(state.ascensionPity?.godS, 0, 15, 0),
-        godSS: clampInt(state.ascensionPity?.godSS, 0, 15, 0),
-        godSSS: clampInt(state.ascensionPity?.godSSS, 0, 15, 0),
-      },
-      fruitCount: clampInt(state.fruitCount, 0, 1000000, 0),
-      animalProducts: sanitizeAnimalProducts(state.animalProducts),
-      unlockedSize: farmSize,
-      farmSize,
-      expansionLevel,
-      houseLevel: clampInt(state.houseLevel, 1, 999999, 1),
-      playerPos: {
-        row: clampInt(state.playerPos?.row, layout.worldMinRow, layout.worldMaxRow, 7),
-        col: clampInt(state.playerPos?.col, layout.worldMinCol, layout.worldMaxCol, 5),
-      },
-      materials: sanitizeMaterials(state.materials),
-      seeds: sanitizeCropCounts(state.seeds, INITIAL_GAME_STATE.seeds),
-      harvested: sanitizeCropCounts(state.harvested),
-      mapEntities: cleanEntities,
-      character: sanitizeCharacter(state.character),
-      fatherBreeder: state.fatherBreeder ?? null,
-      motherBreeder: state.motherBreeder ?? null,
-      offspring: sanitizeOffspringList(state.offspring),
-      selectedPartyIds: (state.selectedPartyIds ?? []).slice(0, 3),
-      totalHarvestedCount: clampInt(state.totalHarvestedCount, 0, 100000000, 0),
-      totalEarnedCoins: clampInt(state.totalEarnedCoins, 0, 999999999999, 0),
-      breedSuccessCount: clampInt(state.breedSuccessCount, 0, 1000000, 0),
-      breedFailCount: clampInt(state.breedFailCount, 0, 1000000, 0),
-      bossClears: state.bossClears ?? {},
-      gearInventory: sanitizeGearInventory(state.gearInventory),
-      equippedGear: sanitizeEquippedGear(state.equippedGear, sanitizeGearInventory(state.gearInventory)),
+    ...(email ? { email: email.slice(0, 254) } : {}),
+    ...(username ? { username: username.slice(0, 60) } : {}),
+    coins: clampInt(state.coins, 0, 999999999999, 160),
+    potions: clampInt(state.potions, 0, 1000000, 2),
+    dragonPotions: clampInt(state.dragonPotions, 0, 1000000, 0),
+    sacredPotions: clampInt(state.sacredPotions, 0, 1000000, 0),
+    godEssence: clampInt(state.godEssence, 0, 1000000, 0),
+    chronoCrystals: clampInt(state.chronoCrystals, 0, 1000000, 0),
+    cosmicHearts: clampInt(state.cosmicHearts, 0, 1000000, 0),
+    enhanceStones: clampInt(state.enhanceStones, 0, 1000000, 0),
+    advEnhanceStones: clampInt(state.advEnhanceStones, 0, 1000000, 0),
+    towerPetBoxes: clampInt(state.towerPetBoxes, 0, 1000000, 0),
+    unlockedTitles: Array.isArray(state.unlockedTitles)
+      ? state.unlockedTitles.filter((t): t is CosmicTitleId => COSMIC_TITLE_ORDER.includes(t))
+      : [],
+    unlockedAuras: Array.isArray(state.unlockedAuras)
+      ? state.unlockedAuras.filter((a): a is CharacterAuraId => CHARACTER_AURA_ORDER.includes(a))
+      : [],
+    equippedTitle:
+      state.equippedTitle && COSMIC_TITLE_ORDER.includes(state.equippedTitle)
+        ? state.equippedTitle
+        : null,
+    equippedAura:
+      state.equippedAura && CHARACTER_AURA_ORDER.includes(state.equippedAura)
+        ? state.equippedAura
+        : null,
+    divineGachaPity: clampInt(state.divineGachaPity, 0, DIVINE_ASCENSION_PITY_MAX, 0),
+    divineGachaTotalPulls: clampInt(state.divineGachaTotalPulls, 0, 100000000, 0),
+    isAdminMode: Boolean(state.isAdminMode),
+    ascensionPity: {
+      godS: clampInt(state.ascensionPity?.godS, 0, 15, 0),
+      godSS: clampInt(state.ascensionPity?.godSS, 0, 15, 0),
+      godSSS: clampInt(state.ascensionPity?.godSSS, 0, 15, 0),
     },
+    fruitCount: clampInt(state.fruitCount, 0, 1000000, 0),
+    animalProducts: sanitizeAnimalProducts(state.animalProducts),
+    unlockedSize: farmSize,
+    farmSize,
+    expansionLevel,
+    houseLevel: clampInt(state.houseLevel, 1, 999999, 1),
+    playerPos: {
+      row: clampInt(state.playerPos?.row, layout.worldMinRow, layout.worldMaxRow, 7),
+      col: clampInt(state.playerPos?.col, layout.worldMinCol, layout.worldMaxCol, 5),
+    },
+    materials: sanitizeMaterials(state.materials),
+    seeds: sanitizeCropCounts(state.seeds, INITIAL_GAME_STATE.seeds),
+    harvested: sanitizeCropCounts(state.harvested),
+    mapEntities: cleanEntities,
     plots: derivePlotsFromEntities(cleanEntities),
+    character: sanitizeCharacter(state.character),
+    fatherBreeder: state.fatherBreeder ?? null,
+    motherBreeder: state.motherBreeder ?? null,
+    offspring: sanitizeOffspringList(state.offspring),
+    selectedPartyIds: (state.selectedPartyIds ?? []).slice(0, 3),
+    totalHarvestedCount: clampInt(state.totalHarvestedCount, 0, 100000000, 0),
+    totalEarnedCoins: clampInt(state.totalEarnedCoins, 0, 999999999999, 0),
+    breedSuccessCount: clampInt(state.breedSuccessCount, 0, 1000000, 0),
+    breedFailCount: clampInt(state.breedFailCount, 0, 1000000, 0),
+    bossClears: state.bossClears ?? {},
+    gearInventory: cleanGear,
+    equippedGear: sanitizeEquippedGear(state.equippedGear, cleanGear),
+    towerProgress: sanitizeTowerProgress(state.towerProgress),
+    ...(state.dungeonDailyTracker ? { dungeonDailyTracker: sanitizeDailyTracker(state.dungeonDailyTracker) } : {}),
+    dungeonBattleHistory: sanitizeBattleHistory(state.dungeonBattleHistory),
+  };
+}
+
+function hydrateGameStateFromPayload(raw?: PlayerSaveGameDataPayload | null): GameState {
+  const data = raw ?? {};
+  const cleanEntities = sanitizeMapEntities(data.mapEntities, data.plots);
+  const { farmSize, expansionLevel } = normalizeExpansionNumbers(
+    data.farmSize ?? data.unlockedSize,
+    data.expansionLevel
+  );
+  const layout = getWorldLayout(farmSize);
+  const cleanGear = sanitizeGearInventory(data.gearInventory);
+
+  return {
+    coins: clampInt(data.coins, 0, 999999999999, INITIAL_GAME_STATE.coins),
+    potions: clampInt(data.potions, 0, 1000000, INITIAL_GAME_STATE.potions),
+    dragonPotions: clampInt(data.dragonPotions, 0, 1000000, 0),
+    sacredPotions: clampInt(data.sacredPotions, 0, 1000000, 0),
+    godEssence: clampInt(data.godEssence, 0, 1000000, 0),
+    chronoCrystals: clampInt(data.chronoCrystals, 0, 1000000, 0),
+    cosmicHearts: clampInt(data.cosmicHearts, 0, 1000000, 0),
+    enhanceStones: clampInt(data.enhanceStones, 0, 1000000, 0),
+    advEnhanceStones: clampInt(data.advEnhanceStones, 0, 1000000, 0),
+    towerPetBoxes: clampInt(data.towerPetBoxes, 0, 1000000, 0),
+    unlockedTitles: Array.isArray(data.unlockedTitles)
+      ? Array.from(
+          new Set(data.unlockedTitles.filter((t): t is CosmicTitleId => COSMIC_TITLE_ORDER.includes(t)))
+        )
+      : [],
+    unlockedAuras: Array.isArray(data.unlockedAuras)
+      ? Array.from(
+          new Set(data.unlockedAuras.filter((a): a is CharacterAuraId => CHARACTER_AURA_ORDER.includes(a)))
+        )
+      : [],
+    equippedTitle:
+      data.equippedTitle && COSMIC_TITLE_ORDER.includes(data.equippedTitle)
+        ? data.equippedTitle
+        : null,
+    equippedAura:
+      data.equippedAura && CHARACTER_AURA_ORDER.includes(data.equippedAura)
+        ? data.equippedAura
+        : null,
+    divineGachaPity: clampInt(data.divineGachaPity, 0, DIVINE_ASCENSION_PITY_MAX, 0),
+    divineGachaTotalPulls: clampInt(data.divineGachaTotalPulls, 0, 100000000, 0),
+    isAdminMode: Boolean(data.isAdminMode),
+    ascensionPity: {
+      godS: clampInt(data.ascensionPity?.godS, 0, 15, 0),
+      godSS: clampInt(data.ascensionPity?.godSS, 0, 15, 0),
+      godSSS: clampInt(data.ascensionPity?.godSSS, 0, 15, 0),
+    },
+    fruitCount: clampInt(data.fruitCount, 0, 1000000, 0),
+    animalProducts: sanitizeAnimalProducts(data.animalProducts),
+    unlockedSize: farmSize,
+    farmSize,
+    expansionLevel,
+    houseLevel: clampInt(data.houseLevel, 1, 999999, 1),
+    playerPos: {
+      row: clampInt(data.playerPos?.row, layout.worldMinRow, layout.worldMaxRow, 7),
+      col: clampInt(data.playerPos?.col, layout.worldMinCol, layout.worldMaxCol, 5),
+    },
+    materials: sanitizeMaterials(data.materials),
+    seeds: sanitizeCropCounts(data.seeds, INITIAL_GAME_STATE.seeds),
+    harvested: sanitizeCropCounts(data.harvested),
+    mapEntities: cleanEntities,
+    plots: derivePlotsFromEntities(cleanEntities),
+    character: sanitizeCharacter(data.character),
+    fatherBreeder: data.fatherBreeder ?? null,
+    motherBreeder: data.motherBreeder ?? null,
+    offspring: sanitizeOffspringList(data.offspring),
+    selectedPartyIds: Array.isArray(data.selectedPartyIds)
+      ? data.selectedPartyIds.slice(0, 3)
+      : [],
+    totalHarvestedCount: clampInt(data.totalHarvestedCount, 0, 100000000, 0),
+    totalEarnedCoins: clampInt(data.totalEarnedCoins, 0, 999999999999, 0),
+    breedSuccessCount: clampInt(data.breedSuccessCount, 0, 1000000, 0),
+    breedFailCount: clampInt(data.breedFailCount, 0, 1000000, 0),
+    bossClears: data.bossClears ?? {},
+    gearInventory: cleanGear,
+    equippedGear: sanitizeEquippedGear(data.equippedGear, cleanGear),
+    towerProgress: sanitizeTowerProgress(data.towerProgress),
+    dungeonDailyTracker: sanitizeDailyTracker(data.dungeonDailyTracker),
+    dungeonBattleHistory: sanitizeBattleHistory(data.dungeonBattleHistory),
+  };
+}
+
+export function buildFreshInitialState(): GameState {
+  return {
+    ...INITIAL_GAME_STATE,
+    ascensionPity: { ...INITIAL_GAME_STATE.ascensionPity },
+    seeds: { ...INITIAL_GAME_STATE.seeds },
+    harvested: { ...INITIAL_GAME_STATE.harvested },
+    animalProducts: { ...INITIAL_GAME_STATE.animalProducts },
+    materials: { ...INITIAL_GAME_STATE.materials },
+    playerPos: { ...INITIAL_GAME_STATE.playerPos },
+    mapEntities: INITIAL_MAP_ENTITIES.map((e) => ({ ...e })),
+    plots: INITIAL_PLOTS.map((p) => ({ ...p })),
+    character: { ...INITIAL_CHARACTER },
+    offspring: [],
+    selectedPartyIds: [],
+    bossClears: {},
+    gearInventory: [],
+    equippedGear: { weaponUid: null, armorUid: null },
+    towerProgress: { highestClearedFloor: 0, selectedFloor: 1 },
+    dungeonBattleHistory: [],
+  };
+}
+
+function syncLocalSaveAndLoad(
+  uid: string,
+  email: string,
+  metaUsername: string,
+  resolvedRole: AccountRole,
+  isAdminUser: boolean,
+  applyAdminMaxOut?: (base: GameState) => GameState
+): {
+  role: AccountRole;
+  hasCharacter: boolean;
+  farmState: GameState;
+} {
+  const existingLocal = getLocalPlayerSave(uid);
+  if (!existingLocal) {
+    let defaultNewState = buildFreshInitialState();
+    if (isAdminUser && applyAdminMaxOut) {
+      defaultNewState = applyAdminMaxOut({
+        ...defaultNewState,
+        character: { ...defaultNewState.character, name: 'ADMIN' },
+      });
+    }
+    const payload = buildGameDataPayload(defaultNewState, email, metaUsername);
+    upsertLocalPlayerSave({
+      user_id: uid,
+      has_character: false,
+      game_data: payload as unknown as Record<string, unknown>,
+      updated_at: new Date().toISOString(),
+    });
+    return {
+      role: resolvedRole,
+      hasCharacter: false,
+      farmState: defaultNewState,
+    };
+  }
+
+  let loadedState = hydrateGameStateFromPayload(
+    existingLocal.game_data as unknown as PlayerSaveGameDataPayload
+  );
+  if (isAdminUser && applyAdminMaxOut && !loadedState.isAdminMode) {
+    loadedState = applyAdminMaxOut(loadedState);
+    upsertLocalPlayerSave({
+      user_id: uid,
+      has_character: Boolean(existingLocal.has_character),
+      game_data: buildGameDataPayload(loadedState, email, metaUsername) as unknown as Record<
+        string,
+        unknown
+      >,
+      updated_at: new Date().toISOString(),
+    });
+  }
+  return {
+    role: resolvedRole,
+    hasCharacter: Boolean(existingLocal.has_character),
+    farmState: loadedState,
   };
 }
 
 export async function syncUserAndLoadFarm(
   user: User,
-  _fallbackLocalState?: GameState
+  applyAdminMaxOut?: (base: GameState) => GameState
 ): Promise<{
   role: AccountRole;
+  hasCharacter: boolean;
   farmState: GameState;
 }> {
-  const client = requireSupabase();
   const uid = user.id;
-  const email = (user.email ?? `${uid}@player.local`).slice(0, 254);
-  const resolvedRole: AccountRole =
-    email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ? 'admin' : 'user';
+  const email = (user.email ?? `${uid}@farmgame.com`).slice(0, 254);
+  const metaUsername =
+    typeof user.user_metadata?.username === 'string' && user.user_metadata.username.trim()
+      ? user.user_metadata.username.trim()
+      : email.split('@')[0] || 'farmer';
+  const isAdminUser = isAdminAccountUser(user);
+  const resolvedRole: AccountRole = isAdminUser ? 'admin' : 'user';
 
-  const { data: existingProgress, error: fetchErr } = await client
-    .from('player_progress')
-    .select('user_id, gold, inventory, plots')
-    .eq('user_id', uid)
-    .maybeSingle();
-
-  if (fetchErr) {
-    throw new Error(`โหลดข้อมูลผู้เล่นจาก Supabase ไม่สำเร็จ: ${fetchErr.message}`);
+  if (isLocalPreviewMode() || !isSupabaseConfigured || uid.startsWith('local-')) {
+    setLocalPreviewMode(true);
+    return syncLocalSaveAndLoad(
+      uid,
+      email,
+      metaUsername,
+      resolvedRole,
+      isAdminUser,
+      applyAdminMaxOut
+    );
   }
 
-  if (!existingProgress) {
-    const defaultNewState: GameState = {
-      ...INITIAL_GAME_STATE,
-      coins: 100,
-      seeds: { ...INITIAL_GAME_STATE.seeds },
-      harvested: { ...INITIAL_GAME_STATE.harvested },
-      animalProducts: { ...INITIAL_GAME_STATE.animalProducts },
-      materials: { ...INITIAL_GAME_STATE.materials },
-      playerPos: { ...INITIAL_GAME_STATE.playerPos },
-      mapEntities: INITIAL_MAP_ENTITIES.map((e) => ({ ...e })),
-      plots: INITIAL_PLOTS.map((p) => ({ ...p })),
-      character: { ...INITIAL_CHARACTER },
-      offspring: [],
-      selectedPartyIds: [],
-      bossClears: {},
-    };
+  try {
+    const { data: existingSave, error: fetchErr } = await sb
+      .from(PLAYER_SAVES_TABLE)
+      .select('user_id, has_character, game_data')
+      .eq('user_id', uid)
+      .maybeSingle();
 
-    const initialRow = buildPlayerProgressPayload(uid, defaultNewState, email);
-    const { data: createdRow, error: insertErr } = await client
-      .from('player_progress')
-      .upsert(initialRow, { onConflict: 'user_id' })
-      .select('user_id, gold, inventory, plots')
-      .single();
-
-    if (insertErr) {
-      throw new Error(`สร้างข้อมูลผู้เล่นเริ่มต้นไม่สำเร็จ: ${insertErr.message}`);
+    if (fetchErr) {
+      if (isNetworkOrFetchError(fetchErr)) {
+        setLocalPreviewMode(true);
+        return syncLocalSaveAndLoad(
+          uid,
+          email,
+          metaUsername,
+          resolvedRole,
+          isAdminUser,
+          applyAdminMaxOut
+        );
+      }
+      throw new Error(`โหลดข้อมูลเซฟจากตาราง player_saves ไม่สำเร็จ: ${fetchErr.message}`);
     }
 
-    const saved = (createdRow ?? initialRow) as PlayerProgressRow;
-    const cleanEntities = sanitizeMapEntities(defaultNewState.mapEntities, saved.plots);
+    if (!existingSave) {
+      let defaultNewState = buildFreshInitialState();
+      if (isAdminUser && applyAdminMaxOut) {
+        defaultNewState = applyAdminMaxOut({
+          ...defaultNewState,
+          character: { ...defaultNewState.character, name: 'ADMIN' },
+        });
+      }
+
+      const rowPayload: Omit<PlayerSaveRow, 'updated_at'> & { updated_at: string } = {
+        user_id: uid,
+        has_character: false,
+        game_data: buildGameDataPayload(defaultNewState, email, metaUsername),
+        updated_at: new Date().toISOString(),
+      };
+
+      const { error: insertErr } = await sb
+        .from(PLAYER_SAVES_TABLE)
+        .upsert(rowPayload, { onConflict: 'user_id' });
+
+      if (insertErr) {
+        if (isNetworkOrFetchError(insertErr)) {
+          setLocalPreviewMode(true);
+          return syncLocalSaveAndLoad(
+            uid,
+            email,
+            metaUsername,
+            resolvedRole,
+            isAdminUser,
+            applyAdminMaxOut
+          );
+        }
+        throw new Error(`สร้างแถวเซฟเริ่มต้นใน player_saves ไม่สำเร็จ: ${insertErr.message}`);
+      }
+
+      return {
+        role: resolvedRole,
+        hasCharacter: false,
+        farmState: defaultNewState,
+      };
+    }
+
+    const row = existingSave as PlayerSaveRow;
+    let loadedState = hydrateGameStateFromPayload(row.game_data);
+    let needsSyncBack = false;
+
+    if (isAdminUser && applyAdminMaxOut && !loadedState.isAdminMode) {
+      loadedState = applyAdminMaxOut(loadedState);
+      needsSyncBack = true;
+    }
+
+    if (needsSyncBack) {
+      await sb
+        .from(PLAYER_SAVES_TABLE)
+        .upsert(
+          {
+            user_id: uid,
+            has_character: Boolean(row.has_character),
+            game_data: buildGameDataPayload(loadedState, email, metaUsername),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id' }
+        );
+    }
+
     return {
       role: resolvedRole,
-      farmState: {
-        ...defaultNewState,
-        coins: clampInt(saved.gold, 0, 100000000, 100),
-        mapEntities: cleanEntities,
-        plots: derivePlotsFromEntities(cleanEntities),
-      },
+      hasCharacter: Boolean(row.has_character),
+      farmState: loadedState,
     };
+  } catch (err) {
+    if (isNetworkOrFetchError(err)) {
+      setLocalPreviewMode(true);
+      return syncLocalSaveAndLoad(
+        uid,
+        email,
+        metaUsername,
+        resolvedRole,
+        isAdminUser,
+        applyAdminMaxOut
+      );
+    }
+    throw err;
+  }
+}
+
+export async function confirmCharacterCreationInCloud(
+  uid: string,
+  state: GameState,
+  email?: string,
+  username?: string
+): Promise<void> {
+  const payload = {
+    user_id: uid,
+    has_character: true,
+    game_data: buildGameDataPayload(state, email, username),
+    updated_at: new Date().toISOString(),
+  };
+
+  if (isLocalPreviewMode() || !isSupabaseConfigured || uid.startsWith('local-')) {
+    setLocalPreviewMode(true);
+    upsertLocalPlayerSave({
+      user_id: uid,
+      has_character: true,
+      game_data: payload.game_data as unknown as Record<string, unknown>,
+      updated_at: payload.updated_at,
+    });
+    return;
   }
 
-  const cloud = existingProgress as PlayerProgressRow;
-  const inv = (cloud.inventory ?? {}) as PlayerInventoryPayload;
-  const cleanEntities = sanitizeMapEntities(inv.mapEntities, cloud.plots);
-  const { farmSize, expansionLevel } = normalizeExpansionNumbers(
-    inv.farmSize ?? inv.unlockedSize,
-    inv.expansionLevel
-  );
-  const layout = getWorldLayout(farmSize);
+  try {
+    const { error } = await sb
+      .from(PLAYER_SAVES_TABLE)
+      .upsert(payload, { onConflict: 'user_id' });
 
-  const loadedState: GameState = {
-    coins: clampInt(cloud.gold, 0, 999999999999, 100),
-    potions: clampInt(inv.potions, 0, 1000000, INITIAL_GAME_STATE.potions),
-    dragonPotions: clampInt(inv.dragonPotions, 0, 1000000, 0),
-    sacredPotions: clampInt(inv.sacredPotions, 0, 1000000, 0),
-    godEssence: clampInt(inv.godEssence, 0, 1000000, 0),
-    chronoCrystals: clampInt(inv.chronoCrystals, 0, 1000000, 0),
-    cosmicHearts: clampInt(inv.cosmicHearts, 0, 1000000, 0),
-    enhanceStones: clampInt(inv.enhanceStones, 0, 1000000, 0),
-    advEnhanceStones: clampInt(inv.advEnhanceStones, 0, 1000000, 0),
-    towerPetBoxes: clampInt(inv.towerPetBoxes, 0, 1000000, 0),
-    unlockedTitles: Array.isArray(inv.unlockedTitles)
-      ? Array.from(
-          new Set(inv.unlockedTitles.filter((t): t is CosmicTitleId => COSMIC_TITLE_ORDER.includes(t)))
-        )
-      : [],
-    unlockedAuras: Array.isArray(inv.unlockedAuras)
-      ? Array.from(
-          new Set(inv.unlockedAuras.filter((a): a is CharacterAuraId => CHARACTER_AURA_ORDER.includes(a)))
-        )
-      : [],
-    equippedTitle:
-      inv.equippedTitle && COSMIC_TITLE_ORDER.includes(inv.equippedTitle)
-        ? inv.equippedTitle
-        : null,
-    equippedAura:
-      inv.equippedAura && CHARACTER_AURA_ORDER.includes(inv.equippedAura)
-        ? inv.equippedAura
-        : null,
-    divineGachaPity: clampInt(inv.divineGachaPity, 0, DIVINE_ASCENSION_PITY_MAX, 0),
-    divineGachaTotalPulls: clampInt(inv.divineGachaTotalPulls, 0, 100000000, 0),
-    isAdminMode: Boolean(inv.isAdminMode),
-    ascensionPity: {
-      godS: clampInt(inv.ascensionPity?.godS, 0, 15, 0),
-      godSS: clampInt(inv.ascensionPity?.godSS, 0, 15, 0),
-      godSSS: clampInt(inv.ascensionPity?.godSSS, 0, 15, 0),
-    },
-    fruitCount: clampInt(inv.fruitCount, 0, 1000000, 0),
-    animalProducts: sanitizeAnimalProducts(inv.animalProducts),
-    unlockedSize: farmSize,
-    farmSize,
-    expansionLevel,
-    houseLevel: clampInt(inv.houseLevel, 1, 999999, 1),
-    playerPos: {
-      row: clampInt(inv.playerPos?.row, layout.worldMinRow, layout.worldMaxRow, 7),
-      col: clampInt(inv.playerPos?.col, layout.worldMinCol, layout.worldMaxCol, 5),
-    },
-    materials: sanitizeMaterials(inv.materials),
-    seeds: sanitizeCropCounts(inv.seeds, INITIAL_GAME_STATE.seeds),
-    harvested: sanitizeCropCounts(inv.harvested),
-    mapEntities: cleanEntities,
-    plots: derivePlotsFromEntities(cleanEntities),
-    character: sanitizeCharacter(inv.character),
-    fatherBreeder: inv.fatherBreeder ?? null,
-    motherBreeder: inv.motherBreeder ?? null,
-    offspring: sanitizeOffspringList(inv.offspring),
-    selectedPartyIds: Array.isArray(inv.selectedPartyIds)
-      ? inv.selectedPartyIds.slice(0, 3)
-      : [],
-    totalHarvestedCount: clampInt(inv.totalHarvestedCount, 0, 100000000, 0),
-    totalEarnedCoins: clampInt(inv.totalEarnedCoins, 0, 999999999999, 0),
-    breedSuccessCount: clampInt(inv.breedSuccessCount, 0, 1000000, 0),
-    breedFailCount: clampInt(inv.breedFailCount, 0, 1000000, 0),
-    bossClears: inv.bossClears ?? {},
-    gearInventory: sanitizeGearInventory(inv.gearInventory),
-    equippedGear: sanitizeEquippedGear(
-      inv.equippedGear,
-      sanitizeGearInventory(inv.gearInventory)
-    ),
-  };
-
-  return {
-    role: resolvedRole,
-    farmState: loadedState,
-  };
+    if (error) {
+      if (isNetworkOrFetchError(error)) {
+        setLocalPreviewMode(true);
+        upsertLocalPlayerSave({
+          user_id: uid,
+          has_character: true,
+          game_data: payload.game_data as unknown as Record<string, unknown>,
+          updated_at: payload.updated_at,
+        });
+        return;
+      }
+      throw new Error(`บันทึกตัวละครลง player_saves ไม่สำเร็จ: ${error.message}`);
+    }
+  } catch (err) {
+    if (isNetworkOrFetchError(err)) {
+      setLocalPreviewMode(true);
+      upsertLocalPlayerSave({
+        user_id: uid,
+        has_character: true,
+        game_data: payload.game_data as unknown as Record<string, unknown>,
+        updated_at: payload.updated_at,
+      });
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function saveFarmStateToCloud(
   uid: string,
   _roleId: AccountRole,
   state: GameState,
-  email?: string
+  email?: string,
+  hasCharacter = true,
+  username?: string
 ): Promise<void> {
-  const client = requireSupabase();
-  const payload = buildPlayerProgressPayload(uid, state, email);
+  const payload = {
+    user_id: uid,
+    has_character: hasCharacter,
+    game_data: buildGameDataPayload(state, email, username),
+    updated_at: new Date().toISOString(),
+  };
 
-  const { error } = await client
-    .from('player_progress')
-    .upsert(payload, { onConflict: 'user_id' });
+  if (isLocalPreviewMode() || !isSupabaseConfigured || uid.startsWith('local-')) {
+    setLocalPreviewMode(true);
+    upsertLocalPlayerSave({
+      user_id: uid,
+      has_character: hasCharacter,
+      game_data: payload.game_data as unknown as Record<string, unknown>,
+      updated_at: payload.updated_at,
+    });
+    return;
+  }
 
-  if (error) {
-    throw new Error(`บันทึกข้อมูลลง Supabase ไม่สำเร็จ: ${error.message}`);
+  try {
+    const { error } = await sb
+      .from(PLAYER_SAVES_TABLE)
+      .upsert(payload, { onConflict: 'user_id' });
+
+    if (error) {
+      if (isNetworkOrFetchError(error)) {
+        setLocalPreviewMode(true);
+        upsertLocalPlayerSave({
+          user_id: uid,
+          has_character: hasCharacter,
+          game_data: payload.game_data as unknown as Record<string, unknown>,
+          updated_at: payload.updated_at,
+        });
+        return;
+      }
+      throw new Error(`บันทึกข้อมูลลงตาราง player_saves ไม่สำเร็จ: ${error.message}`);
+    }
+  } catch (err) {
+    if (isNetworkOrFetchError(err)) {
+      setLocalPreviewMode(true);
+      upsertLocalPlayerSave({
+        user_id: uid,
+        has_character: hasCharacter,
+        game_data: payload.game_data as unknown as Record<string, unknown>,
+        updated_at: payload.updated_at,
+      });
+      return;
+    }
+    throw err;
   }
 }
 
-export async function fetchAllPlayersForAdmin(): Promise<AdminPlayerSummary[]> {
-  const client = requireSupabase();
-
-  const { data: rows, error } = await client
-    .from('player_progress')
-    .select('user_id, gold, inventory, plots');
-
-  if (error) {
-    throw new Error(`โหลดข้อมูลผู้เล่นทั้งหมดไม่สำเร็จ: ${error.message}`);
-  }
-
-  return (rows ?? []).map((row) => {
-    const r = row as Partial<PlayerProgressRow>;
-    const inv = (r.inventory ?? {}) as PlayerInventoryPayload;
-    const email = inv.email ?? r.user_id ?? 'unknown';
-    const role: AccountRole =
-      email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ? 'admin' : 'user';
+function mapRowsToAdminSummary(rows: Partial<PlayerSaveRow>[]): AdminPlayerSummary[] {
+  return rows.map((row) => {
+    const gd = (row.game_data ?? {}) as PlayerSaveGameDataPayload;
+    const email = gd.email ?? gd.username ?? row.user_id ?? 'unknown';
+    const isAdmin =
+      (gd.username ?? '').toUpperCase() === 'ADMIN' ||
+      isAdminAccountUser({ email, user_metadata: { username: gd.username } });
+    const entities = sanitizeMapEntities(gd.mapEntities, gd.plots);
     return {
-      uid: r.user_id ?? '',
+      uid: row.user_id ?? '',
       email,
-      role,
-      coins: clampInt(r.gold, 0, 100000000, 0),
-      potions: clampInt(inv.potions, 0, 1000000, 0),
-      seeds: sanitizeCropCounts(inv.seeds),
-      plots: Array.isArray(r.plots) && r.plots.length > 0 ? r.plots : INITIAL_PLOTS,
+      role: isAdmin ? 'admin' : 'user',
+      hasCharacter: Boolean(row.has_character),
+      coins: clampInt(gd.coins, 0, 999999999999, 0),
+      potions: clampInt(gd.potions, 0, 1000000, 0),
+      houseLevel: clampInt(gd.houseLevel, 1, 999999, 1),
+      highestTowerFloor: clampInt(gd.towerProgress?.highestClearedFloor, 0, TOWER_MAX_FLOORS, 0),
+      seeds: sanitizeCropCounts(gd.seeds),
+      plots: derivePlotsFromEntities(entities),
     };
   });
+}
+
+export async function fetchAllPlayersForAdmin(): Promise<AdminPlayerSummary[]> {
+  if (isLocalPreviewMode() || !isSupabaseConfigured) {
+    setLocalPreviewMode(true);
+    return mapRowsToAdminSummary(
+      getAllLocalPlayerSaves() as unknown as Partial<PlayerSaveRow>[]
+    );
+  }
+
+  try {
+    const { data: rows, error } = await sb
+      .from(PLAYER_SAVES_TABLE)
+      .select('user_id, has_character, game_data');
+
+    if (error) {
+      if (isNetworkOrFetchError(error)) {
+        setLocalPreviewMode(true);
+        return mapRowsToAdminSummary(
+          getAllLocalPlayerSaves() as unknown as Partial<PlayerSaveRow>[]
+        );
+      }
+      throw new Error(`โหลดข้อมูลผู้เล่นทั้งหมดจาก player_saves ไม่สำเร็จ: ${error.message}`);
+    }
+
+    return mapRowsToAdminSummary((rows ?? []) as Partial<PlayerSaveRow>[]);
+  } catch (err) {
+    if (isNetworkOrFetchError(err)) {
+      setLocalPreviewMode(true);
+      return mapRowsToAdminSummary(
+        getAllLocalPlayerSaves() as unknown as Partial<PlayerSaveRow>[]
+      );
+    }
+    throw err;
+  }
 }

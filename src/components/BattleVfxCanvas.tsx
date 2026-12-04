@@ -8,7 +8,8 @@ export type BattleVfxKind =
   | 'boss_hit'
   | 'boss_ult'
   | 'poison'
-  | 'heal';
+  | 'heal'
+  | 'divine_rainbow_beam';
 
 export interface BattleVfxBurst {
   id: string;
@@ -474,6 +475,78 @@ export const BattleVfxCanvas: React.FC<BattleVfxCanvasProps> = ({ bursts }) => {
           'circle',
           'shard',
         ]);
+      } else if (burst.kind === 'divine_rainbow_beam') {
+        const rainbowColors = [
+          '#FDE047',
+          '#FB7185',
+          '#C084FC',
+          '#38BDF8',
+          '#34D399',
+          '#F97316',
+        ];
+        for (let r = 0; r < rainbowColors.length; r++) {
+          beamsRef.current.push({
+            x1: Math.max(12, teamX - 40),
+            y1: teamY + (r - 2.5) * 14,
+            x2: bossX + 18,
+            y2: bossY + (r - 2.5) * 10,
+            width: r === 0 ? 24 : 15,
+            alpha: 1,
+            decay: 0.032,
+            color: rainbowColors[r],
+            coreColor: '#FFFFFF',
+          });
+        }
+        shockwavesRef.current.push(
+          {
+            x: bossX,
+            y: bossY,
+            radius: 16,
+            maxRadius: 230,
+            lineWidth: 12,
+            alpha: 1,
+            color: '#FDE047',
+            glow: '#F59E0B',
+          },
+          {
+            x: bossX,
+            y: bossY,
+            radius: 10,
+            maxRadius: 175,
+            lineWidth: 8,
+            alpha: 0.95,
+            color: '#E879F9',
+            glow: '#EC4899',
+          },
+          {
+            x: midX,
+            y: midY,
+            radius: 10,
+            maxRadius: 150,
+            lineWidth: 7,
+            alpha: 0.9,
+            color: '#38BDF8',
+            glow: '#38BDF8',
+          }
+        );
+        addParticles(
+          bossX,
+          bossY,
+          95,
+          ['#FDE047', '#FFFFFF', '#FB7185', '#C084FC', '#38BDF8', '#34D399'],
+          3.8,
+          16.5,
+          ['spark', 'shard', 'circle']
+        );
+        addParticles(
+          midX,
+          midY,
+          36,
+          ['#FEF08A', '#F472B6', '#38BDF8', '#FFFFFF'],
+          2.4,
+          10.5,
+          ['spark', 'shard']
+        );
       }
     }
 

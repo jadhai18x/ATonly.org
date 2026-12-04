@@ -5,6 +5,7 @@ import {
   Expand,
   Hammer,
   Home,
+  LogOut,
   Package,
   PawPrint,
   Settings,
@@ -110,6 +111,9 @@ interface GridFarmMapProps {
   onDismissNpc: () => void;
   onGoToRanch: () => void;
   onOpenGmPrompt: () => void;
+  onLogout?: () => void;
+  isLoggingOut?: boolean;
+  playerAccountLabel?: string;
 }
 
 const TILE_PX = 54;
@@ -167,6 +171,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   onDismissNpc,
   onGoToRanch,
   onOpenGmPrompt,
+  onLogout,
+  isLoggingOut = false,
+  playerAccountLabel,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const worldLayerRef = useRef<HTMLDivElement | null>(null);
@@ -1540,9 +1547,9 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         </div>
       </div>
 
-      {/* 2. Top-Right HUD: Camera Zoom Controls (+ / Reset / -) */}
+      {/* 2. Top-Right HUD: Camera Zoom Controls & Logout Button */}
       <div
-        className="pointer-events-none fixed top-3 right-3 z-30"
+        className="pointer-events-none fixed top-3 right-3 z-30 flex items-center gap-2"
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -1590,6 +1597,27 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
             <ZoomIn className="h-4 w-4" />
           </button>
         </div>
+
+        {onLogout && (
+          <button
+            type="button"
+            disabled={isLoggingOut}
+            onClick={onLogout}
+            title={
+              playerAccountLabel
+                ? `บันทึกข้อมูลและออกจากระบบ (${playerAccountLabel})`
+                : 'บันทึกข้อมูลและออกจากระบบ'
+            }
+            aria-label="ออกจากระบบ (Logout)"
+            className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-rose-300 bg-[#FFFDF7]/92 px-3 sm:px-3.5 py-2 text-xs font-bold text-rose-800 shadow-lg hover:bg-rose-50 hover:border-rose-400 disabled:opacity-60 cursor-pointer whitespace-nowrap transition-colors"
+          >
+            <LogOut className="h-4 w-4 shrink-0 text-rose-600" />
+            <span className="hidden sm:inline">
+              {isLoggingOut ? 'กำลังบันทึก...' : 'ออกจากระบบ (Logout)'}
+            </span>
+            <span className="sm:hidden">{isLoggingOut ? 'บันทึก...' : 'Logout'}</span>
+          </button>
+        )}
       </div>
 
       {/* Secret GM / Admin Access Button at Bottom-Left Corner */}

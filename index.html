@@ -15,6 +15,36 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Prompt:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+      // ตั้งค่าการเชื่อมต่อ Supabase (นำ URL และ Anon Key จากหน้า Project Settings -> API มาวางที่นี่)
+      const SUPABASE_URL = 'https://supabase.co';
+      const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...';
+      let sb = null;
+      try {
+        if (
+          window.supabase &&
+          typeof window.supabase.createClient === 'function' &&
+          typeof SUPABASE_URL === 'string' &&
+          SUPABASE_URL.startsWith('http')
+        ) {
+          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+            auth: {
+              persistSession: true,
+              autoRefreshToken: true,
+              detectSessionInUrl: true,
+            },
+          });
+        }
+      } catch (_err) {
+        sb = null;
+      }
+      window.__SUPABASE_ENV__ = {
+        SUPABASE_URL,
+        SUPABASE_ANON_KEY,
+        sb,
+      };
+    </script>
   </head>
   <body class="bg-[#F4F8EC] text-[#2B241D] antialiased selection:bg-amber-200 selection:text-amber-950">
     <div id="root"></div>
