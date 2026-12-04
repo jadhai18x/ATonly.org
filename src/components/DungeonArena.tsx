@@ -1858,8 +1858,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         ? 'ดันเจียนอาวุธ & ชุดเกราะ'
         : 'ดันเจียนบอสหลัก';
 
-    // 10% Secret Rescue Event chance when the final pet falls to 0 HP
-    if (!secretRescueTriggeredRef.current && Math.random() < 0.10) {
+    // 50% Secret Rescue Event chance when the final pet falls to 0 HP
+    if (!secretRescueTriggeredRef.current && Math.random() < 0.50) {
       secretRescueTriggeredRef.current = true;
       clearRescueTimers();
       setIsBossTurn(true);
@@ -1875,7 +1875,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         ].slice(0, 4)
       );
 
-      // After 2 seconds: fire massive rainbow obliteration beam -> 999,999,999! (CRITICAL) -> Boss HP = 0
+      // After 4 seconds: fire massive rainbow obliteration beam -> 999,999,999! (CRITICAL) -> Boss HP = 0
       const beamTimer = window.setTimeout(() => {
         setSecretRescueState({ stage: 'BEAM', mode, targetName });
         if (onPlayDivineBeam) onPlayDivineBeam();
@@ -1910,7 +1910,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
             ...prev,
           ].slice(0, 4)
         );
-      }, 2000);
+      }, 4000);
 
       // Finish rescue transition & award full stage rewards
       const finishTimer = window.setTimeout(() => {
@@ -1920,13 +1920,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         } else {
           concludeVictory(finalParty, true);
         }
-      }, 3400);
+      }, 5400);
 
       rescueTimersRef.current.push(beamTimer, finishTimer);
       return;
     }
 
-    // 90% normal defeat
+    // 50% normal defeat
     appendBattleHistory({
       modeLabel,
       targetName,
@@ -4772,7 +4772,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         </div>
       )}
 
-      {/* Full-Screen Secret Rescue Cut-In Overlay (10% Miracle Event) */}
+      {/* Full-Screen Secret Rescue Cut-In Overlay (50% Miracle Event) */}
       {secretRescueState && (
         <div
           role="dialog"
@@ -4840,7 +4840,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                   ⚡ มหาเทพแบงค์สุดหล่อมาช่วยคุณแล้ว! ⚡
                 </p>
                 <p className="mt-1.5 text-xs sm:text-sm font-bold text-amber-100/95">
-                  เหตุการณ์ลับปาฏิหาริย์ (10%) · เตรียมปล่อยลำแสงทำลายล้างใส่ {secretRescueState.targetName}!
+                  เหตุการณ์ลับปาฏิหาริย์ (50%) · เตรียมปล่อยลำแสงทำลายล้างใส่ {secretRescueState.targetName}!
                 </p>
               </div>
             </div>
