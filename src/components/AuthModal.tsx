@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Cloud,
   Database,
   Eye,
   EyeOff,
@@ -21,8 +22,7 @@ import {
   resolveAuthEmailFromIdentifier,
   sb,
 } from '../lib/supabase';
-import { INITIAL_CHARACTER } from '../types/game';
-import { CharacterAvatar } from './CharacterArtwork';
+import { LoginFarmBackdrop3D } from './LoginFarmBackdrop3D';
 
 const PLAYER_SAVES_SQL = `-- รันคำสั่งนี้ใน Supabase -> SQL Editor เพื่อสร้าง/อัปเดตตาราง player_saves
 CREATE TABLE IF NOT EXISTS public.player_saves (
@@ -98,8 +98,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [showSqlGuide, setShowSqlGuide] = useState(false);
+  const [isSoftwareGl, setIsSoftwareGl] = useState(false);
 
   const resolvedPreview = resolveAuthEmailFromIdentifier(identifier);
+
+  const glassSurfaceClass = isSoftwareGl
+    ? 'bg-[#FFFDF7]/92 border border-white/80 shadow-[0_24px_70px_rgba(15,23,42,0.3)]'
+    : 'bg-[#FFFDF7]/78 backdrop-blur-xl border border-white/75 shadow-[0_28px_80px_rgba(15,23,42,0.32)] ring-1 ring-white/40';
 
   const getExactSupabaseError = (err: unknown): string => {
     if (
@@ -221,18 +226,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     return (
       <main
         aria-label="กำลังตรวจสอบข้อมูลบัญชีผู้เล่น"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-gradient-to-b from-[#D7F0FA] via-[#C6E5A3] to-[#689E47] p-4"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-hidden"
       >
-        <div className="w-full max-w-md rounded-3xl border-2 border-[#DFCBB0] bg-[#FFFDF7] p-8 text-center shadow-2xl space-y-4">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-[#DFCBB0] bg-[#FAF4EA]">
+        <LoginFarmBackdrop3D onSoftwareGl={setIsSoftwareGl} />
+        <div
+          className={`relative z-10 w-full max-w-md rounded-3xl p-8 text-center space-y-4 ${glassSurfaceClass}`}
+        >
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-[#DFCBB0] bg-[#FAF4EA]/90">
             <RefreshCw className="h-8 w-8 text-emerald-700 animate-spin" />
           </div>
-          <h1 className="font-display text-xl font-bold text-[#3B2818]">
+          <h1 className="font-display text-xl font-bold text-[#2B241D]">
             {isCheckingSession
               ? 'กำลังตรวจสอบสถานะการเข้าสู่ระบบ...'
               : 'กำลังโหลดเซฟฟาร์มจาก Supabase...'}
           </h1>
-          <p className="text-xs leading-relaxed text-[#7A5E42]">
+          <p className="text-xs leading-relaxed text-[#5C4028]">
             {currentUser
               ? `กำลังดึงข้อมูลตัวละครและฟาร์มของ ${
                   (currentUser.user_metadata?.username as string | undefined) ||
@@ -251,15 +259,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     return (
       <main
         aria-label="เกิดข้อผิดพลาดในการโหลดเซฟ"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-gradient-to-b from-[#D7F0FA] via-[#C6E5A3] to-[#689E47] p-4 overflow-y-auto"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto"
       >
-        <div className="w-full max-w-lg rounded-3xl border-2 border-rose-300 bg-[#FFFDF7] p-6 sm:p-8 shadow-2xl space-y-4">
+        <LoginFarmBackdrop3D onSoftwareGl={setIsSoftwareGl} />
+        <div
+          className={`relative z-10 w-full max-w-lg rounded-3xl p-6 sm:p-8 space-y-4 ${glassSurfaceClass}`}
+        >
           <div className="flex items-start gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
               <AlertCircle className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="font-display text-lg font-bold text-[#3B2818]">
+              <h1 className="font-display text-lg font-bold text-[#2B241D]">
                 ไม่สามารถโหลดเซฟจากตาราง player_saves ได้
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-rose-700 font-medium">
@@ -314,59 +325,84 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <main
-      aria-label="หน้าเข้าสู่ระบบและสมัครสมาชิกเกมฟาร์ม 2.5D"
+      aria-label="หน้าเข้าสู่ระบบและสมัครสมาชิกเกมฟาร์ม 3D"
       className={
         fullScreenGate
-          ? 'fixed inset-0 z-50 flex items-center justify-center bg-gradient-to-b from-[#CBEBF9] via-[#C3E59C] to-[#5E973D] p-4 overflow-y-auto'
+          ? 'fixed inset-0 z-50 flex items-center justify-center lg:justify-end p-4 sm:p-8 lg:pr-12 xl:pr-20 overflow-y-auto'
           : 'fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto'
       }
       onClick={!fullScreenGate ? onClose : undefined}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auth-screen-title"
-        className="w-full max-w-4xl rounded-3xl border-2 border-[#D7C09E] bg-[#FFFDF7] shadow-[0_24px_70px_rgba(43,36,29,0.28)] overflow-hidden grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Left Scenic Farm Showcase Column */}
-        <div className="flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#EADAC3] bg-gradient-to-b from-[#E5F6D3] via-[#C8E9A3] to-[#98CF69] p-6 text-[#2B241D]">
-          <div className="space-y-3">
-            <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-900">
-              <Sprout className="h-4 w-4 text-emerald-700" />
-              <span>ฟาร์มตามใจฉัน 2.5D · Cloud Save</span>
+      {fullScreenGate && <LoginFarmBackdrop3D onSoftwareGl={setIsSoftwareGl} />}
+
+      {/* Scenic Left Brand Overlay over Live 3D Farm (Desktop) */}
+      {fullScreenGate && (
+        <div className="pointer-events-none fixed left-8 top-8 z-10 hidden lg:flex max-w-md flex-col gap-3">
+          <div
+            className={`rounded-2xl px-5 py-4 ${
+              isSoftwareGl
+                ? 'bg-[#0F172A]/78 border border-white/25 text-white shadow-xl'
+                : 'bg-[#0F172A]/55 backdrop-blur-md border border-white/25 text-white shadow-xl'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2 text-xs font-bold text-amber-300">
+                <Sprout className="h-4 w-4 text-emerald-400" />
+                <span>ฟาร์มตามใจฉัน 3D · Hay Day Style</span>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold border ${
+                  isSupabaseConfigured
+                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-300/40'
+                    : 'bg-amber-500/20 text-amber-200 border-amber-300/40'
+                }`}
+              >
+                <Cloud className="h-3 w-3" />
+                <span>{isSupabaseConfigured ? 'Supabase Connected' : 'Setup Keys'}</span>
+              </span>
             </div>
             <h1
               id="auth-screen-title"
-              className="font-display text-2xl sm:text-3xl font-bold leading-snug text-[#2B241D]"
+              className="mt-2 font-display text-2xl xl:text-3xl font-bold leading-snug text-white drop-shadow-sm"
             >
-              เข้าสู่โลกฟาร์มผัก &amp; ตะลุยหอคอย 100 ชั้น
+              เข้าสู่โลกฟาร์ม 3D &amp; ตะลุยหอคอย 100 ชั้น
             </h1>
-            <p className="text-xs sm:text-sm leading-relaxed text-[#3F4E2D]">
-              กรุณาเข้าสู่ระบบหรือสมัครสมาชิกก่อนเริ่มเล่น เพื่อซิงค์เงิน เลเวลบ้าน แปลงผัก สัตว์เลี้ยง godSSS และอุปกรณ์ตีบวก +20 บนคลาวด์อัตโนมัติ
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+              สร้างตัวละคร 3D เลือกเพศและชุดสุดเท่ ผสมพันธุ์สัตว์เทพ godSSS ตีบวก +20 และซิงค์เซฟข้ามเครื่องอัตโนมัติทุก 30 วินาที
             </p>
-          </div>
-
-          <div className="my-5 flex flex-col items-center justify-center rounded-2xl border-2 border-[#7EB458] bg-[#B4E08B]/75 py-4 shadow-inner">
-            <div className="animate-bob-soft">
-              <CharacterAvatar character={INITIAL_CHARACTER} size={136} />
-            </div>
-            <p className="mt-1 text-xs font-bold text-[#2B3D1B]">
-              บันทึกข้อมูลอัตโนมัติทุก 30 วินาทีบน Supabase (ออนไลน์ 100%)
-            </p>
-          </div>
-
-          <div className="space-y-1 text-[11px] font-medium text-[#354623]">
-            <p>• ไอดีใหม่: เปิดหน้าสร้างตัวละคร (เลือกเพศ/แต่งตัว) ทันที</p>
-            <p>• ไอดีเดิม: ล็อกอินเล่นข้ามเครื่องได้ทันที</p>
-            <p>• รองรับชื่อผู้ใช้ ADMIN สำหรับผู้ดูแลระบบ</p>
           </div>
         </div>
+      )}
 
-        {/* Right Login / Register Form Column */}
+      {/* Glassmorphism Auth Panel */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={fullScreenGate ? undefined : 'auth-screen-title'}
+        className={`relative z-20 w-full max-w-[440px] rounded-3xl overflow-hidden ${glassSurfaceClass}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="p-6 sm:p-8 flex flex-col justify-center">
+          {/* Mobile / Compact Brand Header + Supabase Connection Badge */}
+          <div className="mb-4 flex items-center justify-between gap-2 pb-3 border-b border-[#DFCBB0]/60">
+            <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-900">
+              <Sprout className="h-4 w-4 text-emerald-700" />
+              <span>ฟาร์มตามใจฉัน 3D</span>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border ${
+                isSupabaseConfigured
+                  ? 'bg-emerald-50/90 text-emerald-800 border-emerald-300'
+                  : 'bg-amber-50/90 text-amber-900 border-amber-300'
+              }`}
+            >
+              <Cloud className="h-3.5 w-3.5" />
+              <span>{isSupabaseConfigured ? 'Supabase ออนไลน์' : 'ยังไม่ได้ตั้งค่า Key'}</span>
+            </span>
+          </div>
+
           {!isSupabaseConfigured && (
-            <div className="mb-4 rounded-2xl border border-amber-400 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-950">
+            <div className="mb-4 rounded-2xl border border-amber-400 bg-amber-50/95 p-3.5 text-xs leading-relaxed text-amber-950">
               <div className="flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" />
                 <div>
@@ -382,7 +418,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {showPendingBanner ? (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs leading-relaxed text-amber-950">
+              <div className="rounded-2xl border border-amber-300 bg-amber-50/95 p-4 text-xs leading-relaxed text-amber-950">
                 <p className="font-display text-sm font-bold">รอการยืนยันอีเมล</p>
                 <p className="mt-1">
                   บัญชี <strong>{pendingEmail}</strong> รอการยืนยันอีเมลจาก Supabase Auth
@@ -391,7 +427,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
 
               {infoMsg && (
-                <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
+                <p className="rounded-xl border border-emerald-200 bg-emerald-50/95 px-3.5 py-2.5 text-xs text-emerald-900">
                   {infoMsg}
                 </p>
               )}
@@ -438,7 +474,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {errorMsg && (
                 <p
                   role="alert"
-                  className="rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-red-700"
+                  className="rounded-xl border border-red-300 bg-red-50/95 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-red-700"
                 >
                   {errorMsg}
                 </p>
@@ -447,16 +483,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ) : (
             <>
               <div className="mb-4">
-                <h2 className="font-display text-xl font-bold text-[#3B2818]">
+                <h2
+                  id={fullScreenGate ? undefined : 'auth-screen-title'}
+                  className="font-display text-xl font-bold text-[#2B241D]"
+                >
                   {mode === 'LOGIN' ? 'เข้าสู่ระบบผู้เล่น' : 'สมัครสมาชิกใหม่'}
                 </h2>
-                <p className="mt-1 text-xs text-[#7A5E42]">
+                <p className="mt-1 text-xs text-[#5C4028]">
                   ใช้ชื่อผู้ใช้ (Username) หรืออีเมล พร้อมรหัสผ่านเพื่อเข้าเล่นเกม
                 </p>
               </div>
 
               {/* Login / Register Mode Switcher */}
-              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EFE3D2] p-1">
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EFE3D2]/85 p-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -466,12 +505,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   }}
                   className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold cursor-pointer transition-colors whitespace-nowrap ${
                     mode === 'LOGIN'
-                      ? 'bg-[#FFFDF7] text-[#3B2818] shadow-xs'
-                      : 'text-[#6F553C] hover:text-[#3B2818]'
+                      ? 'bg-[#FFFDF7] text-[#2B241D] shadow-xs'
+                      : 'text-[#6F553C] hover:text-[#2B241D]'
                   }`}
                 >
                   <LogIn className="h-4 w-4" />
-                  <span>เข้าสู่ระบบ (Login)</span>
+                  <span>เข้าสู่ระบบ</span>
                 </button>
 
                 <button
@@ -483,12 +522,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   }}
                   className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold cursor-pointer transition-colors whitespace-nowrap ${
                     mode === 'REGISTER'
-                      ? 'bg-[#FFFDF7] text-[#3B2818] shadow-xs'
-                      : 'text-[#6F553C] hover:text-[#3B2818]'
+                      ? 'bg-[#FFFDF7] text-[#2B241D] shadow-xs'
+                      : 'text-[#6F553C] hover:text-[#2B241D]'
                   }`}
                 >
                   <UserPlus className="h-4 w-4" />
-                  <span>สมัครสมาชิก (Register)</span>
+                  <span>สมัครสมาชิก</span>
                 </button>
               </div>
 
@@ -496,7 +535,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div>
                   <label
                     htmlFor="auth-identifier"
-                    className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#5C4028]"
+                    className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#4A3525]"
                   >
                     <UserCheck className="h-3.5 w-3.5 text-amber-600" />
                     <span>ชื่อผู้ใช้ (Username) หรือ อีเมล</span>
@@ -509,12 +548,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder="เช่น farmer01, ADMIN หรือ name@example.com"
-                    className="min-h-[44px] w-full rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] px-3.5 py-2 text-sm font-medium text-[#3B2818] focus:border-amber-500 focus:bg-white focus:outline-none"
+                    className="min-h-[44px] w-full rounded-xl border border-[#DFCBB0] bg-white/90 px-3.5 py-2 text-sm font-medium text-[#2B241D] focus:border-emerald-600 focus:bg-white focus:outline-none"
                   />
                   {resolvedPreview.isSyntheticEmail && (
-                    <p className="mt-1 text-[11px] text-[#7A5E42]">
+                    <p className="mt-1 text-[11px] text-[#5C4028]">
                       ระบบแปลงเป็นอีเมลเข้าสู่ระบบอัตโนมัติ:{' '}
-                      <span className="font-mono font-semibold text-[#5C4028]">
+                      <span className="font-mono font-semibold text-[#3B2818]">
                         {resolvedPreview.email}
                       </span>
                     </p>
@@ -524,7 +563,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div>
                   <label
                     htmlFor="auth-password"
-                    className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#5C4028]"
+                    className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#4A3525]"
                   >
                     <Lock className="h-3.5 w-3.5 text-amber-600" />
                     <span>รหัสผ่าน (Password อย่างน้อย 6 ตัวอักษร)</span>
@@ -539,7 +578,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="min-h-[44px] w-full rounded-xl border border-[#DFCBB0] bg-[#FAF4EA] pl-3.5 pr-11 py-2 text-sm text-[#3B2818] focus:border-amber-500 focus:bg-white focus:outline-none"
+                      className="min-h-[44px] w-full rounded-xl border border-[#DFCBB0] bg-white/90 pl-3.5 pr-11 py-2 text-sm text-[#2B241D] focus:border-emerald-600 focus:bg-white focus:outline-none"
                     />
                     <button
                       type="button"
@@ -553,7 +592,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
 
                 {infoMsg && (
-                  <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-900">
+                  <p className="rounded-xl border border-emerald-200 bg-emerald-50/95 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-900">
                     {infoMsg}
                   </p>
                 )}
@@ -561,7 +600,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 {errorMsg && (
                   <p
                     role="alert"
-                    className="rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-red-700"
+                    className="rounded-xl border border-red-300 bg-red-50/95 px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-red-700"
                   >
                     {errorMsg}
                   </p>
@@ -570,7 +609,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-md transition-colors hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
                 >
                   {mode === 'LOGIN' ? <LogIn className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
                   <span>
@@ -583,14 +622,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </button>
               </form>
 
-              <div className="mt-5 border-t border-[#EFE3D2] pt-3">
+              <div className="mt-5 border-t border-[#DFCBB0]/70 pt-3">
                 <button
                   type="button"
                   onClick={() => setShowSqlGuide((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#7A5E42] hover:text-[#3B2818] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5C4028] hover:text-[#2B241D] cursor-pointer"
                 >
                   <Database className="h-3.5 w-3.5 text-amber-600" />
-                  <span>ดูคำสั่ง SQL สร้างตาราง player_saves (สำหรับตั้งค่า Supabase ครั้งแรก)</span>
+                  <span>ดูคำสั่ง SQL สร้างตาราง player_saves (ตั้งค่า Supabase ครั้งแรก)</span>
                   {showSqlGuide ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                 </button>
                 {showSqlGuide && (
