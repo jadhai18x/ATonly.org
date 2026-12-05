@@ -278,15 +278,18 @@ function derivePlotsFromEntities(entities: MapEntity[]): PlotData[] {
 function sanitizeCharacter(raw?: GameState['character']): GameState['character'] {
   const name = (raw?.name ?? INITIAL_CHARACTER.name).slice(0, 30);
   const gender = raw?.gender === 'male' ? 'male' : 'female';
+  const outfitStyle = raw?.outfitStyle ?? INITIAL_CHARACTER.outfitStyle;
   return {
     name,
     gender,
     skinTone: (raw?.skinTone ?? INITIAL_CHARACTER.skinTone).slice(0, 20),
     hairStyle: raw?.hairStyle ?? INITIAL_CHARACTER.hairStyle,
     hairColor: (raw?.hairColor ?? INITIAL_CHARACTER.hairColor).slice(0, 20),
-    outfitStyle: raw?.outfitStyle ?? INITIAL_CHARACTER.outfitStyle,
+    outfitStyle,
+    bottomStyle: raw?.bottomStyle ?? INITIAL_CHARACTER.bottomStyle,
     outfitColor: (raw?.outfitColor ?? INITIAL_CHARACTER.outfitColor).slice(0, 20),
     hat: raw?.hat ?? INITIAL_CHARACTER.hat,
+    weaponStyle: raw?.weaponStyle ?? INITIAL_CHARACTER.weaponStyle,
   };
 }
 

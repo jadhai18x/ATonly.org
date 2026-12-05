@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { INITIAL_CHARACTER } from '../types/game';
 import {
-  buildChibiCharacter3D,
   buildChibiPet3D,
   buildFarmHouse3D,
   buildRaisedPlot3D,
@@ -12,8 +11,19 @@ import {
   createContactShadowTexture,
   createEightCropShowcasePlanters,
   createLowPolyMountainRing,
+  createMagicDustSystem,
   createRiverAndBridge,
+  createValleyBirdFlock3D,
+  getWorldPbrTextures,
+  makeBeveledExtrudeBox,
+  updateMagicDustSystem,
+  updateRiverAndFish,
+  updateValleyBirdFlock,
 } from './farm3d/farmModels3D';
+import {
+  buildProceduralHumanoid3D,
+  updateHumanoidAnimation,
+} from './farm3d/character3DSystem';
 
 interface LoginFarmBackdrop3DProps {
   onSoftwareGl?: (isSoftware: boolean) => void;
@@ -97,26 +107,27 @@ export const LoginFarmBackdrop3D: React.FC<LoginFarmBackdrop3DProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#A7DCF9');
+    scene.background = new THREE.Color('#A0D6F5');
     scene.fog = new THREE.FogExp2('#C7E9FA', 0.0115);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.92;
     roomEnv.dispose();
     pmremGenerator.dispose();
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 180);
     camera.position.set(-10, 9.5, 19);
 
-    // Warm Golden Morning Sunlight + Cool Sky Hemisphere Fill
-    const hemiLight = new THREE.HemisphereLight('#DFF2FF', '#51733E', 0.85);
+    // Warm Golden Fantasy-Realistic Morning Sunlight + Cool Sky Hemisphere Fill
+    const hemiLight = new THREE.HemisphereLight('#C9ECFF', '#446033', 0.82);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight('#FFF3DC', 2.25);
+    const sunLight = new THREE.DirectionalLight('#FFE4B5', 2.35);
     sunLight.position.set(14, 22, 12);
-    sunLight.castShadow = true;
+    sunLight.castShadow = !isSoftwareGl;
     sunLight.shadow.mapSize.set(
       isSoftwareGl ? 1024 : 2048,
       isSoftwareGl ? 1024 : 2048
@@ -133,12 +144,17 @@ export const LoginFarmBackdrop3D: React.FC<LoginFarmBackdrop3DProps> = ({
     scene.add(sunLight.target);
 
     const shadowTex = createContactShadowTexture();
+    const grassTex = getWorldPbrTextures('grass');
+    const stoneTex = getWorldPbrTextures('stone');
 
-    // Rolling Meadow Base + Checkerboard Tile Lawn
+    // Rolling Meadow Base + Checkerboard Tile Lawn with grass bumpMap
     const valleyGround = new THREE.Mesh(
       new THREE.CircleGeometry(90, 48),
       new THREE.MeshStandardMaterial({
         color: '#6CA84D',
+        bumpMap: grassTex.bumpMap,
+        bumpScale: 0.045,
+        roughnessMap: grassTex.roughnessMap,
         roughness: 0.92,
         metalness: 0.01,
       })
@@ -149,9 +165,12 @@ export const LoginFarmBackdrop3D: React.FC<LoginFarmBackdrop3DProps> = ({
     scene.add(valleyGround);
 
     const meadowPad = new THREE.Mesh(
-      new THREE.BoxGeometry(26, 0.16, 22),
+      makeBeveledExtrudeBox(26, 0.16, 22, 1.4, 0.06, 0.05),
       new THREE.MeshStandardMaterial({
         color: '#82C05E',
+        bumpMap: grassTex.bumpMap,
+        bumpScale: 0.036,
+        roughnessMap: grassTex.roughnessMap,
         roughness: 0.88,
         metalness: 0.02,
       })
@@ -160,18 +179,34 @@ export const LoginFarmBackdrop3D: React.FC<LoginFarmBackdrop3DProps> = ({
     meadowPad.receiveShadow = true;
     scene.add(meadowPad);
 
+    const magicDust = createMagicDustSystem({
+      count: 75,
+      width: 28,
+      height: 6,
+      depth: 26,
+      centerX: -1,
+      centerY: 0.5,
+      centerZ: 0,
+      colorHex: '#FEF08A',
+      size: 0.28,
+    });
+    scene.add(magicDust.points);
+
     // Surrounding Mountains
     scene.add(createLowPolyMountainRing(0, -4, 42));
 
-    // Scenic River + Arched Bridge + Glowing Celestial Lotuses
-    const riverObj = createRiverAndBridge(-2, 7.6, 46);
+    // Scenic River + Arched Bridge + Glowing Celestial Lotuses + Swimming Fish
+    const riverObj = createRiverAndBridge(-2, 7.6, 46, isSoftwareGl);
     scene.add(riverObj.group);
 
-    // Cobblestone Plaza Path
+    // Cobblestone Plaza Path with chiseled stone bumpMap
     const stoneMat = new THREE.MeshStandardMaterial({
       color: '#E7DEC8',
+      bumpMap: stoneTex.bumpMap,
+      bumpScale: 0.04,
+      roughnessMap: stoneTex.roughnessMap,
       roughness: 0.85,
-      metalness: 0.03,
+      metalness: 0.04,
     });
     for (let i = -3; i <= 5; i++) {
       const stone = new THREE.Mesh(
@@ -257,8 +292,13 @@ export const LoginFarmBackdrop3D: React.FC<LoginFarmBackdrop3DProps> = ({
       });
     });
 
-    // Welcoming Hero Farmer near the arched bridge
-    const heroRig = buildChibiCharacter3D(INITIAL_CHARACTER, null, shadowTex);
+    // Welcoming Fantasy-Realistic Humanoid Hero near the arched bridge
+    const heroRig = buildProceduralHumanoid3D({
+      character: INITIAL_CHARACTER,
+      equippedAura: 'heavenly_wings',
+      weaponId: 'sword',
+      weaponEnhanceLevel: 10,
+    });
     heroRig.root.position.set(-2.0, 0.08, 3.6);
     heroRig.root.rotation.y = 0.25;
     scene.add(heroRig.root);
@@ -289,6 +329,10 @@ export const LoginFarmBackdrop3D: React.FC<LoginFarmBackdrop3DProps> = ({
       scene.add(cloud);
       clouds.push({ group: cloud, speed: 0.45 + (i % 3) * 0.18, baseZ: cz });
     }
+
+    // Animated Flock of Valley Birds soaring above the farm
+    const birdFlock = createValleyBirdFlock3D(-1, -1, 4);
+    scene.add(birdFlock.group);
 
     // Collect animated nodes once (zero traverse per frame)
     const windmillHubs: THREE.Object3D[] = [];
@@ -370,15 +414,9 @@ export const LoginFarmBackdrop3D: React.FC<LoginFarmBackdrop3DProps> = ({
         node.rotation.y += dt * 1.3;
       }
 
-      // Gentle lotus bobbing on the river
-      for (let i = 0; i < riverObj.lotusFlowers.length; i++) {
-        const lotus = riverObj.lotusFlowers[i];
-        lotus.position.y = 0.06 + Math.sin(elapsed * 1.8 + i) * 0.035;
-        lotus.rotation.y = elapsed * 0.35 + i;
-      }
-
-      // Water shimmer
-      riverObj.waterMesh.position.y = 0.01 + Math.sin(elapsed * 1.4) * 0.012;
+      // Gentle lotus bobbing, river ripples, swimming fish & soaring birds
+      updateRiverAndFish(riverObj, elapsed, dt);
+      updateValleyBirdFlock(birdFlock, dt, elapsed);
 
       // Drifting clouds
       for (let i = 0; i < clouds.length; i++) {
@@ -388,14 +426,13 @@ export const LoginFarmBackdrop3D: React.FC<LoginFarmBackdrop3DProps> = ({
         c.group.position.z = c.baseZ + Math.sin(elapsed * 0.25 + i) * 0.4;
       }
 
-      // Cute animal hop & hero welcoming idle bob
+      // Floating golden magic dust + Cute animal hop & hero idle breathing
+      updateMagicDustSystem(magicDust, elapsed);
       for (let i = 0; i < penAnimals.length; i++) {
         const a = penAnimals[i];
         a.rig.position.y = Math.abs(Math.sin(elapsed * 2.2 + a.phase)) * 0.08;
       }
-      heroRig.rig.position.y = Math.sin(elapsed * 2.0) * 0.04;
-      heroRig.leftArm.rotation.z = 0.28 + Math.sin(elapsed * 2.4) * 0.12;
-      heroRig.rightArm.rotation.z = -0.28 - Math.sin(elapsed * 2.4) * 0.12;
+      updateHumanoidAnimation(heroRig, elapsed, false, 0);
 
       renderer.render(scene, camera);
 
@@ -411,6 +448,8 @@ export const LoginFarmBackdrop3D: React.FC<LoginFarmBackdrop3DProps> = ({
       renderer.render(scene, camera);
       const swInterval = window.setInterval(() => {
         elapsed += 0.2;
+        updateRiverAndFish(riverObj, elapsed, 0.2);
+        updateValleyBirdFlock(birdFlock, 0.2, elapsed);
         const panAngle = Math.sin(elapsed * 0.14) * 0.42;
         camera.position.set(
           Math.sin(panAngle) * 19.5 - 2.5,

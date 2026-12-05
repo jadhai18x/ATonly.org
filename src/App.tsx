@@ -3850,6 +3850,10 @@ export default function App() {
     authUser.email ||
     '';
 
+  const equippedWeaponItem = game.equippedGear?.weaponUid
+    ? game.gearInventory.find((g) => g.uid === game.equippedGear.weaponUid) ?? null
+    : null;
+
   return (
     <div className="relative w-screen h-screen overflow-hidden select-none bg-[#527C3E] text-[#2B241D]">
       {/* Default Main Screen: Fullscreen 2.5D/3D Farm Zone Only */}
@@ -3857,6 +3861,8 @@ export default function App() {
         character={game.character}
         equippedAura={game.equippedAura ?? null}
         equippedTitle={game.equippedTitle ?? null}
+        equippedWeaponDefId={equippedWeaponItem?.defId ?? null}
+        equippedWeaponEnhance={equippedWeaponItem?.enhanceLevel ?? 0}
         farmSize={game.farmSize ?? game.unlockedSize}
         expansionLevel={game.expansionLevel ?? 0}
         houseLevel={game.houseLevel}
@@ -4385,6 +4391,9 @@ export default function App() {
               {activeTab === 'SHOP' && shopSubTab === 'CHARACTER' && (
                 <CharacterStudio
                   character={game.character}
+                  equippedAura={game.equippedAura ?? null}
+                  equippedWeaponDefId={equippedWeaponItem?.defId ?? null}
+                  equippedWeaponEnhance={equippedWeaponItem?.enhanceLevel ?? 0}
                   hasBreeders={Boolean(game.fatherBreeder && game.motherBreeder)}
                   onChange={handleCharacterChange}
                   onGoToFarm={() => setActiveTab('FARM')}

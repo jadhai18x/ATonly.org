@@ -26,12 +26,12 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
       {/* 2.5D Ground shadow */}
       <ellipse cx="90" cy="162" rx="42" ry="11" fill="#3D6A2A" opacity="0.22" />
 
-      {/* Back Hair Layer (for long / twin styles) */}
-      {hairStyle === 'long' && (
+      {/* Back Hair Layer (for long / celestial / twin styles) */}
+      {(hairStyle === 'long' || hairStyle === 'celestial') && (
         <path
           d="M52 68C48 92 50 122 58 134C64 138 72 132 72 120H108C108 132 116 138 122 134C130 122 132 92 128 68C124 44 108 32 90 32C72 32 56 44 52 68Z"
           fill={hairColor}
-          stroke="#2B2118"
+          stroke={hairStyle === 'celestial' ? '#FACC15' : '#2B2118'}
           strokeWidth="2.8"
           strokeLinejoin="round"
         />
@@ -55,6 +55,19 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
           />
           <circle cx="54" cy="70" r="4.5" fill="#F43F5E" stroke="#2B2118" strokeWidth="2" />
           <circle cx="126" cy="70" r="4.5" fill="#F43F5E" stroke="#2B2118" strokeWidth="2" />
+        </g>
+      )}
+
+      {hairStyle === 'ponytail' && (
+        <g>
+          <path
+            d="M118 52C136 56 144 82 135 112C129 120 119 112 121 94"
+            fill={hairColor}
+            stroke="#2B2118"
+            strokeWidth="2.8"
+            strokeLinejoin="round"
+          />
+          <circle cx="119" cy="54" r="4.5" fill="#FACC15" stroke="#2B2118" strokeWidth="2" />
         </g>
       )}
 
@@ -132,10 +145,10 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
         </g>
       )}
 
-      {outfitStyle === 'royal' && (
+      {(outfitStyle === 'royal' || outfitStyle === 'god') && (
         <g>
           <path d="M62 100L90 112L118 100" fill="#FEF08A" stroke="#2B2118" strokeWidth="2.2" strokeLinejoin="round" />
-          <circle cx="90" cy="114" r="4.5" fill="#F43F5E" stroke="#2B2118" strokeWidth="2" />
+          <circle cx="90" cy="114" r="4.5" fill={outfitStyle === 'god' ? '#38BDF8' : '#F43F5E'} stroke="#2B2118" strokeWidth="2" />
           <path d="M57 136H123" stroke="#FEF08A" strokeWidth="4" strokeLinecap="round" />
         </g>
       )}
@@ -192,7 +205,7 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
       />
 
       {/* Front Hair Fringe */}
-      {hairStyle === 'short' && (
+      {(hairStyle === 'short' || hairStyle === 'warrior') && (
         <path
           d="M54 58C54 38 70 28 90 28C110 28 126 38 126 58C121 48 111 45 103 50C98 44 88 43 82 50C75 44 62 46 54 58Z"
           fill={hairColor}
@@ -202,7 +215,7 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
         />
       )}
 
-      {(hairStyle === 'long' || hairStyle === 'twin') && (
+      {(hairStyle === 'long' || hairStyle === 'twin' || hairStyle === 'ponytail' || hairStyle === 'celestial') && (
         <path
           d="M54 60C54 39 70 29 90 29C110 29 126 39 126 60C121 47 109 44 98 49C94 42 86 42 82 49C71 44 59 47 54 60Z"
           fill={hairColor}
@@ -265,6 +278,19 @@ export const CharacterAvatar: React.FC<CharacterAvatarProps> = ({
           <circle cx="-5" cy="5" r="5.5" fill="#FB7185" stroke="#2B2118" strokeWidth="1.8" />
           <circle cx="-7" cy="-2" r="5.5" fill="#FB7185" stroke="#2B2118" strokeWidth="1.8" />
           <circle cx="0" cy="0" r="4.5" fill="#FACC15" stroke="#2B2118" strokeWidth="1.8" />
+        </g>
+      )}
+
+      {hat === 'crown' && (
+        <g>
+          <path
+            d="M66 35L70 16L82 26L90 12L98 26L110 16L114 35H66Z"
+            fill="#FACC15"
+            stroke="#854D0E"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          <circle cx="90" cy="24" r="3" fill="#38BDF8" />
         </g>
       )}
     </svg>

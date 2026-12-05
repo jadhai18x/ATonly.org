@@ -62,6 +62,8 @@ interface GridFarmMapProps {
   character: CharacterConfig;
   equippedAura?: CharacterAuraId | null;
   equippedTitle?: CosmicTitleId | null;
+  equippedWeaponDefId?: string | null;
+  equippedWeaponEnhance?: number;
   farmSize: number;
   expansionLevel: number;
   houseLevel: number;
@@ -116,6 +118,8 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
   character,
   equippedAura = null,
   equippedTitle = null,
+  equippedWeaponDefId = null,
+  equippedWeaponEnhance = 0,
   farmSize,
   expansionLevel,
   houseLevel,
@@ -372,6 +376,8 @@ export const GridFarmMap: React.FC<GridFarmMapProps> = ({
         playerPos={playerPos}
         character={character}
         equippedAura={equippedAura}
+        equippedWeaponDefId={equippedWeaponDefId}
+        equippedWeaponEnhance={equippedWeaponEnhance}
         mapEntities={mapEntities}
         pets={pets}
         fatherBreeder={fatherBreeder}

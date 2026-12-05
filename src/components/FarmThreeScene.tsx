@@ -21,10 +21,12 @@ import {
   isTileWalkable,
   isWithinWorldBounds,
   normalizeRarity,
+  resolveWeaponVisualFromGear,
 } from '../types/game';
 import {
+  RiverBridgeResult,
   TILE_3D_SIZE,
-  buildChibiCharacter3D,
+  ValleyBirdFlock,
   buildChibiPet3D,
   buildFarmHouse3D,
   buildNpcCharacter3D,
@@ -34,9 +36,26 @@ import {
   createContactShadowTexture,
   createEightCropShowcasePlanters,
   createLowPolyMountainRing,
+  createMagicDustSystem,
   createRiverAndBridge,
+  createValleyBirdFlock3D,
+  getWorldPbrTextures,
   loadGlbModelWithShadows,
+  makeBeveledExtrudeBox,
+  makeTurnedPostGeo,
+  updateMagicDustSystem,
+  updateRiverAndFish,
+  updateValleyBirdFlock,
 } from './farm3d/farmModels3D';
+import {
+  FantasyPetRig3D,
+  updateFantasyPetAnimation,
+} from './farm3d/battleEntities3D';
+import {
+  HumanoidRig3D,
+  buildProceduralHumanoid3D,
+  updateHumanoidAnimation,
+} from './farm3d/character3DSystem';
 
 export interface FarmThreeSceneHandle {
   zoomIn: () => void;
@@ -58,6 +77,8 @@ interface FarmThreeSceneProps {
   playerPos: { row: number; col: number };
   character: CharacterConfig;
   equippedAura: CharacterAuraId | null;
+  equippedWeaponDefId?: string | null;
+  equippedWeaponEnhance?: number;
   mapEntities: MapEntity[];
   pets: OffspringAnimal[];
   fatherBreeder: BreederAnimal | null;
@@ -156,7 +177,8 @@ interface RoamAgent {
   signature: string;
   group: THREE.Group;
   rig: THREE.Group;
-  auraRing: THREE.Mesh | null;
+  auraRing: THREE.Object3D | null;
+  fantasyPet?: FantasyPetRig3D;
   posX: number;
   posZ: number;
   targetX: number;
@@ -188,6 +210,8 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       playerPos,
       character,
       equippedAura,
+      equippedWeaponDefId = null,
+      equippedWeaponEnhance = 0,
       mapEntities,
       pets,
       fatherBreeder,
@@ -245,6 +269,8 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       playerPos,
       character,
       equippedAura,
+      equippedWeaponDefId,
+      equippedWeaponEnhance,
       mapEntities,
       pets,
       fatherBreeder,
@@ -259,6 +285,8 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       playerPos,
       character,
       equippedAura,
+      equippedWeaponDefId,
+      equippedWeaponEnhance,
       mapEntities,
       pets,
       fatherBreeder,
@@ -281,9 +309,10 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       particlesGroup: THREE.Group;
       hoverMesh: THREE.Mesh;
       clouds: Array<{ group: THREE.Group; speed: number; baseZ: number }>;
-      riverData: { group: THREE.Group; waterMesh: THREE.Mesh; lotusFlowers: THREE.Group[] } | null;
+      riverData: RiverBridgeResult | null;
+      birdFlock: ValleyBirdFlock | null;
       marketStallGroup: THREE.Group | null;
-      playerRig: ReturnType<typeof buildChibiCharacter3D> | null;
+      playerRig: HumanoidRig3D | null;
       playerSig: string;
       playerPos3D: { x: number; z: number; initialized: boolean; yaw: number; hopPhase: number };
       followPrev: { x: number; z: number; initialized: boolean };
@@ -349,9 +378,9 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       renderer.shadowMap.enabled = !isSoftwareGl;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.1;
+      renderer.toneMappingExposure = 1.05;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.setClearColor('#87CEFA', 1);
+      renderer.setClearColor('#9AD4F2', 1);
       renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 
       const initW = Math.max(1, container.clientWidth);
@@ -363,15 +392,15 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       container.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color('#87CEFA');
-      scene.fog = new THREE.FogExp2('#A8E5FF', 0.0052);
+      scene.background = new THREE.Color('#9ED5F2');
+      scene.fog = new THREE.FogExp2('#C4E5F5', 0.0056);
 
-      // RoomEnvironment IBL for realistic PBR wood, metal, soil, and fur reflections
+      // RoomEnvironment IBL for realistic PBR wood, steel armor, soil, and fur reflections
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.85;
+      scene.environmentIntensity = 0.92;
       roomEnv.dispose();
       pmremGenerator.dispose();
 
@@ -408,11 +437,11 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       };
       controls.update();
 
-      // PBR Studio-Quality Sunlight & Sky/Ground Hemisphere Fill
-      const hemiLight = new THREE.HemisphereLight(0xddeeff, 0x445533, 0.8);
+      // Fantasy-Realistic Golden Hour Sunlight & Sky/Moss Hemisphere Fill
+      const hemiLight = new THREE.HemisphereLight(0xc2e6ff, 0x3b4d2b, 0.78);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight(0xfff5e4, 2.2);
+      const sunLight = new THREE.DirectionalLight(0xffe4b5, 2.35);
       sunLight.position.set(startTargetX + 22, 34, startTargetZ + 18);
       sunLight.castShadow = !isSoftwareGl;
       sunLight.shadow.mapSize.width = 2048;
@@ -426,21 +455,27 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       sunLight.shadow.camera.bottom = -shadowHalfExtent;
       sunLight.shadow.bias = -0.0005;
       sunLight.shadow.normalBias = 0.02;
-      sunLight.shadow.radius = 2.5;
+      sunLight.shadow.radius = 3.0;
       sunLight.target.position.set(startTargetX, 0, startTargetZ);
       scene.add(sunLight);
       scene.add(sunLight.target);
 
-      const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.42);
+      const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.52);
       rimLight.position.set(-20, 14, -24);
       scene.add(rimLight);
 
-      // Expansive Green Valley Ground Base (No abrupt void edges)
+      const grassTex = getWorldPbrTextures('grass');
+      const woodTex = getWorldPbrTextures('wood');
+
+      // Expansive Green Valley Ground Base with grass bumpMap (No abrupt void edges)
       const valleyFloor = new THREE.Mesh(
         new THREE.PlaneGeometry(320, 320),
         new THREE.MeshStandardMaterial({
           color: '#5D9B3F',
-          roughness: 0.95,
+          bumpMap: grassTex.bumpMap,
+          bumpScale: 0.045,
+          roughnessMap: grassTex.roughnessMap,
+          roughness: 0.94,
           metalness: 0.0,
         })
       );
@@ -449,6 +484,31 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       valleyFloor.receiveShadow = true;
       scene.add(valleyFloor);
 
+      // Floating Golden & Emerald Magic Dust Motes in sunlit air
+      const goldDust = createMagicDustSystem({
+        count: 110,
+        width: 42,
+        height: 7.5,
+        depth: 42,
+        centerX: 14,
+        centerY: 0.8,
+        centerZ: 14,
+        colorHex: '#FEF08A',
+        size: 0.3,
+      });
+      const emeraldDust = createMagicDustSystem({
+        count: 65,
+        width: 38,
+        height: 6,
+        depth: 38,
+        centerX: 14,
+        centerY: 0.6,
+        centerZ: 14,
+        colorHex: '#6EE7B7',
+        size: 0.24,
+      });
+      scene.add(goldDust.points, emeraldDust.points);
+
       // Scene Layer Groups
       const staticGroup = new THREE.Group();
       const entitiesGroup = new THREE.Group();
@@ -456,9 +516,9 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       const particlesGroup = new THREE.Group();
       scene.add(staticGroup, entitiesGroup, actorsGroup, particlesGroup);
 
-      // 3D Ground Hover / Placement Footprint Indicator
+      // 3D Ground Hover / Placement Footprint Indicator (Beveled Rounded Frame, Zero BoxGeometry)
       const hoverMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1, 0.09, 1),
+        makeBeveledExtrudeBox(1, 0.09, 1, 0.1, 0.015, 0.015),
         new THREE.MeshBasicMaterial({
           color: '#FFFFFF',
           transparent: true,
@@ -496,27 +556,61 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
         metalness: 0.1,
       });
 
-      const sharedTileGeo = new THREE.BoxGeometry(TILE_3D_SIZE - 0.04, 0.22, TILE_3D_SIZE - 0.04);
+      const sharedTileGeo = makeBeveledExtrudeBox(
+        TILE_3D_SIZE - 0.04,
+        0.22,
+        TILE_3D_SIZE - 0.04,
+        0.14,
+        0.03,
+        0.025
+      );
       const sharedTileMat = new THREE.MeshStandardMaterial({
         color: '#FFFFFF',
+        bumpMap: grassTex.bumpMap,
+        bumpScale: 0.032,
+        roughnessMap: grassTex.roughnessMap,
         roughness: 0.9,
         metalness: 0.02,
       });
-      const sharedPostGeo = new THREE.BoxGeometry(0.18, 0.85, 0.18);
-      const sharedRailGeo = new THREE.BoxGeometry(TILE_3D_SIZE - 0.06, 0.11, 0.1);
+      const sharedPostGeo = makeTurnedPostGeo(0.095, 0.85, true);
+      sharedPostGeo.translate(0, -0.425, 0);
+      const sharedRailGeo = new THREE.CylinderGeometry(0.052, 0.052, TILE_3D_SIZE - 0.06, 8);
+      sharedRailGeo.rotateZ(Math.PI / 2);
       const sharedWoodMat = new THREE.MeshStandardMaterial({
         color: '#FFFFFF',
+        bumpMap: woodTex.bumpMap,
+        bumpScale: 0.04,
+        roughnessMap: woodTex.roughnessMap,
         roughness: 0.82,
         metalness: 0.04,
       });
-      const sharedTrunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 1.05, 6);
+      const sharedTrunkGeo = new THREE.CylinderGeometry(0.14, 0.26, 1.08, 10);
       const sharedTrunkMat = new THREE.MeshStandardMaterial({
         color: '#734B2D',
+        bumpMap: woodTex.bumpMap,
+        bumpScale: 0.035,
         roughness: 0.9,
       });
-      const sharedCanopyGeo = new THREE.DodecahedronGeometry(0.86, 0);
+      const sharedCanopyGeo = (() => {
+        const geo = new THREE.IcosahedronGeometry(0.9, 2);
+        const pos = geo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+          const vx = pos.getX(i);
+          const vy = pos.getY(i);
+          const vz = pos.getZ(i);
+          const lobe =
+            1 +
+            0.16 * Math.sin(vx * 3.4 + 0.5) * Math.cos(vz * 3.2 - 0.3) +
+            0.08 * Math.sin(vy * 4.1);
+          pos.setXYZ(i, vx * lobe, vy * (0.94 + lobe * 0.06), vz * lobe);
+        }
+        geo.computeVertexNormals();
+        return geo;
+      })();
       const sharedCanopyMat = new THREE.MeshStandardMaterial({
         color: '#FFFFFF',
+        bumpMap: grassTex.bumpMap,
+        bumpScale: 0.02,
         roughness: 0.82,
       });
 
@@ -556,6 +650,7 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
           }
         }
         api.riverData = null;
+        api.birdFlock = null;
         api.marketStallGroup = null;
 
         const layout = getWorldLayout(size);
@@ -782,13 +877,18 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
         const mountains = createLowPolyMountainRing(farmCenterX, farmCenterZ, mountainRadius);
         api.staticGroup.add(mountains);
 
-        // Winding River + Arched Wooden Bridge south of the farm
+        // Winding River + Arched Wooden Bridge + Swimming Fish south of the farm
         const bridgeX = tileToWorldX(layout.maxCol + 2.5);
         const riverZ = tileToWorldZ(layout.worldMaxRow + 2.2);
         const riverSpan = Math.max(85, layout.worldCols * TILE_3D_SIZE + 34);
-        const river = createRiverAndBridge(bridgeX, riverZ, riverSpan);
+        const river = createRiverAndBridge(bridgeX, riverZ, riverSpan, isSoftwareGl);
         api.riverData = river;
         api.staticGroup.add(river.group);
+
+        // Animated Flock of Valley Birds circling high above the valley
+        const birdFlock = createValleyBirdFlock3D(farmCenterX, farmCenterZ, 4);
+        api.birdFlock = birdFlock;
+        api.staticGroup.add(birdFlock.group);
 
         // Decorative 8-Crop Showcase Planters along north plaza border
         const showcase = createEightCropShowcasePlanters();
@@ -918,16 +1018,28 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       const syncPlayerVisual = () => {
         const api = sceneApiRef.current;
         if (!api) return;
-        const { character: ch, equippedAura: aura, playerPos: pPos } = stateRef.current;
+        const {
+          character: ch,
+          equippedAura: aura,
+          equippedWeaponDefId: wDefId,
+          equippedWeaponEnhance: wEnhance,
+          playerPos: pPos,
+        } = stateRef.current;
+        const weaponId = resolveWeaponVisualFromGear(wDefId, ch.weaponStyle);
+        const enhanceLvl = Math.max(0, Math.min(20, wEnhance ?? 0));
         const sig = JSON.stringify({
           g: ch.gender,
           s: ch.skinTone,
           hs: ch.hairStyle,
           hc: ch.hairColor,
           os: ch.outfitStyle,
+          bs: ch.bottomStyle ?? '',
           oc: ch.outfitColor,
           hat: ch.hat,
+          ws: ch.weaponStyle ?? '',
           aura: aura ?? '',
+          wid: weaponId,
+          we: enhanceLvl,
         });
 
         if (api.playerSig === sig && api.playerRig) return;
@@ -937,7 +1049,27 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
           disposeObjectSubtree(api.playerRig.root);
         }
 
-        const rig = buildChibiCharacter3D(ch, aura, api.shadowTex);
+        const rig = buildProceduralHumanoid3D({
+          character: ch,
+          equippedAura: aura ?? null,
+          weaponId,
+          weaponEnhanceLevel: enhanceLvl,
+        });
+
+        // Soft contact shadow disc under the player's feet
+        const shadowDisc = new THREE.Mesh(
+          new THREE.CircleGeometry(0.46, 20),
+          new THREE.MeshBasicMaterial({
+            map: api.shadowTex,
+            transparent: true,
+            opacity: 0.42,
+            depthWrite: false,
+          })
+        );
+        shadowDisc.rotation.x = -Math.PI / 2;
+        shadowDisc.position.y = 0.015;
+        rig.root.add(shadowDisc);
+
         const px = api.playerPos3D.initialized
           ? api.playerPos3D.x
           : tileToWorldX(pPos.col);
@@ -1068,6 +1200,7 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
             group: built.root,
             rig: built.rig,
             auraRing: built.auraRing,
+            fantasyPet: built.fantasyPet,
             posX: startX,
             posZ: startZ,
             targetX: minX + Math.random() * Math.max(0.2, maxX - minX),
@@ -1243,6 +1376,7 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
         hoverMesh,
         clouds,
         riverData: null,
+        birdFlock: null,
         marketStallGroup: null,
         playerRig: null,
         playerSig: '',
@@ -1544,15 +1678,17 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
           c.group.position.z = c.baseZ + Math.sin(elapsed * 0.22 + c.baseZ) * 0.45;
         }
 
-        // 2. River shimmering ripple & floating lotuses
+        // 2. River shimmering GPU wave ripples, floating lotuses, swimming fish & soaring valley birds
         if (api.riverData) {
-          const { waterMesh, lotusFlowers } = api.riverData;
-          waterMesh.position.y = 0.01 + Math.sin(elapsed * 2.2) * 0.018;
-          for (let i = 0; i < lotusFlowers.length; i++) {
-            lotusFlowers[i].position.y = 0.06 + Math.sin(elapsed * 2.0 + i * 1.3) * 0.03;
-            lotusFlowers[i].rotation.y = elapsed * 0.4 + i;
-          }
+          updateRiverAndFish(api.riverData, elapsed, dt);
         }
+        if (api.birdFlock) {
+          updateValleyBirdFlock(api.birdFlock, dt, elapsed);
+        }
+
+        // 2b. Floating magic dust motes drifting across sunlit farm
+        updateMagicDustSystem(goldDust, elapsed);
+        updateMagicDustSystem(emeraldDust, elapsed * 0.85);
 
         // 3. Spin windmill blades, floating gems & aura rings
         api.entitiesGroup.traverse((obj) => {
@@ -1565,7 +1701,7 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
           }
         });
 
-        // 4. Chibi Player movement, Bounce/Hop arc, limb swing, and 3D Aura animation
+        // 4. Procedural Humanoid Player movement, natural gait, weapon FX & 3D Wings/Magic Circle
         if (api.playerRig) {
           const targetX = tileToWorldX(curState.playerPos.col);
           const targetZ = tileToWorldZ(curState.playerPos.row);
@@ -1573,12 +1709,12 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
           const dz = targetZ - api.playerPos3D.z;
           const dist = Math.hypot(dx, dz);
 
-          const moveLerp = curState.equippedAura ? 12 : 8.5;
+          const moveLerp = curState.equippedAura ? 11.5 : 8.5;
           if (dist > 0.03) {
             const step = Math.min(1, dt * moveLerp);
             api.playerPos3D.x += dx * step;
             api.playerPos3D.z += dz * step;
-            api.playerPos3D.hopPhase += dt * 15;
+            api.playerPos3D.hopPhase += dt * 11;
 
             const desiredYaw = Math.atan2(dx, dz);
             let angleDiff = desiredYaw - api.playerPos3D.yaw;
@@ -1591,35 +1727,10 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
             api.playerPos3D.hopPhase = 0;
           }
 
-          const isMoving = dist > 0.08;
-          const hopY = isMoving
-            ? Math.abs(Math.sin(api.playerPos3D.hopPhase)) * 0.24
-            : Math.sin(elapsed * 2.5) * 0.025;
-          const swing = isMoving ? Math.sin(api.playerPos3D.hopPhase) * 0.52 : 0;
-
+          const isMoving = dist > 0.05;
           api.playerRig.root.position.set(api.playerPos3D.x, 0, api.playerPos3D.z);
           api.playerRig.root.rotation.y = api.playerPos3D.yaw;
-          api.playerRig.rig.position.y = hopY;
-          api.playerRig.leftLeg.rotation.x = swing;
-          api.playerRig.rightLeg.rotation.x = -swing;
-          api.playerRig.leftArm.rotation.x = -swing * 0.8;
-          api.playerRig.rightArm.rotation.x = swing * 0.8;
-
-          if (api.playerRig.auraGroup) {
-            api.playerRig.auraGroup.traverse((child) => {
-              if (child.userData.wingSide) {
-                const s = child.userData.wingSide as number;
-                child.rotation.y = s * (-0.4 + Math.sin(elapsed * 4.5) * 0.16);
-              } else if (child.userData.spinAura) {
-                child.rotation.y = elapsed * 1.9;
-              } else if (child.userData.orbitShard !== undefined) {
-                const idx = child.userData.orbitShard as number;
-                const a = elapsed * 2.1 + (idx / 4) * Math.PI * 2;
-                child.position.set(Math.cos(a) * 0.68, 0.72 + Math.sin(elapsed * 4 + idx) * 0.16, Math.sin(a) * 0.68);
-                child.rotation.y = a;
-              }
-            });
-          }
+          updateHumanoidAnimation(api.playerRig, elapsed, isMoving, api.playerPos3D.hopPhase);
 
           // Camera Smooth Follow Delta (preserves OrbitControls rotation & zoom!)
           const followDx = api.playerPos3D.x - api.followPrev.x;
@@ -1666,14 +1777,26 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
           }
         }
 
-        // 6. Roaming 3D Pets & Breeders Bounce/Hop Animation
+        // 6. Roaming 3D Pets & Breeders Articulated Animation (wings, tails, breathing, magic circles)
         for (const agent of api.roamAgents.values()) {
-          if (agent.auraRing) {
+          const isMoving = agent.waitSec <= 0;
+          if (agent.fantasyPet) {
+            updateFantasyPetAnimation(
+              agent.fantasyPet,
+              elapsed,
+              agent.hopPhase,
+              isMoving ? 'DASH' : 'IDLE',
+              isMoving ? (elapsed * 2.2) % 1 : 0,
+              0
+            );
+          } else if (agent.auraRing) {
             agent.auraRing.rotation.z = elapsed * 1.3;
           }
           if (agent.waitSec > 0) {
             agent.waitSec -= dt;
-            agent.rig.position.y = Math.sin(elapsed * 2.4 + agent.hopPhase) * 0.025;
+            if (!agent.fantasyPet) {
+              agent.rig.position.y = Math.sin(elapsed * 2.4 + agent.hopPhase) * 0.025;
+            }
             if (agent.waitSec <= 0) {
               agent.targetX = agent.minX + Math.random() * Math.max(0.2, agent.maxX - agent.minX);
               agent.targetZ = agent.minZ + Math.random() * Math.max(0.2, agent.maxZ - agent.minZ);
@@ -1689,10 +1812,12 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
               const move = Math.min(adist, speed * dt);
               agent.posX += (adx / adist) * move;
               agent.posZ += (adz / adist) * move;
-              agent.hopPhase += dt * 12;
+              agent.hopPhase += dt * 10;
               agent.group.position.set(agent.posX, 0, agent.posZ);
               agent.group.rotation.y = Math.atan2(adx, adz);
-              agent.rig.position.y = Math.abs(Math.sin(agent.hopPhase)) * 0.18;
+              if (!agent.fantasyPet) {
+                agent.rig.position.y = Math.abs(Math.sin(agent.hopPhase)) * 0.18;
+              }
             }
           }
         }
@@ -1742,7 +1867,7 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
           entry.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
         };
 
-        projectToDom('player', api.playerPos3D.x, 1.85, api.playerPos3D.z);
+        projectToDom('player', api.playerPos3D.x, 2.04, api.playerPos3D.z);
         projectToDom(
           'signpost',
           tileToWorldX(curLayout.minCol + 2.2),
@@ -1807,6 +1932,10 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
         disposeObjectSubtree(particlesGroup);
         disposeObjectSubtree(hoverMesh);
         disposeObjectSubtree(valleyFloor);
+        goldDust.points.geometry.dispose();
+        (goldDust.points.material as THREE.Material).dispose();
+        emeraldDust.points.geometry.dispose();
+        (emeraldDust.points.material as THREE.Material).dispose();
         for (const c of clouds) disposeObjectSubtree(c.group);
 
         sharedTileGeo.dispose();
@@ -1848,12 +1977,12 @@ export const FarmThreeScene = forwardRef<FarmThreeSceneHandle, FarmThreeScenePro
       api.syncEntities();
     }, [mapEntities, houseLevel, nowBucket]);
 
-    // Sync player 3D model when cosmetics or aura change
+    // Sync player 3D model when cosmetics, weapon, or aura change
     useEffect(() => {
       const api = sceneApiRef.current;
       if (!api) return;
       api.syncPlayerVisual();
-    }, [character, equippedAura]);
+    }, [character, equippedAura, equippedWeaponDefId, equippedWeaponEnhance]);
 
     // Sync NPC customer 3D character
     useEffect(() => {

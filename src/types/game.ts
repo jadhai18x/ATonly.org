@@ -27,9 +27,25 @@ export type MainScreen = 'CHARACTER' | 'FARM' | 'RANCH' | 'DUNGEON';
 
 export type Gender = 'female' | 'male';
 
-export type HairStyleId = 'short' | 'long' | 'twin' | 'bob';
-export type OutfitStyleId = 'overall' | 'casual' | 'explorer' | 'royal';
-export type HatId = 'none' | 'straw' | 'cat' | 'flower';
+export type HairStyleId =
+  | 'short'
+  | 'long'
+  | 'ponytail'
+  | 'warrior'
+  | 'celestial'
+  | 'twin'
+  | 'bob';
+export type OutfitStyleId = 'overall' | 'casual' | 'explorer' | 'royal' | 'god';
+export type BottomStyleId = 'jeans' | 'adventurer' | 'steel_greaves' | 'god_silk';
+export type HatId = 'none' | 'straw' | 'cat' | 'flower' | 'crown' | 'knight';
+export type WeaponVisualId =
+  | 'none'
+  | 'sword'
+  | 'greatsword'
+  | 'staff'
+  | 'spear'
+  | 'hammer'
+  | 'cosmic_sword';
 
 export interface CharacterConfig {
   name: string;
@@ -38,8 +54,18 @@ export interface CharacterConfig {
   hairStyle: HairStyleId;
   hairColor: string;
   outfitStyle: OutfitStyleId;
+  bottomStyle?: BottomStyleId;
   outfitColor: string;
   hat: HatId;
+  weaponStyle?: WeaponVisualId;
+}
+
+export function resolveDefaultBottomStyle(outfitStyle: OutfitStyleId): BottomStyleId {
+  if (outfitStyle === 'overall') return 'jeans';
+  if (outfitStyle === 'casual') return 'jeans';
+  if (outfitStyle === 'royal') return 'adventurer';
+  if (outfitStyle === 'explorer') return 'steel_greaves';
+  return 'god_silk';
 }
 
 export type AnimalSpeciesId =
@@ -2770,6 +2796,19 @@ export const EQUIPMENT_ITEMS: Record<string, GearItemDef> = {
   },
 };
 
+export function resolveWeaponVisualFromGear(
+  defId?: string | null,
+  fallbackStyle?: WeaponVisualId
+): WeaponVisualId {
+  if (!defId) return fallbackStyle ?? 'none';
+  if (defId === 'eq_weapon_1') return 'sword';
+  if (defId === 'eq_weapon_2') return 'greatsword';
+  if (defId === 'eq_weapon_3') return 'staff';
+  if (defId === 'eq_weapon_4') return 'greatsword';
+  if (defId === 'eq_weapon_5') return 'spear';
+  return fallbackStyle ?? 'sword';
+}
+
 export function getGearEffectiveStats(
   def: GearItemDef,
   enhanceLevelRaw: number = 0
@@ -3964,8 +4003,10 @@ export const INITIAL_CHARACTER: CharacterConfig = {
   hairStyle: 'long',
   hairColor: '#5C3A21',
   outfitStyle: 'overall',
+  bottomStyle: 'jeans',
   outfitColor: '#3B82F6',
   hat: 'straw',
+  weaponStyle: 'sword',
 };
 
 export const INITIAL_MAP_ENTITIES: MapEntity[] = [

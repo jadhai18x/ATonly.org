@@ -66,10 +66,17 @@ import {
   rollCappedBossCoins,
 } from '../types/game';
 import { AnimalSprite, BossSprite, GearSprite, TowerMonsterSprite } from './AnimalArtwork';
-import { BattleVfxBurst, BattleVfxCanvas, BattleVfxKind } from './BattleVfxCanvas';
 import { CharacterWithCosmetics } from './CharacterAuraOverlay';
 import { EquipmentGearPanel } from './EquipmentGearPanel';
 import { MahathepBankSprite } from './MahathepBankArtwork';
+import {
+  BattleActionEvent,
+  BattleArenaThemeId,
+  BattleEnemyVisualUnit,
+  BattlePetVisualUnit,
+  BattlePopupDatum,
+  DungeonBattleScene3D,
+} from './DungeonBattleScene3D';
 
 export interface BossLootDrops {
   actualCoins?: number;
@@ -109,21 +116,50 @@ interface CombatUnit {
   dispelledTurns?: number;
 }
 
-interface FloatingDmgEntry {
-  id: string;
-  target: 'boss' | 'team';
-  kind: 'normal' | 'crit' | 'poison' | 'heal' | 'rainbow_crit';
-  text: string;
-  subLabel?: string;
-  xOffsetPct: number;
-  yOffsetPx: number;
-}
-
 interface SecretRescueState {
   stage: 'CUTIN' | 'BEAM';
   mode: 'BOSS' | 'TOWER';
   targetName: string;
 }
+
+const HERO_SKILLS = [
+  {
+    slot: 1 as const,
+    icon: '⚔️',
+    nameTh: 'คลื่นดาบทำลายล้าง',
+    descTh: 'พุ่งฟันคลื่นดาบ 300% ATK รวมทุกตัว',
+    cooldownMs: 5000,
+    accentClass:
+      'from-amber-500 via-orange-500 to-rose-600 border-amber-300 text-amber-950 shadow-amber-500/25',
+  },
+  {
+    slot: 2 as const,
+    icon: '🐉',
+    nameTh: 'อัญเชิญราชันย์มังกรพิโรธ',
+    descTh: 'อุกกาบาต+สายฟ้า & ลด DEF ศัตรู -30% (5วิ)',
+    cooldownMs: 8000,
+    accentClass:
+      'from-rose-600 via-fuchsia-600 to-purple-700 border-fuchsia-300 text-white shadow-fuchsia-500/25',
+  },
+  {
+    slot: 3 as const,
+    icon: '🛡️',
+    nameTh: 'เกราะศักดิ์สิทธิ์อมตะ',
+    descTh: 'กางโดมพลังงานลดดาเมจที่ได้รับ 80% (4วิ)',
+    cooldownMs: 10000,
+    accentClass:
+      'from-sky-500 via-cyan-500 to-blue-600 border-cyan-300 text-white shadow-cyan-500/25',
+  },
+  {
+    slot: 4 as const,
+    icon: '✨',
+    nameTh: 'พรแห่งเทพเจ้าฟื้นฟู',
+    descTh: 'ฮีลทุกตัว +50% Max HP & ล้างดีบัฟทั้งหมด',
+    cooldownMs: 12000,
+    accentClass:
+      'from-emerald-500 via-teal-500 to-lime-500 border-emerald-200 text-emerald-950 shadow-emerald-500/25',
+  },
+] as const;
 
 interface DungeonBattleRecord {
   id: string;
@@ -572,8 +608,6 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const [bossHitPulse, setBossHitPulse] = useState<boolean>(false);
   const [teamHitPulse, setTeamHitPulse] = useState<boolean>(false);
   const [bossUltPulse, setBossUltPulse] = useState<boolean>(false);
-  const [vfxBursts, setVfxBursts] = useState<BattleVfxBurst[]>([]);
-  const [floatingDmgs, setFloatingDmgs] = useState<FloatingDmgEntry[]>([]);
   const [shakeIntensity, setShakeIntensity] = useState<'none' | 'light' | 'heavy'>('none');
   const [flashState, setFlashState] = useState<{
     nonce: number;
@@ -581,6 +615,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   } | null>(null);
   const [secretRescueState, setSecretRescueState] = useState<SecretRescueState | null>(null);
   const [rescuedThisBattle, setRescuedThisBattle] = useState<boolean>(false);
+  const [battleActionEvent, setBattleActionEvent] = useState<BattleActionEvent | null>(null);
+  const [battleClockNow, setBattleClockNow] = useState<number>(() => Date.now());
+  const [showSquadTray, setShowSquadTray] = useState<boolean>(false);
   const [battleHistory, setBattleHistory] = useState<DungeonBattleRecord[]>(
     () => savedBattleHistory ?? []
   );
@@ -619,6 +656,43 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const vfxCounterRef = useRef(0);
   const shakeTimerRef = useRef<number | null>(null);
   const flashTimerRef = useRef<number | null>(null);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+
+  const skillCooldownEndsRef = useRef<Record<1 | 2 | 3 | 4, number>>({
+    1: 0,
+    2: 0,
+    3: 0,
+    4: 0,
+  });
+  const bossDefDebuffEndRef = useRef<number>(0);
+  const holyShieldEndRef = useRef<number>(0);
+
+  const combatRef = useRef<{
+    mode: 'BOSS' | 'TOWER';
+    boss: BossDef;
+    towerFloor: TowerFloorConfig | null;
+    towerBossSkill: TowerBossSpecialSkillId | null;
+    party: CombatUnit[];
+    bossHp: number;
+    towerEnemies: ActiveTowerEnemy[];
+    tankUnitId: string | null;
+    focusedEnemyId: string | null;
+    bossTurnCount: number;
+    settled: boolean;
+  }>({
+    mode: 'BOSS',
+    boss: DUNGEON_BOSSES[0],
+    towerFloor: null,
+    towerBossSkill: null,
+    party: [],
+    bossHp: DUNGEON_BOSSES[0].maxHp,
+    towerEnemies: [],
+    tankUnitId: null,
+    focusedEnemyId: null,
+    bossTurnCount: 0,
+    settled: true,
+  });
 
   const clearRescueTimers = () => {
     for (const tid of rescueTimersRef.current) {
@@ -636,13 +710,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     setBattleHistory((prev) => [rec, ...prev].slice(0, 20));
   };
 
-  const triggerVfxBurst = (kind: BattleVfxKind) => {
-    const id = `vfx-${++vfxCounterRef.current}-${Date.now()}`;
-    const createdAt = Date.now();
-    setVfxBursts((prev) => [...prev.slice(-10), { id, kind, createdAt }]);
-    window.setTimeout(() => {
-      setVfxBursts((prev) => prev.filter((b) => b.id !== id));
-    }, 1400);
+  const emitBattleAction = (ev: Omit<BattleActionEvent, 'nonce'>) => {
+    const nonce = ++vfxCounterRef.current;
+    setBattleActionEvent({ ...ev, nonce });
   };
 
   const triggerScreenShake = (intensity: 'light' | 'heavy') => {
@@ -668,14 +738,6 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     flashTimerRef.current = window.setTimeout(() => {
       setFlashState((cur) => (cur?.nonce === nonce ? null : cur));
     }, 450);
-  };
-
-  const spawnFloatingDmg = (entry: Omit<FloatingDmgEntry, 'id'>) => {
-    const id = `fdmg-${++vfxCounterRef.current}-${Date.now()}`;
-    setFloatingDmgs((prev) => [...prev.slice(-14), { ...entry, id }]);
-    window.setTimeout(() => {
-      setFloatingDmgs((prev) => prev.filter((d) => d.id !== id));
-    }, 1500);
   };
 
   useEffect(() => {
@@ -783,11 +845,15 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
   const selectedQuotaKey = getDungeonClearKey(selectedBaseBossId, selectedBossTier);
 
   // Calculate equipped weapon + armor team bonus (+1..+20 enhancement levels!)
+  const equippedWeaponItem = useMemo(
+    () => gearInventory.find((g) => g.uid === equippedGear.weaponUid) ?? null,
+    [gearInventory, equippedGear.weaponUid]
+  );
+
   const equippedWeaponStats = useMemo(() => {
-    const item = gearInventory.find((g) => g.uid === equippedGear.weaponUid);
-    const def = item ? EQUIPMENT_ITEMS[item.defId] ?? null : null;
-    return def ? getGearEffectiveStats(def, item?.enhanceLevel ?? 0) : null;
-  }, [gearInventory, equippedGear.weaponUid]);
+    const def = equippedWeaponItem ? EQUIPMENT_ITEMS[equippedWeaponItem.defId] ?? null : null;
+    return def ? getGearEffectiveStats(def, equippedWeaponItem?.enhanceLevel ?? 0) : null;
+  }, [equippedWeaponItem]);
 
   const equippedArmorStats = useMemo(() => {
     const item = gearInventory.find((g) => g.uid === equippedGear.armorUid);
@@ -1011,6 +1077,24 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       };
     });
 
+    combatRef.current = {
+      mode: 'BOSS',
+      boss: bossToFight,
+      towerFloor: null,
+      towerBossSkill: null,
+      party: units,
+      bossHp: bossToFight.maxHp,
+      towerEnemies: [],
+      tankUnitId: units[0]?.id ?? null,
+      focusedEnemyId: null,
+      bossTurnCount: 0,
+      settled: false,
+    };
+    skillCooldownEndsRef.current = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    bossDefDebuffEndRef.current = 0;
+    holyShieldEndRef.current = 0;
+    setBattleClockNow(Date.now());
+
     setActiveBattleMode('BOSS');
     setActiveTowerFloor(null);
     setActiveTowerBossSkill(null);
@@ -1023,10 +1107,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     setEnergy(1);
     setIsBossTurn(false);
     setBossUltPulse(false);
-    setVfxBursts([]);
-    setFloatingDmgs([]);
     setShakeIntensity('none');
     setFlashState(null);
+    setShowSquadTray(false);
     setLastDrops({
       actualCoins: 0,
       dragonPotions: 0,
@@ -1050,176 +1133,547 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       : DUNGEON_TIERS[fightTier].labelTh;
 
     setCombatLog([
-      `เข้าสู่ ${bossToFight.dungeonNameTh} [${tierNote}]! บอส ATK ${formatCompactNumber(bossToFight.atk)} · DEF ${formatCompactNumber(bossToFight.def)} (ขั้นต่ำ 5% ATK / ATK − DEF×0.8)${gearNote}`,
+      `⚡ เริ่ม Auto-Battle! ${bossToFight.dungeonNameTh} [${tierNote}] · กดใช้ 4 สกิลพิเศษด้านล่างได้ตลอดเวลา!${gearNote}`,
     ]);
     setPhase('BATTLE');
   };
 
-  const triggerBossTurn = (
-    currentParty: CombatUnit[],
-    currentBossHp: number,
-    activeTankId: string | null,
-    currentBossTurnCount: number
+  const syncCombatSnapshotToUi = () => {
+    const snap = combatRef.current;
+    setParty([...snap.party]);
+    setBossHp(snap.bossHp);
+    if (snap.mode === 'TOWER') {
+      setTowerEnemies([...snap.towerEnemies]);
+    }
+    setTankUnitId(snap.tankUnitId);
+    setFocusedEnemyId(snap.focusedEnemyId);
+    setBossTurnCount(snap.bossTurnCount);
+  };
+
+  const handleSelectBattleTank = (petId: string) => {
+    const snap = combatRef.current;
+    if (phaseRef.current !== 'BATTLE' || snap.settled) return;
+    const found = snap.party.find((u) => u.id === petId && u.hp > 0);
+    if (!found) return;
+    snap.tankUnitId = petId;
+    setTankUnitId(petId);
+  };
+
+  const handleSelectFocusedEnemy = (enemyId: string) => {
+    const snap = combatRef.current;
+    if (phaseRef.current !== 'BATTLE' || snap.settled || snap.mode !== 'TOWER') return;
+    const found = snap.towerEnemies.find((e) => e.id === enemyId && e.hp > 0);
+    if (!found) return;
+    snap.focusedEnemyId = enemyId;
+    setFocusedEnemyId(enemyId);
+  };
+
+  const computeEffectiveEnemyDefWithSkillDebuff = (
+    rawDef: number,
+    passiveId: PassiveSkillId | undefined
   ) => {
-    if (currentBossHp <= 0) return;
-    setIsBossTurn(true);
+    const afterPierce = getDefenderEffectiveDef(rawDef, passiveId);
+    const hasDefShred = Date.now() < bossDefDebuffEndRef.current;
+    return hasDefShred ? Math.max(0, Math.round(afterPierce * 0.7)) : afterPierce;
+  };
 
-    timerRef.current = window.setTimeout(() => {
-      // 1. Per-turn passive HP regeneration for alive units & decrement debuffs
-      let workingParty = currentParty.map((u) => ({
-        ...u,
-        defBreakTurns: u.defBreakTurns && u.defBreakTurns > 0 ? u.defBreakTurns - 1 : 0,
-        atkDebuffTurns: u.atkDebuffTurns && u.atkDebuffTurns > 0 ? u.atkDebuffTurns - 1 : 0,
-        corrodeTurns: u.corrodeTurns && u.corrodeTurns > 0 ? u.corrodeTurns - 1 : 0,
-        dispelledTurns: u.dispelledTurns && u.dispelledTurns > 0 ? u.dispelledTurns - 1 : 0,
-      }));
-      const regenNotes: string[] = [];
+  // Real-Time Auto-Run Player/Pet Clash & Enemy Counter-Attack + 4 Hero Skills
+  const runAutoPlayerClash = () => {
+    const snap = combatRef.current;
+    if (phaseRef.current !== 'BATTLE' || snap.settled || secretRescueTriggeredRef.current) return;
 
-      const godHealers = workingParty.filter(
-        (u) => u.hp > 0 && u.passiveSkill === 'god_immortal_regen'
+    const alive = snap.party.filter((u) => u.hp > 0);
+    if (alive.length === 0) return;
+
+    const stunnedNames: string[] = [];
+    const attackingUnits = alive.filter((u) => {
+      if ((u.stunTurns ?? 0) > 0) {
+        stunnedNames.push(u.name);
+        return false;
+      }
+      return true;
+    });
+
+    snap.party = snap.party.map((u) =>
+      (u.stunTurns ?? 0) > 0 ? { ...u, stunTurns: 0, isFrozen: false } : u
+    );
+
+    if (attackingUnits.length === 0) {
+      syncCombatSnapshotToUi();
+      setCombatLog((prev) =>
+        [`💫 ${stunnedNames.join(', ')} ติดสถานะหยุดชะงัก ข้ามจังหวะโจมตีนี้!`, ...prev].slice(0, 4)
       );
-      const cosmicDrainHealers = workingParty.filter(
-        (u) => u.hp > 0 && u.passiveSkill === 'godss_cosmic_drain'
-      );
+      return;
+    }
 
-      if (godHealers.length > 0 || cosmicDrainHealers.length > 0) {
-        workingParty = workingParty.map((u) => {
-          if (u.hp <= 0) return u;
-          let pct = 0;
-          if (godHealers.length > 0) {
-            pct += u.passiveSkill === 'god_immortal_regen' ? 0.12 : 0.05;
+    const hasDispel = alive.some((u) => (u.dispelledTurns ?? 0) > 0);
+    const teamAtkBuff =
+      !hasDispel && alive.some((u) => u.passiveSkill === 'god_crit_fury') ? 1.1 : 1;
+    const popups: BattlePopupDatum[] = [];
+
+    if (snap.mode === 'BOSS') {
+      const curBoss = snap.boss;
+      if (snap.bossHp <= 0) return;
+
+      let totalDmg = 0;
+      let evadedCount = 0;
+      let anyCrit = false;
+      const damageByUnitId: Record<string, number> = {};
+      const critByUnitId: Record<string, boolean> = {};
+
+      for (const u of attackingUnits) {
+        const hitCount = u.passiveSkill === 'godsss_omni_double' ? 2 : 1;
+        const atkDebuffMult =
+          (u.atkDebuffTurns ?? 0) > 0
+            ? Math.max(0.1, 1 - (u.atkDebuffPct ?? 25) / 100)
+            : 1;
+        const effBossDef = computeEffectiveEnemyDefWithSkillDebuff(
+          curBoss.def ?? 0,
+          u.passiveSkill
+        );
+
+        for (let h = 0; h < hitCount; h++) {
+          if (
+            curBoss.mechanic === 'evade_double' &&
+            u.passiveSkill !== 'godsss_omni_double' &&
+            Math.random() < 0.25
+          ) {
+            evadedCount++;
+            continue;
           }
-          if (cosmicDrainHealers.length > 0) {
-            pct += 0.08;
+          let unitMult = 1;
+          let isHitCrit = false;
+          if (u.passiveSkill === 'godsss_omni_double' && Math.random() < 0.45) {
+            unitMult = 2.0;
+            isHitCrit = true;
+          } else if (u.passiveSkill === 'gods_thunder_pierce' && Math.random() < 0.4) {
+            unitMult = 2.2;
+            isHitCrit = true;
+          } else if (u.passiveSkill === 'godss_cosmic_drain') {
+            unitMult = 1.15;
+            if (Math.random() < 0.4) {
+              unitMult = 2.0;
+              isHitCrit = true;
+            }
+          } else if (u.passiveSkill === 'god_crit_fury' && Math.random() < 0.45) {
+            unitMult = 2.0;
+            isHitCrit = true;
+          } else if (u.passiveSkill === 'crit_double' && Math.random() < 0.35) {
+            unitMult = 1.75;
+            isHitCrit = true;
+          } else if (Math.random() < 0.22) {
+            unitMult = 1.45;
+            isHitCrit = true;
           }
-          const healAmt = Math.max(1, Math.round(u.maxHp * pct));
-          return { ...u, hp: Math.min(u.maxHp, u.hp + healAmt) };
-        });
-        if (cosmicDrainHealers.length > 0) {
-          regenNotes.push('คลื่นจักรวาล godSS ฟื้นฟูทีม +8% & ลด ATK บอส -15%!');
-        } else {
-          regenNotes.push('พรแห่งนิรันดร์ฟื้นฟูเลือดทีมอัตโนมัติ!');
+
+          if (isHitCrit) {
+            anyCrit = true;
+            critByUnitId[u.id] = true;
+          }
+
+          const baseUnitAtk = (u.dispelledTurns ?? 0) > 0 ? u.dispelledAtk ?? u.atk : u.atk;
+          const attackerAtk =
+            baseUnitAtk * atkDebuffMult * teamAtkBuff * (0.95 + Math.random() * 0.1);
+          const hitCalc = computeDungeonDamage(attackerAtk, effBossDef, 0);
+          const bossDrMult =
+            (curBoss.damageReductionPct ?? 0) > 0
+              ? Math.max(0.05, 1 - (curBoss.damageReductionPct ?? 0) / 100)
+              : 1;
+          const unitDmg = Math.max(1, Math.round(hitCalc.damage * unitMult * bossDrMult));
+          totalDmg += unitDmg;
+          damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + unitDmg;
         }
       }
 
-      workingParty = workingParty.map((u) => {
-        if (u.hp > 0 && u.passiveSkill === 'regen_turn') {
-          const healAmt = Math.max(1, Math.round(u.maxHp * 0.08));
-          regenNotes.push(`${u.name} ฟื้นฟู +${healAmt.toLocaleString('th-TH')} HP`);
-          return { ...u, hp: Math.min(u.maxHp, u.hp + healAmt) };
-        }
-        return u;
+      attackingUnits.forEach((u) => {
+        const uDmg = Math.round(damageByUnitId[u.id] ?? 0);
+        if (uDmg <= 0) return;
+        const isCritHit = Boolean(critByUnitId[u.id]);
+        popups.push({
+          target: 'boss',
+          kind: isCritHit ? 'crit' : 'normal',
+          text: formatCompactNumber(uDmg),
+          subLabel: isCritHit ? 'CRIT! ⚡' : undefined,
+        });
       });
 
-      if (cosmeticTurnRegenPct > 0 && !workingParty.some((u) => (u.dispelledTurns ?? 0) > 0)) {
-        workingParty = workingParty.map((u) => {
-          if (u.hp <= 0) return u;
-          const healAmt = Math.max(1, Math.round(u.maxHp * (cosmeticTurnRegenPct / 100)));
-          return { ...u, hp: Math.min(u.maxHp, u.hp + healAmt) };
+      let totalThorns = 0;
+      if (curBoss.hasAbyssalDebuffs && totalDmg > 0) {
+        snap.party = snap.party.map((u) => {
+          const dealt = damageByUnitId[u.id] ?? 0;
+          if (u.hp <= 0 || dealt <= 0) return u;
+          const thornsDmg = Math.max(1, Math.round(dealt * 0.12));
+          totalThorns += thornsDmg;
+          return { ...u, hp: Math.max(0, u.hp - thornsDmg) };
         });
-        regenNotes.push(`ฉายา [ราชันย์อมตะ] ฟื้นฟูทีม +${cosmeticTurnRegenPct}% HP!`);
+        if (totalThorns > 0) {
+          popups.push({
+            target: 'team',
+            kind: 'poison',
+            text: `-${formatCompactNumber(totalThorns)}`,
+            subLabel: 'สะท้อน 12%',
+          });
+        }
       }
 
-      const aliveUnits = workingParty.filter((u) => u.hp > 0);
-      if (aliveUnits.length === 0) {
-        triggerDefeatOrSecretRescue('BOSS', workingParty, null);
+      if (anyCrit) {
+        if (onPlayCritHit) onPlayCritHit();
+        else onPlayHit();
+        triggerScreenShake('light');
+      } else {
+        onPlayHit();
+      }
+
+      emitBattleAction({
+        kind: 'PLAYER_ATTACK',
+        attackerIds: attackingUnits.map((u) => u.id),
+        targetIds: [curBoss.baseBossId ?? curBoss.id],
+        crit: anyCrit,
+        popups,
+      });
+
+      snap.bossHp = Math.max(0, snap.bossHp - Math.round(totalDmg));
+      const nextAlive = snap.party.filter((u) => u.hp > 0);
+      if (nextAlive.length > 0 && !nextAlive.some((u) => u.id === snap.tankUnitId)) {
+        snap.tankUnitId = nextAlive[0].id;
+      }
+
+      syncCombatSnapshotToUi();
+      setBossHitPulse(true);
+      window.setTimeout(() => setBossHitPulse(false), 180);
+
+      const evadeStr = evadedCount > 0 ? ` (หลบ ${evadedCount})` : '';
+      setCombatLog((prev) =>
+        [
+          `⚔️ ออโต้ตี! ทีมรุมโจมตีรวม ${formatCompactNumber(Math.round(totalDmg))} ดาเมจ${evadeStr}`,
+          ...prev,
+        ].slice(0, 4)
+      );
+
+      if (snap.bossHp <= 0) {
+        snap.settled = true;
+        concludeVictory(snap.party);
         return;
       }
+      if (nextAlive.length === 0) {
+        snap.settled = true;
+        triggerDefeatOrSecretRescue('BOSS', snap.party, null);
+      }
+    } else if (snap.towerFloor) {
+      const floorCfg = snap.towerFloor;
+      const aliveEnemies = snap.towerEnemies.filter((e) => e.hp > 0);
+      if (aliveEnemies.length === 0) return;
 
-      const nextTurn = currentBossTurnCount + 1;
-      const isUltimate = nextTurn % selectedBoss.ultimateEveryTurns === 0;
-      const ultMult = isUltimate ? selectedBoss.ultimateMultiplier : 1;
+      let workingEnemies = snap.towerEnemies.map((e) => ({ ...e }));
+      let totalDmgAll = 0;
+      let anyCrit = false;
+      let usedAoe = false;
+      const damageByUnitId: Record<string, number> = {};
 
-      const isEnraged =
-        selectedBoss.mechanic === 'enrage_lifesteal' &&
-        currentBossHp < selectedBoss.maxHp * 0.5;
+      for (const u of attackingUnits) {
+        const hitCount = u.passiveSkill === 'godsss_omni_double' ? 2 : 1;
+        const atkDebuffMult =
+          (u.atkDebuffTurns ?? 0) > 0
+            ? Math.max(0.1, 1 - (u.atkDebuffPct ?? 25) / 100)
+            : 1;
+        const isUnitAoe = u.passiveSkill === 'godss_cosmic_drain';
+        if (isUnitAoe) usedAoe = true;
+
+        for (let h = 0; h < hitCount; h++) {
+          const curAliveTargets = workingEnemies.filter((e) => e.hp > 0);
+          if (curAliveTargets.length === 0) break;
+
+          let unitMult = 1;
+          let isHitCrit = false;
+          if (u.passiveSkill === 'godsss_omni_double' && Math.random() < 0.45) {
+            unitMult = 2.0;
+            isHitCrit = true;
+          } else if (u.passiveSkill === 'gods_thunder_pierce' && Math.random() < 0.4) {
+            unitMult = 2.2;
+            isHitCrit = true;
+          } else if (u.passiveSkill === 'godss_cosmic_drain') {
+            unitMult = 1.15;
+            if (Math.random() < 0.4) {
+              unitMult = 2.0;
+              isHitCrit = true;
+            }
+          } else if (u.passiveSkill === 'god_crit_fury' && Math.random() < 0.45) {
+            unitMult = 2.0;
+            isHitCrit = true;
+          } else if (u.passiveSkill === 'crit_double' && Math.random() < 0.35) {
+            unitMult = 1.75;
+            isHitCrit = true;
+          } else if (Math.random() < 0.22) {
+            unitMult = 1.45;
+            isHitCrit = true;
+          }
+          if (isHitCrit) anyCrit = true;
+
+          const unitBaseAtk = (u.dispelledTurns ?? 0) > 0 ? u.dispelledAtk ?? u.atk : u.atk;
+          const unitAttackPower =
+            unitBaseAtk * atkDebuffMult * teamAtkBuff * (0.95 + Math.random() * 0.1);
+
+          if (isUnitAoe) {
+            let sampleStrike = 0;
+            let sampleId: string | undefined;
+            workingEnemies = workingEnemies.map((e) => {
+              if (e.hp <= 0) return e;
+              const effDef = computeEffectiveEnemyDefWithSkillDebuff(
+                e.def ?? 0,
+                u.passiveSkill
+              );
+              const hit = computeDungeonDamage(unitAttackPower, effDef, 0).damage;
+              const mobDmg = Math.max(1, Math.round(hit * unitMult));
+              if (!sampleId) sampleId = e.id;
+              sampleStrike = Math.max(sampleStrike, mobDmg);
+              totalDmgAll += mobDmg;
+              damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + mobDmg;
+              return { ...e, hp: Math.max(0, e.hp - mobDmg) };
+            });
+            if (h === 0 && sampleStrike > 0) {
+              popups.push({
+                target: 'boss',
+                enemyId: sampleId,
+                kind: isHitCrit ? 'crit' : 'normal',
+                text: formatCompactNumber(sampleStrike),
+                subLabel: curAliveTargets.length > 1 ? `AOE ×${curAliveTargets.length}` : undefined,
+              });
+            }
+          } else {
+            const targetObj =
+              curAliveTargets.find((e) => e.id === snap.focusedEnemyId) ?? curAliveTargets[0];
+            const effDef = computeEffectiveEnemyDefWithSkillDebuff(
+              targetObj.def ?? 0,
+              u.passiveSkill
+            );
+            const hit = computeDungeonDamage(unitAttackPower, effDef, 0).damage;
+            const strikeDmg = Math.max(1, Math.round(hit * unitMult));
+            workingEnemies = workingEnemies.map((e) =>
+              e.id === targetObj.id ? { ...e, hp: Math.max(0, e.hp - strikeDmg) } : e
+            );
+            totalDmgAll += strikeDmg;
+            damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + strikeDmg;
+            if (h === 0) {
+              popups.push({
+                target: 'boss',
+                enemyId: targetObj.id,
+                kind: isHitCrit ? 'crit' : 'normal',
+                text: formatCompactNumber(strikeDmg),
+                subLabel: isHitCrit ? 'CRIT! ⚡' : undefined,
+              });
+            }
+          }
+        }
+      }
+
+      if (anyCrit || usedAoe) {
+        if (onPlayCritHit) onPlayCritHit();
+        else onPlayHit();
+        triggerScreenShake('light');
+      } else {
+        onPlayHit();
+      }
+
+      // Guardian Floor 60+ reflect 15%
+      let totalReflected = 0;
+      if (floorCfg.isBossFloor && snap.towerBossSkill === 'reflect_15' && totalDmgAll > 0) {
+        snap.party = snap.party.map((u) => {
+          const dealt = damageByUnitId[u.id] ?? 0;
+          if (u.hp <= 0 || dealt <= 0) return u;
+          const refl = Math.max(1, Math.round(dealt * 0.15));
+          totalReflected += refl;
+          return { ...u, hp: Math.max(0, u.hp - refl) };
+        });
+        if (totalReflected > 0) {
+          popups.push({
+            target: 'team',
+            kind: 'poison',
+            text: `-${formatCompactNumber(totalReflected)}`,
+            subLabel: 'สะท้อน 15%',
+          });
+        }
+      }
+
+      emitBattleAction({
+        kind: usedAoe ? 'PLAYER_SPECIAL' : 'PLAYER_ATTACK',
+        attackerIds: attackingUnits.map((u) => u.id),
+        targetIds: usedAoe
+          ? aliveEnemies.map((e) => e.id)
+          : [snap.focusedEnemyId ?? aliveEnemies[0]?.id ?? ''],
+        crit: anyCrit,
+        popups,
+      });
+
+      snap.towerEnemies = workingEnemies;
+      const nextAliveEnemies = workingEnemies.filter((e) => e.hp > 0);
+      if (snap.focusedEnemyId && !nextAliveEnemies.some((e) => e.id === snap.focusedEnemyId)) {
+        snap.focusedEnemyId = nextAliveEnemies[0]?.id ?? null;
+      }
+      snap.bossHp = workingEnemies.reduce((s, e) => s + e.hp, 0);
+
+      const nextAlivePets = snap.party.filter((u) => u.hp > 0);
+      if (nextAlivePets.length > 0 && !nextAlivePets.some((u) => u.id === snap.tankUnitId)) {
+        snap.tankUnitId = nextAlivePets[0].id;
+      }
+
+      syncCombatSnapshotToUi();
+      setBossHitPulse(true);
+      window.setTimeout(() => setBossHitPulse(false), 180);
+
+      setCombatLog((prev) =>
+        [`⚔️ ออโต้ตี! รวม ${formatCompactNumber(Math.round(totalDmgAll))} ดาเมจ`, ...prev].slice(0, 4)
+      );
+
+      if (nextAliveEnemies.length === 0) {
+        snap.settled = true;
+        concludeTowerVictory(snap.party, floorCfg);
+        return;
+      }
+      if (nextAlivePets.length === 0) {
+        snap.settled = true;
+        triggerDefeatOrSecretRescue('TOWER', snap.party, floorCfg);
+      }
+    }
+  };
+
+  const runAutoEnemyTurn = () => {
+    const snap = combatRef.current;
+    if (phaseRef.current !== 'BATTLE' || snap.settled || secretRescueTriggeredRef.current) return;
+
+    // 1. Per-turn passive healing & debuff decay
+    let workingParty = snap.party.map((u) => ({
+      ...u,
+      defBreakTurns: u.defBreakTurns && u.defBreakTurns > 0 ? u.defBreakTurns - 1 : 0,
+      atkDebuffTurns: u.atkDebuffTurns && u.atkDebuffTurns > 0 ? u.atkDebuffTurns - 1 : 0,
+      corrodeTurns: u.corrodeTurns && u.corrodeTurns > 0 ? u.corrodeTurns - 1 : 0,
+      dispelledTurns: u.dispelledTurns && u.dispelledTurns > 0 ? u.dispelledTurns - 1 : 0,
+    }));
+
+    const godHealers = workingParty.filter(
+      (u) => u.hp > 0 && u.passiveSkill === 'god_immortal_regen'
+    );
+    const cosmicDrainHealers = workingParty.filter(
+      (u) => u.hp > 0 && u.passiveSkill === 'godss_cosmic_drain'
+    );
+    if (godHealers.length > 0 || cosmicDrainHealers.length > 0) {
+      workingParty = workingParty.map((u) => {
+        if (u.hp <= 0) return u;
+        let pct = 0;
+        if (godHealers.length > 0) pct += u.passiveSkill === 'god_immortal_regen' ? 0.12 : 0.05;
+        if (cosmicDrainHealers.length > 0) pct += 0.08;
+        const healAmt = Math.max(1, Math.round(u.maxHp * pct));
+        return { ...u, hp: Math.min(u.maxHp, u.hp + healAmt) };
+      });
+    }
+    workingParty = workingParty.map((u) =>
+      u.hp > 0 && u.passiveSkill === 'regen_turn'
+        ? { ...u, hp: Math.min(u.maxHp, u.hp + Math.max(1, Math.round(u.maxHp * 0.08))) }
+        : u
+    );
+    if (cosmeticTurnRegenPct > 0 && !workingParty.some((u) => (u.dispelledTurns ?? 0) > 0)) {
+      workingParty = workingParty.map((u) =>
+        u.hp > 0
+          ? {
+              ...u,
+              hp: Math.min(u.maxHp, u.hp + Math.max(1, Math.round(u.maxHp * (cosmeticTurnRegenPct / 100)))),
+            }
+          : u
+      );
+    }
+
+    const aliveUnits = workingParty.filter((u) => u.hp > 0);
+    if (aliveUnits.length === 0) {
+      snap.settled = true;
+      triggerDefeatOrSecretRescue(snap.mode, workingParty, snap.towerFloor);
+      return;
+    }
+
+    const isShieldActive = Date.now() < holyShieldEndRef.current;
+    const shieldDmgMult = isShieldActive ? 0.2 : 1.0; // Holy Shield: -80% incoming damage!
+    const nextTurn = snap.bossTurnCount + 1;
+    const popups: BattlePopupDatum[] = [];
+    const logEntries: string[] = [];
+
+    if (snap.mode === 'BOSS') {
+      const curBoss = snap.boss;
+      if (snap.bossHp <= 0) return;
+
+      const isUltimate = nextTurn % curBoss.ultimateEveryTurns === 0;
+      const ultMult = isUltimate ? curBoss.ultimateMultiplier : 1;
+      const isEnraged = curBoss.mechanic === 'enrage_lifesteal' && snap.bossHp < curBoss.maxHp * 0.5;
       const enrageMult = isEnraged ? 2.0 : 1;
       const bossAtkDebuffMult = cosmicDrainHealers.length > 0 ? 0.85 : 1;
 
-      const logEntries: string[] = [];
       let reflectDmgTotal = 0;
       let totalDealtToParty = 0;
       let nextParty = [...workingParty];
 
-      // New Damage Floor Formula: Math.max(ATK * 0.05, ATK - DEF * 0.8)
-      const computeSingleTargetDamage = (target: CombatUnit, strikeMult: number) => {
+      const strikeUnit = (target: CombatUnit, strikeMult: number) => {
         const variance = 0.95 + Math.random() * 0.1;
         const defRedPct =
           (target.corrodeTurns ?? 0) > 0
-            ? Math.max(25, selectedBoss.defDebuffSkillPct ?? 30)
+            ? Math.max(25, curBoss.defDebuffSkillPct ?? 30)
             : (target.defBreakTurns ?? 0) > 0
-            ? Math.max(15, target.defDebuffPct ?? selectedBoss.defDebuffSkillPct ?? 25)
+            ? Math.max(15, target.defDebuffPct ?? curBoss.defDebuffSkillPct ?? 25)
             : 0;
         const effectiveDef = Math.max(0, Math.round(target.def * (1 - defRedPct / 100)));
         const attackerAtk =
-          selectedBoss.atk * ultMult * enrageMult * bossAtkDebuffMult * strikeMult * variance;
+          curBoss.atk * ultMult * enrageMult * bossAtkDebuffMult * strikeMult * variance;
         let finalDmg = computeDungeonDamage(attackerAtk, effectiveDef, 0).damage;
-
         if (target.passiveSkill === 'ember_thorns') {
           finalDmg = Math.max(1, Math.round(finalDmg * 0.85));
-          const effBossDef = getDefenderEffectiveDef(selectedBoss.def ?? 0, target.passiveSkill);
+          const effBossDef = computeEffectiveEnemyDefWithSkillDebuff(
+            curBoss.def ?? 0,
+            target.passiveSkill
+          );
           reflectDmgTotal += computeDungeonDamage(
             target.atk * 0.35,
             effBossDef * 0.25,
-            selectedBoss.damageReductionPct ?? 0
+            curBoss.damageReductionPct ?? 0
           ).damage;
         }
-        return finalDmg;
+        return Math.max(1, Math.round(finalDmg * shieldDmgMult));
       };
 
-      if (isUltimate && selectedBoss.isUltimateAoe) {
-        const aoeHits: string[] = [];
+      if (isUltimate && curBoss.isUltimateAoe) {
         nextParty = workingParty.map((u) => {
           if (u.hp <= 0) return u;
-          const dmg = computeSingleTargetDamage(u, 1);
+          const dmg = strikeUnit(u, 1);
           totalDealtToParty += dmg;
-          aoeHits.push(`${u.name} -${formatCompactNumber(dmg)}`);
-          return {
-            ...u,
-            hp: Math.max(0, u.hp - dmg),
-          };
+          return { ...u, hp: Math.max(0, u.hp - dmg) };
         });
         logEntries.unshift(
-          `💀 ท่าไม้ตายหมู่ ×${selectedBoss.ultimateMultiplier}! ${selectedBoss.nameTh} กวาดทั้งทีม (${aoeHits.join(', ')})`
+          `💀 ไม้ตายหมู่ ×${curBoss.ultimateMultiplier}! ${curBoss.nameTh} โจมตีทั้งทีม -${formatCompactNumber(totalDealtToParty)}${isShieldActive ? ' (🛡️ เกราะอมตะลด 80%!)' : ''}`
         );
-      } else if (selectedBoss.mechanic === 'aoe_def_break') {
-        const aoeHitResults: string[] = [];
+      } else if (curBoss.mechanic === 'aoe_def_break') {
         nextParty = workingParty.map((u) => {
           if (u.hp <= 0) return u;
-          const dmg = computeSingleTargetDamage(u, 0.72);
+          const dmg = strikeUnit(u, 0.72);
           totalDealtToParty += dmg;
-          aoeHitResults.push(`${u.name} -${formatCompactNumber(dmg)}`);
-          return {
-            ...u,
-            hp: Math.max(0, u.hp - dmg),
-            defBreakTurns: 2,
-          };
+          return { ...u, hp: Math.max(0, u.hp - dmg), defBreakTurns: 2 };
         });
         logEntries.unshift(
-          `🧹 ${selectedBoss.nameTh} ฟาดไม้กวาดหมู่โดนทุกตัว (${aoeHitResults.join(', ')}) และลด DEF ทีม!`
+          `🧹 ${curBoss.nameTh} ฟาดหมู่ -${formatCompactNumber(totalDealtToParty)} + ลด DEF ทีม!`
         );
-      } else if (selectedBoss.mechanic === 'evade_double') {
-        const strikeLogParts: string[] = [];
+      } else if (curBoss.mechanic === 'evade_double') {
         for (let s = 0; s < 2; s++) {
           const curAlive = nextParty.filter((u) => u.hp > 0);
           if (curAlive.length === 0) break;
-          const target = curAlive.find((u) => u.id === activeTankId) ?? curAlive[0];
-          const dmg = computeSingleTargetDamage(target, 0.78);
+          const target = curAlive.find((u) => u.id === snap.tankUnitId) ?? curAlive[0];
+          const dmg = strikeUnit(target, 0.78);
           totalDealtToParty += dmg;
           nextParty = nextParty.map((u) =>
             u.id === target.id ? { ...u, hp: Math.max(0, u.hp - dmg) } : u
           );
-          strikeLogParts.push(`${target.name} -${formatCompactNumber(dmg)}`);
         }
         logEntries.unshift(
-          `💨 ${selectedBoss.nameTh} โจมตีซ้ำ 2 ครั้ง! (${strikeLogParts.join(' / ')})`
+          `💨 ${curBoss.nameTh} โจมตีซ้ำ 2 ครั้ง รวม -${formatCompactNumber(totalDealtToParty)}!`
         );
       } else {
-        const target = aliveUnits.find((u) => u.id === activeTankId) ?? aliveUnits[0];
-        const finalDmg = computeSingleTargetDamage(target, 1);
+        const target = aliveUnits.find((u) => u.id === snap.tankUnitId) ?? aliveUnits[0];
+        const finalDmg = strikeUnit(target, 1);
         totalDealtToParty += finalDmg;
-
-        const applyStun = selectedBoss.mechanic === 'stun_charge';
+        const applyStun = curBoss.mechanic === 'stun_charge';
         nextParty = workingParty.map((u) =>
           u.id === target.id
             ? {
@@ -1229,80 +1683,48 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               }
             : u
         );
-
-        if (isEnraged) {
-          logEntries.unshift(
-            `💢 โหมดคลั่ง ×2! ${selectedBoss.nameTh} ฟาด ${target.name} เสียหาย ${formatCompactNumber(finalDmg)}`
-          );
-        } else if (isUltimate) {
-          logEntries.unshift(
-            `🔥 ท่าไม้ตายบอส! ${selectedBoss.nameTh} โจมตี ×${selectedBoss.ultimateMultiplier} ใส่ ${target.name} เสียหาย ${formatCompactNumber(finalDmg)}`
-          );
-        } else {
-          logEntries.unshift(
-            `${selectedBoss.nameTh} โจมตี ${target.name} เสียหาย ${formatCompactNumber(finalDmg)}`
-          );
-        }
-
-        if (applyStun && (nextParty.find((u) => u.id === target.id)?.hp ?? 0) > 0) {
-          logEntries.unshift(`💫 ${target.name} ถูกพุ่งชนติดมึนงง 1 เทิร์น!`);
-        }
+        logEntries.unshift(
+          `${isUltimate ? '🔥 ไม้ตาย! ' : ''}${curBoss.nameTh} ฟาด ${target.name} -${formatCompactNumber(finalDmg)}${isShieldActive ? ' (🛡️ -80%)' : ''}`
+        );
       }
 
       if (totalDealtToParty > 0) {
-        spawnFloatingDmg({
+        popups.push({
           target: 'team',
           kind: isUltimate || isEnraged ? 'crit' : 'normal',
           text: `-${formatCompactNumber(totalDealtToParty)}`,
-          subLabel: isUltimate
-            ? selectedBoss.isUltimateAoe
-              ? `BOSS AOE ×${selectedBoss.ultimateMultiplier}!`
-              : 'BOSS ULT!'
-            : undefined,
-          xOffsetPct: 48 + (Math.random() - 0.5) * 14,
-          yOffsetPx: 0,
+          subLabel: isShieldActive ? '🛡️ เกราะลด 80%!' : isUltimate ? 'BOSS ULT!' : undefined,
         });
       }
 
-      // Poison (e.g. Ragnarok 15% Max HP every turn)
-      const poisonPct = selectedBoss.poisonMaxHpPct ?? 0;
-      let appliedPoison = false;
+      const poisonPct = curBoss.poisonMaxHpPct ?? 0;
       if (poisonPct > 0) {
         let totalPoison = 0;
         nextParty = nextParty.map((u) => {
           if (u.hp <= 0) return u;
-          const poisonDmg = Math.max(1, Math.round(u.maxHp * (poisonPct / 100)));
+          const poisonDmg = Math.max(1, Math.round(u.maxHp * (poisonPct / 100) * shieldDmgMult));
           totalPoison += poisonDmg;
           return {
             ...u,
             hp: Math.max(0, u.hp - poisonDmg),
-            ...(selectedBoss.hasAbyssalDebuffs ? { corrodeTurns: 2 } : {}),
+            ...(curBoss.hasAbyssalDebuffs ? { corrodeTurns: 2 } : {}),
           };
         });
         if (totalPoison > 0) {
-          appliedPoison = true;
-          spawnFloatingDmg({
+          popups.push({
             target: 'team',
             kind: 'poison',
             text: `-${formatCompactNumber(totalPoison)}`,
-            subLabel: `พิษ ${poisonPct}% Max HP`,
-            xOffsetPct: 54 + (Math.random() - 0.5) * 12,
-            yOffsetPx: -26,
+            subLabel: `พิษ ${poisonPct}%`,
           });
-          triggerVfxBurst('poison');
-          logEntries.unshift(
-            `☠️ พิษคำสาป! เผาเลือดทีม ${poisonPct}% Max HP (รวม ${formatCompactNumber(totalPoison)})`
-          );
         }
       }
 
-      // Dispel & ATK/DEF Debuffs
-      const hasDispelMechanic = Boolean(selectedBoss.hasDispelSkill);
-      const dispelAtkPct = selectedBoss.dispelAtkDebuffPct ?? 0;
-      const defDebuffSkillPct = selectedBoss.defDebuffSkillPct ?? 0;
+      const hasDispelMechanic = Boolean(curBoss.hasDispelSkill);
+      const dispelAtkPct = curBoss.dispelAtkDebuffPct ?? 0;
+      const defDebuffSkillPct = curBoss.defDebuffSkillPct ?? 0;
       const shouldSkillDebuff =
-        (hasDispelMechanic || dispelAtkPct > 0 || defDebuffSkillPct > 0) &&
-        nextTurn % 2 === 1;
+        (hasDispelMechanic || dispelAtkPct > 0 || defDebuffSkillPct > 0) && nextTurn % 2 === 1;
       const shouldDispel = hasDispelMechanic && nextTurn % 2 === 1;
       if (shouldSkillDebuff) {
         nextParty = nextParty.map((u) =>
@@ -1317,426 +1739,528 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               }
             : u
         );
-        const debuffTags: string[] = [];
-        if (shouldDispel) debuffTags.push('ล้างบัฟ!');
-        if (dispelAtkPct > 0) debuffTags.push(`ATK -${dispelAtkPct}%`);
-        if (defDebuffSkillPct > 0) debuffTags.push(`DEF -${defDebuffSkillPct}%`);
-        spawnFloatingDmg({
-          target: 'team',
-          kind: 'poison',
-          text: debuffTags.join(' · '),
-          subLabel: shouldDispel ? 'DISPEL!' : 'ลดเกราะทีม!',
-          xOffsetPct: 42,
-          yOffsetPx: -48,
-        });
-        logEntries.unshift(
-          shouldDispel
-            ? `🌑 ลบล้างบัฟ (Dispel)! บอสล้างบัฟโจมตี/ฟื้นฟูทีม${defDebuffSkillPct > 0 ? ` และลด DEF -${defDebuffSkillPct}%` : ''} (2 เทิร์น)`
-            : `🛡️ คำสาปอเวจี! บอสลดเกราะ DEF ทีมเรา -${defDebuffSkillPct}% (2 เทิร์น)`
-        );
       }
 
-      let nextBossHp = currentBossHp;
+      let nextBossHp = snap.bossHp;
       if (reflectDmgTotal > 0) {
         nextBossHp = Math.max(0, nextBossHp - reflectDmgTotal);
-        spawnFloatingDmg({
+        popups.push({
           target: 'boss',
           kind: 'poison',
-          text: `${formatCompactNumber(reflectDmgTotal)}`,
+          text: formatCompactNumber(reflectDmgTotal),
           subLabel: 'สะท้อนไฟ!',
-          xOffsetPct: 50,
-          yOffsetPx: -18,
         });
-        logEntries.unshift(
-          `🔥 เกราะเปลวเพลิงสะท้อนใส่บอส ${formatCompactNumber(reflectDmgTotal)} หน่วย!`
-        );
       }
 
-      // Lifesteal (Primordial Demon: 10% of dealt damage; Hell Ex-Wife enraged: 50%)
       const lifestealRate =
-        selectedBoss.lifestealPct != null
-          ? selectedBoss.lifestealPct / 100
-          : selectedBoss.mechanic === 'enrage_lifesteal'
+        curBoss.lifestealPct != null
+          ? curBoss.lifestealPct / 100
+          : curBoss.mechanic === 'enrage_lifesteal'
           ? 0.5
           : 0;
       if (lifestealRate > 0 && nextBossHp > 0 && totalDealtToParty > 0) {
-        const lifestealHeal = Math.max(1, Math.round(totalDealtToParty * lifestealRate));
-        nextBossHp = Math.min(selectedBoss.maxHp, nextBossHp + lifestealHeal);
-        spawnFloatingDmg({
-          target: 'boss',
-          kind: 'poison',
-          text: `+${formatCompactNumber(lifestealHeal)}`,
-          subLabel: `ดูดเลือด ${Math.round(lifestealRate * 100)}%`,
-          xOffsetPct: 56,
-          yOffsetPx: -10,
-        });
-        logEntries.unshift(
-          `🩸 ${selectedBoss.nameTh} ดูดเลือด ${Math.round(lifestealRate * 100)}% ฟื้นฟู +${formatCompactNumber(lifestealHeal)} HP!`
-        );
-      }
-
-      // Self Heal every N turns (Cosmic Creator: +100M every 3 turns)
-      let bossSelfHealed = false;
-      if (
-        selectedBoss.selfHealEveryTurns &&
-        selectedBoss.selfHealAmount &&
-        nextTurn % selectedBoss.selfHealEveryTurns === 0 &&
-        nextBossHp > 0
-      ) {
-        bossSelfHealed = true;
-        nextBossHp = Math.min(selectedBoss.maxHp, nextBossHp + selectedBoss.selfHealAmount);
-        spawnFloatingDmg({
+        const heal = Math.max(1, Math.round(totalDealtToParty * lifestealRate));
+        nextBossHp = Math.min(curBoss.maxHp, nextBossHp + heal);
+        popups.push({
           target: 'boss',
           kind: 'heal',
-          text: `+${formatCompactNumber(selectedBoss.selfHealAmount)}`,
-          subLabel: 'ฟื้นฟูผู้สร้าง!',
-          xOffsetPct: 48,
-          yOffsetPx: -34,
+          text: `+${formatCompactNumber(heal)}`,
+          subLabel: 'ดูดเลือด',
         });
-        logEntries.unshift(
-          `✨ ${selectedBoss.nameTh} ฟื้นฟูเลือดตัวเอง +${formatCompactNumber(selectedBoss.selfHealAmount)} HP (ทุก ${selectedBoss.selfHealEveryTurns} เทิร์น)!`
-        );
       }
 
-      const isHeavyBossTurn =
-        isUltimate ||
-        isEnraged ||
-        shouldSkillDebuff ||
-        bossSelfHealed ||
-        Boolean(selectedBoss.hasAbyssalDebuffs);
+      if (
+        curBoss.selfHealEveryTurns &&
+        curBoss.selfHealAmount &&
+        nextTurn % curBoss.selfHealEveryTurns === 0 &&
+        nextBossHp > 0
+      ) {
+        nextBossHp = Math.min(curBoss.maxHp, nextBossHp + curBoss.selfHealAmount);
+        popups.push({
+          target: 'boss',
+          kind: 'heal',
+          text: `+${formatCompactNumber(curBoss.selfHealAmount)}`,
+          subLabel: 'ฟื้นฟูบอส',
+        });
+      }
 
-      if (isHeavyBossTurn) {
+      const isHeavy = isUltimate || isEnraged || shouldSkillDebuff;
+      if (isHeavy) {
         if (onPlayBossUlt) onPlayBossUlt();
         else onPlayHit();
-        triggerVfxBurst('boss_ult');
         triggerScreenShake('heavy');
-        triggerScreenFlash(shouldSkillDebuff || appliedPoison ? 'purple' : 'crimson');
+        triggerScreenFlash('crimson');
+        setBossUltPulse(true);
+        window.setTimeout(() => setBossUltPulse(false), 400);
       } else {
         onPlayHit();
-        triggerVfxBurst('boss_hit');
-        triggerScreenShake('light');
       }
+
+      emitBattleAction({
+        kind: isHeavy ? 'ENEMY_ULT' : 'ENEMY_ATTACK',
+        attackerIds: [curBoss.baseBossId ?? curBoss.id],
+        targetIds:
+          isUltimate && curBoss.isUltimateAoe
+            ? aliveUnits.map((u) => u.id)
+            : [snap.tankUnitId ?? aliveUnits[0]?.id ?? ''],
+        popups,
+      });
 
       setTeamHitPulse(true);
-      window.setTimeout(() => setTeamHitPulse(false), 240);
-      if (isHeavyBossTurn) {
-        setBossUltPulse(true);
-        window.setTimeout(() => setBossUltPulse(false), 450);
-      }
+      window.setTimeout(() => setTeamHitPulse(false), 200);
 
-      setParty(nextParty);
-      setBossTurnCount(nextTurn);
-
-      // Auto-reassign tank if current tank fell
-      const tankAfterHit = nextParty.find((u) => u.id === activeTankId);
+      snap.party = nextParty;
+      snap.bossHp = nextBossHp;
+      snap.bossTurnCount = nextTurn;
       const nextAlive = nextParty.filter((u) => u.hp > 0);
-      if ((!tankAfterHit || tankAfterHit.hp <= 0) && nextAlive.length > 0) {
-        setTankUnitId(nextAlive[0].id);
-        logEntries.unshift(`สลับ ${nextAlive[0].name} ขึ้นมารับดาเมจแทน!`);
+      if (nextAlive.length > 0 && !nextAlive.some((u) => u.id === snap.tankUnitId)) {
+        snap.tankUnitId = nextAlive[0].id;
       }
-
-      if (regenNotes.length > 0) {
-        logEntries.push(regenNotes[0]);
-      }
-
-      setBossHp(nextBossHp);
+      syncCombatSnapshotToUi();
       setCombatLog((prev) => [...logEntries, ...prev].slice(0, 4));
 
       if (nextBossHp <= 0) {
+        snap.settled = true;
         concludeVictory(nextParty);
         return;
       }
-
-      const stillAlive = nextParty.some((u) => u.hp > 0);
-      if (!stillAlive) {
+      if (nextAlive.length === 0) {
+        snap.settled = true;
         triggerDefeatOrSecretRescue('BOSS', nextParty, null);
+      }
+    } else if (snap.towerFloor) {
+      const floorCfg = snap.towerFloor;
+      const aliveEnemies = snap.towerEnemies.filter((e) => e.hp > 0);
+      if (aliveEnemies.length === 0) return;
+
+      let nextParty = [...workingParty];
+      let nextEnemies = [...snap.towerEnemies];
+      let totalDealtToParty = 0;
+      let reflectTotal = 0;
+
+      const strikePet = (target: CombatUnit, rawAtk: number) => {
+        const variance = 0.95 + Math.random() * 0.1;
+        const defRedPct =
+          (target.defBreakTurns ?? 0) > 0 ? Math.max(15, target.defDebuffPct ?? 20) : 0;
+        const effectiveDef = Math.max(0, Math.round(target.def * (1 - defRedPct / 100)));
+        const attackerAtk = rawAtk * (cosmicDrainHealers.length > 0 ? 0.85 : 1) * variance;
+        let finalDmg = computeDungeonDamage(attackerAtk, effectiveDef, 0).damage;
+        if (target.passiveSkill === 'ember_thorns') {
+          finalDmg = Math.max(1, Math.round(finalDmg * 0.85));
+          const effMobDef = computeEffectiveEnemyDefWithSkillDebuff(
+            floorCfg.maxDef ?? 0,
+            target.passiveSkill
+          );
+          reflectTotal += computeDungeonDamage(target.atk * 0.35, effMobDef * 0.25, 0).damage;
+        }
+        return Math.max(1, Math.round(finalDmg * shieldDmgMult));
+      };
+
+      if (floorCfg.isBossFloor) {
+        const bossEnemy = aliveEnemies[0];
+        const isBossUlt = nextTurn % floorCfg.ultimateEveryTurns === 0;
+        const applyDebuff = nextTurn % 2 === 1 || isBossUlt;
+        const debuffPct = floorCfg.floor >= 70 ? 25 : 20;
+
+        if (isBossUlt) {
+          nextParty = nextParty.map((u) => {
+            if (u.hp <= 0) return u;
+            const dmg = strikePet(u, bossEnemy.atk * floorCfg.ultimateMultiplier * 0.85);
+            totalDealtToParty += dmg;
+            return {
+              ...u,
+              hp: Math.max(0, u.hp - dmg),
+              defBreakTurns: 2,
+              defDebuffPct: debuffPct,
+              atkDebuffTurns: 2,
+              atkDebuffPct: debuffPct,
+              dispelledTurns: 2,
+            };
+          });
+          if (onPlayBossUlt) onPlayBossUlt();
+          else onPlayHit();
+          triggerScreenShake('heavy');
+          triggerScreenFlash('crimson');
+          setBossUltPulse(true);
+          window.setTimeout(() => setBossUltPulse(false), 400);
+          logEntries.unshift(
+            `💀 บอสหอคอยปล่อยไม้ตายหมู่! รวม -${formatCompactNumber(totalDealtToParty)}${isShieldActive ? ' (🛡️ -80%)' : ''}`
+          );
+        } else {
+          const target = aliveUnits.find((u) => u.id === snap.tankUnitId) ?? aliveUnits[0];
+          const dmg = strikePet(target, bossEnemy.atk);
+          totalDealtToParty += dmg;
+          nextParty = nextParty.map((u) =>
+            u.id === target.id
+              ? {
+                  ...u,
+                  hp: Math.max(0, u.hp - dmg),
+                  ...(applyDebuff
+                    ? {
+                        defBreakTurns: 2,
+                        defDebuffPct: debuffPct,
+                        atkDebuffTurns: 2,
+                        atkDebuffPct: debuffPct,
+                        dispelledTurns: 2,
+                      }
+                    : {}),
+                }
+              : u
+          );
+          onPlayHit();
+          logEntries.unshift(
+            `🔥 ${bossEnemy.nameTh} โจมตี ${target.name} -${formatCompactNumber(dmg)}${isShieldActive ? ' (🛡️ -80%)' : ''}`
+          );
+        }
+
+        if (snap.towerBossSkill === 'lifesteal_20' && totalDealtToParty > 0 && nextEnemies[0]?.hp > 0) {
+          const steal = Math.max(1, Math.round(totalDealtToParty * 0.2));
+          nextEnemies = nextEnemies.map((e, i) =>
+            i === 0 ? { ...e, hp: Math.min(e.maxHp, e.hp + steal) } : e
+          );
+          popups.push({ target: 'boss', kind: 'heal', text: `+${formatCompactNumber(steal)}`, subLabel: 'ดูดเลือด' });
+        }
+
+        if (snap.towerBossSkill === 'freeze_one' && nextEnemies[0]?.hp > 0) {
+          const freezePool = nextParty.filter((u) => u.hp > 0);
+          if (freezePool.length > 0) {
+            const frozenTarget = freezePool[Math.floor(Math.random() * freezePool.length)];
+            nextParty = nextParty.map((u) =>
+              u.id === frozenTarget.id ? { ...u, stunTurns: 1, isFrozen: true } : u
+            );
+            popups.push({ target: 'team', kind: 'poison', text: '❄️ แช่แข็ง!' });
+          }
+        }
+
+        if (totalDealtToParty > 0) {
+          popups.push({
+            target: 'team',
+            kind: isBossUlt ? 'crit' : 'normal',
+            text: `-${formatCompactNumber(totalDealtToParty)}`,
+            subLabel: isShieldActive ? '🛡️ เกราะลด 80%!' : isBossUlt ? 'BOSS ULT!' : undefined,
+          });
+        }
+
+        emitBattleAction({
+          kind: isBossUlt ? 'ENEMY_ULT' : 'ENEMY_ATTACK',
+          attackerIds: [bossEnemy.id],
+          targetIds: aliveUnits.map((u) => u.id),
+          popups,
+        });
+      } else {
+        for (let idx = 0; idx < aliveEnemies.length; idx++) {
+          const mob = aliveEnemies[idx];
+          const curAlive = nextParty.filter((u) => u.hp > 0);
+          if (curAlive.length === 0) break;
+          const preferredTank = curAlive.find((u) => u.id === snap.tankUnitId);
+          const target =
+            idx % 2 === 0 && preferredTank
+              ? preferredTank
+              : curAlive[idx % curAlive.length];
+          const dmg = strikePet(target, mob.atk);
+          totalDealtToParty += dmg;
+          nextParty = nextParty.map((u) =>
+            u.id === target.id ? { ...u, hp: Math.max(0, u.hp - dmg) } : u
+          );
+        }
+        onPlayHit();
+        if (totalDealtToParty > 0) {
+          popups.push({
+            target: 'team',
+            kind: 'normal',
+            text: `-${formatCompactNumber(totalDealtToParty)}`,
+            subLabel: isShieldActive ? '🛡️ เกราะลด 80%!' : `มอนรุม ${aliveEnemies.length} ตัว`,
+          });
+        }
+        emitBattleAction({
+          kind: aliveEnemies.length >= 4 ? 'ENEMY_ULT' : 'ENEMY_ATTACK',
+          attackerIds: aliveEnemies.map((e) => e.id),
+          targetIds: aliveUnits.map((u) => u.id),
+          popups,
+        });
+        logEntries.unshift(
+          `⚔️ มอนสเตอร์ ${aliveEnemies.length} ตัวรุมโจมตี -${formatCompactNumber(totalDealtToParty)}${isShieldActive ? ' (🛡️ -80%)' : ''}`
+        );
+      }
+
+      if (reflectTotal > 0) {
+        const firstMob = nextEnemies.find((e) => e.hp > 0);
+        if (firstMob) {
+          nextEnemies = nextEnemies.map((e) =>
+            e.id === firstMob.id ? { ...e, hp: Math.max(0, e.hp - reflectTotal) } : e
+          );
+        }
+      }
+
+      setTeamHitPulse(true);
+      window.setTimeout(() => setTeamHitPulse(false), 200);
+
+      snap.party = nextParty;
+      snap.towerEnemies = nextEnemies;
+      snap.bossHp = nextEnemies.reduce((s, e) => s + e.hp, 0);
+      snap.bossTurnCount = nextTurn;
+      const nextAlive = nextParty.filter((u) => u.hp > 0);
+      if (nextAlive.length > 0 && !nextAlive.some((u) => u.id === snap.tankUnitId)) {
+        snap.tankUnitId = nextAlive[0].id;
+      }
+      syncCombatSnapshotToUi();
+      setCombatLog((prev) => [...logEntries, ...prev].slice(0, 4));
+
+      if (nextEnemies.every((e) => e.hp <= 0)) {
+        snap.settled = true;
+        concludeTowerVictory(nextParty, floorCfg);
         return;
       }
-      setIsBossTurn(false);
-    }, 520);
+      if (nextAlive.length === 0) {
+        snap.settled = true;
+        triggerDefeatOrSecretRescue('TOWER', nextParty, floorCfg);
+      }
+    }
   };
 
-  const handlePlayerAttack = (isSpecial: boolean) => {
-    if (phase !== 'BATTLE' || isBossTurn) return;
-    if (isSpecial && energy < 2) return;
+  // Interactive 4-Skill Bar Handler (works instantaneously anytime during real-time auto-combat!)
+  const handleTriggerHeroSkill = (slot: 1 | 2 | 3 | 4) => {
+    const snap = combatRef.current;
+    if (phaseRef.current !== 'BATTLE' || snap.settled || secretRescueTriggeredRef.current) return;
 
-    const alive = party.filter((u) => u.hp > 0);
-    if (alive.length === 0) return;
+    const now = Date.now();
+    if (now < skillCooldownEndsRef.current[slot]) return;
 
-    const stunnedNames: string[] = [];
-    const attackingUnits = alive.filter((u) => {
-      if ((u.stunTurns ?? 0) > 0) {
-        stunnedNames.push(u.name);
-        return false;
+    const alivePets = snap.party.filter((u) => u.hp > 0);
+    if (alivePets.length === 0) return;
+
+    const skillCfg = HERO_SKILLS.find((s) => s.slot === slot)!;
+    skillCooldownEndsRef.current[slot] = now + skillCfg.cooldownMs;
+    setBattleClockNow(now);
+
+    const totalTeamAtk = alivePets.reduce((s, u) => s + u.atk, 0);
+
+    if (slot === 1) {
+      // Skill 1: คลื่นดาบทำลายล้าง (Cooldown 5s) - 300% Total Team ATK AoE to ALL enemies!
+      const rawWaveAtk = totalTeamAtk * 3.0;
+      const popups: BattlePopupDatum[] = [];
+      let totalDealt = 0;
+
+      if (snap.mode === 'BOSS') {
+        const effBossDef = computeEffectiveEnemyDefWithSkillDebuff(snap.boss.def ?? 0, undefined);
+        const drMult =
+          (snap.boss.damageReductionPct ?? 0) > 0
+            ? Math.max(0.05, 1 - (snap.boss.damageReductionPct ?? 0) / 100)
+            : 1;
+        const dmg = Math.max(
+          1,
+          Math.round(computeDungeonDamage(rawWaveAtk, effBossDef, 0).damage * drMult)
+        );
+        totalDealt = dmg;
+        snap.bossHp = Math.max(0, snap.bossHp - dmg);
+        popups.push({
+          target: 'boss',
+          kind: 'skill',
+          text: formatCompactNumber(dmg),
+          subLabel: '⚔️ คลื่นดาบ 300%!',
+        });
+      } else {
+        snap.towerEnemies = snap.towerEnemies.map((e) => {
+          if (e.hp <= 0) return e;
+          const effDef = computeEffectiveEnemyDefWithSkillDebuff(e.def ?? 0, undefined);
+          const dmg = computeDungeonDamage(rawWaveAtk, effDef, 0).damage;
+          totalDealt += dmg;
+          popups.push({
+            target: 'boss',
+            enemyId: e.id,
+            kind: 'skill',
+            text: formatCompactNumber(dmg),
+            subLabel: '⚔️ คลื่นดาบ 300%!',
+          });
+          return { ...e, hp: Math.max(0, e.hp - dmg) };
+        });
+        snap.bossHp = snap.towerEnemies.reduce((s, e) => s + e.hp, 0);
       }
-      return true;
-    });
 
-    // Clear 1-turn stun after this turn
-    const partyAfterStunClear = party.map((u) =>
-      (u.stunTurns ?? 0) > 0 ? { ...u, stunTurns: 0 } : u
-    );
+      if (onPlayCritHit) onPlayCritHit();
+      else onPlayHit();
+      triggerScreenShake('heavy');
+      triggerScreenFlash('gold');
+      setBossHitPulse(true);
+      window.setTimeout(() => setBossHitPulse(false), 260);
 
-    if (attackingUnits.length === 0) {
-      setParty(partyAfterStunClear);
+      emitBattleAction({ kind: 'SKILL_SWORD_WAVE', popups });
+      syncCombatSnapshotToUi();
       setCombatLog((prev) =>
         [
-          `💫 ${stunnedNames.join(', ')} ติดมึนงง! ข้ามการโจมตี 1 เทิร์น`,
+          `⚔️ คลื่นดาบทำลายล้าง (300% ATK)! ฟันกวาดศัตรูรวม ${formatCompactNumber(totalDealt)} ดาเมจ!`,
           ...prev,
         ].slice(0, 4)
       );
-      triggerBossTurn(partyAfterStunClear, bossHp, tankUnitId, bossTurnCount);
-      return;
-    }
 
-    const hasDispel = alive.some((u) => (u.dispelledTurns ?? 0) > 0);
-    const teamAtkBuff =
-      !hasDispel && alive.some((u) => u.passiveSkill === 'god_crit_fury') ? 1.1 : 1;
-    const skillMult = isSpecial ? 1.85 : 1;
-
-    let totalDmg = 0;
-    let armorBlockedCount = 0;
-    let evadedCount = 0;
-    let anyCrit = false;
-    const critNotes: string[] = [];
-    const damageByUnitId: Record<string, number> = {};
-    const critByUnitId: Record<string, boolean> = {};
-    let appliedCosmicDebuff = false;
-
-    for (const u of attackingUnits) {
-      const hitCount = u.passiveSkill === 'godsss_omni_double' ? 2 : 1;
-      const atkDebuffMult =
-        (u.atkDebuffTurns ?? 0) > 0
-          ? Math.max(0.1, 1 - (u.atkDebuffPct ?? 25) / 100)
-          : 1;
-      const effBossDef = getDefenderEffectiveDef(selectedBoss.def ?? 0, u.passiveSkill);
-
-      for (let h = 0; h < hitCount; h++) {
-        if (
-          selectedBoss.mechanic === 'evade_double' &&
-          u.passiveSkill !== 'godsss_omni_double' &&
-          Math.random() < 0.25
-        ) {
-          evadedCount += 1;
-          continue;
-        }
-
-        let unitMult = 1;
-        let isHitCrit = false;
-        if (u.passiveSkill === 'godsss_omni_double') {
-          if (Math.random() < 0.45) {
-            unitMult = 2.0;
-            isHitCrit = true;
-            if (h === 0) critNotes.push(`${u.name} ตีเบิ้ลคอสมิก ×2.0!`);
-          } else if (h === 1) {
-            critNotes.push(`${u.name} โจมตีเบิ้ล 2 ครั้งรวด!`);
-          }
-        } else if (u.passiveSkill === 'gods_thunder_pierce') {
-          if (Math.random() < 0.4) {
-            unitMult = 2.2;
-            isHitCrit = true;
-            critNotes.push(`${u.name} สายฟ้าคริติคอล ×2.2!`);
-          }
-        } else if (u.passiveSkill === 'godss_cosmic_drain') {
-          unitMult = 1.15;
-          appliedCosmicDebuff = true;
-          if (Math.random() < 0.4) {
-            unitMult = 2.0;
-            isHitCrit = true;
-            critNotes.push(`${u.name} คลื่นจักรวาลคริติคอล!`);
-          }
-        } else if (u.passiveSkill === 'god_crit_fury') {
-          if (Math.random() < 0.45) {
-            unitMult = 2.0;
-            isHitCrit = true;
-            critNotes.push(`${u.name} คริติคอลสุริยัน ×2.0!`);
-          }
-        } else if (u.passiveSkill === 'crit_double') {
-          if (Math.random() < 0.35) {
-            unitMult = 1.75;
-            isHitCrit = true;
-            critNotes.push(`${u.name} คริติคอล ×1.75!`);
-          }
-        } else if (Math.random() < 0.2) {
-          unitMult = 1.45;
-          isHitCrit = true;
-        }
-
-        if (isHitCrit || isSpecial) {
-          anyCrit = true;
-          critByUnitId[u.id] = true;
-        }
-
-        // Minimum Damage Floor: Math.max(ATK * 0.05, ATK - DEF * 0.8), then apply boss damageReductionPct (e.g. 70%)
-        const baseUnitAtk = (u.dispelledTurns ?? 0) > 0 ? u.dispelledAtk ?? u.atk : u.atk;
-        const attackerAtk =
-          baseUnitAtk * atkDebuffMult * teamAtkBuff * (0.95 + Math.random() * 0.1);
-        const hitCalc = computeDungeonDamage(attackerAtk, effBossDef, 0);
-        if (hitCalc.usedMinimumFloor) {
-          armorBlockedCount += 1;
-        }
-        const bossDrMult =
-          (selectedBoss.damageReductionPct ?? 0) > 0
-            ? Math.max(0.05, 1 - (selectedBoss.damageReductionPct ?? 0) / 100)
-            : 1;
-        const unitDmg = Math.max(1, Math.round(hitCalc.damage * skillMult * unitMult * bossDrMult));
-        totalDmg += unitDmg;
-        damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + unitDmg;
+      if (snap.mode === 'BOSS' && snap.bossHp <= 0) {
+        snap.settled = true;
+        concludeVictory(snap.party);
+      } else if (
+        snap.mode === 'TOWER' &&
+        snap.towerFloor &&
+        snap.towerEnemies.every((e) => e.hp <= 0)
+      ) {
+        snap.settled = true;
+        concludeTowerVictory(snap.party, snap.towerFloor);
       }
-    }
+    } else if (slot === 2) {
+      // Skill 2: อัญเชิญราชันย์มังกรพิโรธ (Cooldown 8s) - Heavy damage + reduces enemy DEF by 30% for 5s!
+      bossDefDebuffEndRef.current = now + 5000;
+      const rawDragonAtk = totalTeamAtk * 2.45;
+      const popups: BattlePopupDatum[] = [];
+      let totalDealt = 0;
 
-    const dmg = Math.round(totalDmg);
+      if (snap.mode === 'BOSS') {
+        const effBossDef = computeEffectiveEnemyDefWithSkillDebuff(snap.boss.def ?? 0, undefined);
+        const drMult =
+          (snap.boss.damageReductionPct ?? 0) > 0
+            ? Math.max(0.05, 1 - (snap.boss.damageReductionPct ?? 0) / 100)
+            : 1;
+        const dmg = Math.max(
+          1,
+          Math.round(computeDungeonDamage(rawDragonAtk, effBossDef, 0).damage * drMult)
+        );
+        totalDealt = dmg;
+        snap.bossHp = Math.max(0, snap.bossHp - dmg);
+        popups.push({
+          target: 'boss',
+          kind: 'skill',
+          text: formatCompactNumber(dmg),
+          subLabel: '🐉 มังกรพิโรธ · DEF -30%!',
+        });
+      } else {
+        snap.towerEnemies = snap.towerEnemies.map((e) => {
+          if (e.hp <= 0) return e;
+          const effDef = computeEffectiveEnemyDefWithSkillDebuff(e.def ?? 0, undefined);
+          const dmg = computeDungeonDamage(rawDragonAtk, effDef, 0).damage;
+          totalDealt += dmg;
+          popups.push({
+            target: 'boss',
+            enemyId: e.id,
+            kind: 'skill',
+            text: formatCompactNumber(dmg),
+            subLabel: '🐉 DEF -30% (5วิ)!',
+          });
+          return { ...e, hp: Math.max(0, e.hp - dmg) };
+        });
+        snap.bossHp = snap.towerEnemies.reduce((s, e) => s + e.hp, 0);
+      }
 
-    attackingUnits.forEach((u, idx) => {
-      const uDmg = Math.round(damageByUnitId[u.id] ?? 0);
-      if (uDmg <= 0) return;
-      const isCritHit = Boolean(critByUnitId[u.id]);
-      spawnFloatingDmg({
-        target: 'boss',
-        kind: isCritHit ? 'crit' : 'normal',
-        text: formatCompactNumber(uDmg),
-        subLabel: isCritHit ? (isSpecial ? 'ULT CRIT! ⚡' : 'CRIT! ⚡') : undefined,
-        xOffsetPct: 36 + ((idx * 16) % 34) + (Math.random() - 0.5) * 6,
-        yOffsetPx: -idx * 14,
-      });
-    });
-
-    if (appliedCosmicDebuff && dmg > 0) {
-      spawnFloatingDmg({
-        target: 'boss',
-        kind: 'poison',
-        text: 'ATK -15%',
-        subLabel: 'ดีบัฟจักรวาล',
-        xOffsetPct: 68,
-        yOffsetPx: -24,
-      });
-    }
-
-    // Extreme Abyss / Abyssal Boss Thorns (15% reflected damage)
-    let totalThornsTaken = 0;
-    let nextPartyAfterAttack = partyAfterStunClear;
-    if (selectedBoss.hasAbyssalDebuffs && dmg > 0) {
-      nextPartyAfterAttack = partyAfterStunClear.map((u) => {
-        const dealt = damageByUnitId[u.id] ?? 0;
-        if (u.hp <= 0 || dealt <= 0) return u;
-        const thornsDmg = Math.max(1, Math.round(dealt * 0.12));
-        totalThornsTaken += thornsDmg;
-        return { ...u, hp: Math.max(0, u.hp - thornsDmg) };
-      });
-    }
-
-    if (anyCrit || isSpecial) {
-      if (onPlayCritHit) onPlayCritHit();
+      if (onPlayBossUlt) onPlayBossUlt();
+      else if (onPlayCritHit) onPlayCritHit();
       else onPlayHit();
-      triggerVfxBurst(isSpecial ? 'pet_special' : 'pet_crit');
       triggerScreenShake('heavy');
-      triggerScreenFlash('gold');
-    } else {
-      onPlayHit();
-      triggerVfxBurst('pet_normal');
-      triggerScreenShake('light');
-    }
-
-    if (dmg > 0) {
+      triggerScreenFlash('purple');
       setBossHitPulse(true);
-      window.setTimeout(() => setBossHitPulse(false), 220);
-    }
-    if (totalThornsTaken > 0) {
-      setTeamHitPulse(true);
-      window.setTimeout(() => setTeamHitPulse(false), 220);
-      spawnFloatingDmg({
-        target: 'team',
-        kind: 'poison',
-        text: `-${formatCompactNumber(totalThornsTaken)}`,
-        subLabel: 'สะท้อน 12%',
-        xOffsetPct: 50,
-        yOffsetPx: -18,
+      window.setTimeout(() => setBossHitPulse(false), 300);
+
+      emitBattleAction({ kind: 'SKILL_DRAGON_WRATH', popups });
+      syncCombatSnapshotToUi();
+      setCombatLog((prev) =>
+        [
+          `🐉 อัญเชิญราชันย์มังกรพิโรธ! ฟาดสายฟ้า & อุกกาบาต ${formatCompactNumber(totalDealt)} ดาเมจ + ลด DEF ศัตรู 30% นาน 5 วิ!`,
+          ...prev,
+        ].slice(0, 4)
+      );
+
+      if (snap.mode === 'BOSS' && snap.bossHp <= 0) {
+        snap.settled = true;
+        concludeVictory(snap.party);
+      } else if (
+        snap.mode === 'TOWER' &&
+        snap.towerFloor &&
+        snap.towerEnemies.every((e) => e.hp <= 0)
+      ) {
+        snap.settled = true;
+        concludeTowerVictory(snap.party, snap.towerFloor);
+      }
+    } else if (slot === 3) {
+      // Skill 3: เกราะศักดิ์สิทธิ์อมตะ (Cooldown 10s) - 3D Dome reducing incoming damage by 80% for 4s!
+      holyShieldEndRef.current = now + 4000;
+      onPlayHeal();
+      emitBattleAction({
+        kind: 'SKILL_HOLY_SHIELD',
+        popups: [
+          {
+            target: 'team',
+            kind: 'skill',
+            text: 'SHIELD -80%',
+            subLabel: '🛡️ เกราะอมตะ 4 วิ!',
+          },
+        ],
       });
+      setCombatLog((prev) =>
+        ['🛡️ เกราะศักดิ์สิทธิ์อมตะ! กางโดมพลังงานลดดาเมจที่ได้รับ 80% นาน 4 วินาที!', ...prev].slice(0, 4)
+      );
+    } else {
+      // Skill 4: พรแห่งเทพเจ้าฟื้นฟู (Cooldown 12s) - Heals +50% Max HP to all living pets & clears ALL debuffs!
+      const popups: BattlePopupDatum[] = [];
+      snap.party = snap.party.map((u) => {
+        if (u.hp <= 0) return u;
+        const healAmt = Math.max(1, Math.round(u.maxHp * 0.5));
+        popups.push({
+          target: 'team',
+          petId: u.id,
+          kind: 'heal',
+          text: `+${formatCompactNumber(healAmt)}`,
+          subLabel: '✨ +50% & ล้างดีบัฟ!',
+        });
+        return {
+          ...u,
+          hp: Math.min(u.maxHp, u.hp + healAmt),
+          stunTurns: 0,
+          isFrozen: false,
+          defBreakTurns: 0,
+          defDebuffPct: 0,
+          atkDebuffTurns: 0,
+          atkDebuffPct: 0,
+          corrodeTurns: 0,
+          dispelledTurns: 0,
+        };
+      });
+      onPlayHeal();
+      triggerScreenFlash('gold');
+      emitBattleAction({ kind: 'SKILL_DIVINE_HEAL', popups });
+      syncCombatSnapshotToUi();
+      setCombatLog((prev) =>
+        ['✨ พรแห่งเทพเจ้าฟื้นฟู! ฟื้นฟูเลือดทีม +50% Max HP และล้างดีบัฟทั้งหมด!', ...prev].slice(0, 4)
+      );
     }
-
-    const nextBossHp = Math.max(0, bossHp - dmg);
-    setParty(nextPartyAfterAttack);
-    setBossHp(nextBossHp);
-    setEnergy((prev) => (isSpecial ? Math.max(0, prev - 2) : Math.min(3, prev + 1)));
-
-    const tankStillAlive = nextPartyAfterAttack.find(
-      (u) => u.id === tankUnitId && u.hp > 0
-    );
-    const nextAliveAfterAttack = nextPartyAfterAttack.filter((u) => u.hp > 0);
-    const resolvedTankId =
-      tankStillAlive?.id ?? nextAliveAfterAttack[0]?.id ?? tankUnitId;
-    if (resolvedTankId !== tankUnitId) {
-      setTankUnitId(resolvedTankId);
-    }
-
-    const critSuffix = critNotes.length > 0 ? ` (${critNotes[0]})` : '';
-    const armorSuffix =
-      armorBlockedCount > 0
-        ? ` [ติดเพดาน DEF ${formatCompactNumber(selectedBoss.def)} — เข้าขั้นต่ำ 5% ATK!]`
-        : '';
-    const drSuffix =
-      (selectedBoss.damageReductionPct ?? 0) > 0
-        ? ` · 🛡️ เกราะบอสลดดาเมจ ${selectedBoss.damageReductionPct}%`
-        : '';
-    const evadeSuffix = evadedCount > 0 ? ` [บอสบินหลบได้ ${evadedCount} ครั้ง!]` : '';
-    const thornsSuffix =
-      totalThornsTaken > 0
-        ? ` · 🪞 เกราะสะท้อนโดนทีม -${formatCompactNumber(totalThornsTaken)} HP`
-        : '';
-    const stunPrefix =
-      stunnedNames.length > 0 ? `💫 ${stunnedNames.join(', ')} มึนงงไม่ได้ตี · ` : '';
-
-    const msg =
-      dmg === 0 && evadedCount > 0
-        ? `${stunPrefix}${selectedBoss.nameTh} บินหลบการโจมตีทั้งหมดได้!`
-        : isSpecial
-        ? `${stunPrefix}ท่าไม้ตายทีม (${attackingUnits.length} ตัว)! เสียหาย ${formatCompactNumber(dmg)}${critSuffix}${armorSuffix}${drSuffix}${evadeSuffix}${thornsSuffix}`
-        : `${stunPrefix}ทีมรุมตีบอส (${attackingUnits.length} ตัว)! เสียหาย ${formatCompactNumber(dmg)}${critSuffix}${armorSuffix}${drSuffix}${evadeSuffix}${thornsSuffix}`;
-    setCombatLog((prev) => [msg, ...prev].slice(0, 4));
-
-    if (nextBossHp <= 0) {
-      concludeVictory(nextPartyAfterAttack);
-      return;
-    }
-
-    if (nextAliveAfterAttack.length === 0) {
-      triggerDefeatOrSecretRescue('BOSS', nextPartyAfterAttack, null);
-      return;
-    }
-
-    triggerBossTurn(nextPartyAfterAttack, nextBossHp, resolvedTankId, bossTurnCount);
   };
 
-  const handleTeamHeal = () => {
-    if (phase !== 'BATTLE' || isBossTurn || energy < 1) return;
+  const autoPlayerClashRef = useRef(runAutoPlayerClash);
+  autoPlayerClashRef.current = runAutoPlayerClash;
+  const autoEnemyTurnRef = useRef(runAutoEnemyTurn);
+  autoEnemyTurnRef.current = runAutoEnemyTurn;
 
-    onPlayHeal();
-    triggerVfxBurst('heal');
-    spawnFloatingDmg({
-      target: 'team',
-      kind: 'heal',
-      text: '+35% HP',
-      subLabel: 'ฟื้นพลังทีม',
-      xOffsetPct: 50,
-      yOffsetPx: -12,
-    });
-    const nextParty = party.map((u) => {
-      if (u.hp <= 0) return u;
-      const healAmount = Math.round(u.maxHp * 0.35);
-      return {
-        ...u,
-        hp: Math.min(u.maxHp, u.hp + healAmount),
-        stunTurns: 0,
-        isFrozen: false,
-      };
-    });
+  // Continuous Real-Time Auto-Battle Intervals during phase === 'BATTLE'
+  useEffect(() => {
+    if (phase !== 'BATTLE') return;
 
-    setParty(nextParty);
-    setEnergy((prev) => Math.max(0, prev - 1));
-    setCombatLog((prev) => ['ฟื้นพลังทีม +35% HP และล้างสถานะมึนงง!', ...prev].slice(0, 4));
+    const clockTick = window.setInterval(() => {
+      setBattleClockNow(Date.now());
+    }, 100);
 
-    triggerBossTurn(nextParty, bossHp, tankUnitId, bossTurnCount);
-  };
+    const firstClashTimer = window.setTimeout(() => {
+      autoPlayerClashRef.current();
+    }, 480);
+
+    const playerLoop = window.setInterval(() => {
+      autoPlayerClashRef.current();
+    }, 1450);
+
+    const enemyLoop = window.setInterval(() => {
+      autoEnemyTurnRef.current();
+    }, 2250);
+
+    return () => {
+      window.clearInterval(clockTick);
+      window.clearTimeout(firstClashTimer);
+      window.clearInterval(playerLoop);
+      window.clearInterval(enemyLoop);
+    };
+  }, [phase]);
 
   const concludeTowerVictory = (
     finalParty: CombatUnit[],
@@ -1858,12 +2382,14 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
         ? 'ดันเจียนอาวุธ & ชุดเกราะ'
         : 'ดันเจียนบอสหลัก';
 
-    // 50% Secret Rescue Event chance when the final pet falls to 0 HP
+      // 50% Secret Rescue Event chance when the final pet falls to 0 HP
     if (!secretRescueTriggeredRef.current && Math.random() < 0.50) {
       secretRescueTriggeredRef.current = true;
+      combatRef.current.settled = true;
       clearRescueTimers();
       setIsBossTurn(true);
       setSecretRescueState({ stage: 'CUTIN', mode, targetName });
+      emitBattleAction({ kind: 'DIVINE_CUTIN' });
       if (onPlayDivineRescueIntro) onPlayDivineRescueIntro();
       else onPlayVictory();
       triggerScreenShake('heavy');
@@ -1878,25 +2404,26 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       // After 4 seconds: fire massive rainbow obliteration beam -> 999,999,999! (CRITICAL) -> Boss HP = 0
       const beamTimer = window.setTimeout(() => {
         setSecretRescueState({ stage: 'BEAM', mode, targetName });
+        emitBattleAction({
+          kind: 'DIVINE_BEAM',
+          popups: [
+            {
+              target: 'boss',
+              kind: 'rainbow_crit',
+              text: '999,999,999!',
+              subLabel: 'CRITICAL! ⚡ มหาเทพแบงค์สุดหล่อ',
+            },
+          ],
+        });
         if (onPlayDivineBeam) onPlayDivineBeam();
         else if (onPlayCritHit) onPlayCritHit();
         else onPlayHit();
 
-        triggerVfxBurst('divine_rainbow_beam');
         triggerScreenShake('heavy');
         triggerScreenFlash('gold');
         setBossHitPulse(true);
         const pulseTimer = window.setTimeout(() => setBossHitPulse(false), 360);
         rescueTimersRef.current.push(pulseTimer);
-
-        spawnFloatingDmg({
-          target: 'boss',
-          kind: 'rainbow_crit',
-          text: '999,999,999!',
-          subLabel: 'CRITICAL! ⚡ มหาเทพแบงค์สุดหล่อ',
-          xOffsetPct: 50,
-          yOffsetPx: -26,
-        });
 
         setBossHp(0);
         if (mode === 'TOWER') {
@@ -1991,6 +2518,24 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       rolledBossSkill = pool[Math.floor(Math.random() * pool.length)];
     }
 
+    combatRef.current = {
+      mode: 'TOWER',
+      boss: selectedBoss,
+      towerFloor: floorCfg,
+      towerBossSkill: rolledBossSkill,
+      party: units,
+      bossHp: floorCfg.totalHp,
+      towerEnemies: initialEnemies,
+      tankUnitId: units[0]?.id ?? null,
+      focusedEnemyId: initialEnemies[0]?.id ?? null,
+      bossTurnCount: 0,
+      settled: false,
+    };
+    skillCooldownEndsRef.current = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    bossDefDebuffEndRef.current = 0;
+    holyShieldEndRef.current = 0;
+    setBattleClockNow(Date.now());
+
     setActiveBattleMode('TOWER');
     setActiveTowerFloor(floorCfg);
     setActiveTowerBossSkill(rolledBossSkill);
@@ -2003,10 +2548,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
     setEnergy(1);
     setIsBossTurn(false);
     setBossUltPulse(false);
-    setVfxBursts([]);
-    setFloatingDmgs([]);
     setShakeIntensity('none');
     setFlashState(null);
+    setShowSquadTray(false);
     setLastHatchedBoxPet(null);
     setLastDrops({
       actualCoins: 0,
@@ -2028,607 +2572,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
       : '';
     setCombatLog([
       floorCfg.isBossFloor
-        ? `👑 เข้าสู่หอคอยชั้นที่ ${floorCfg.floor}! เผชิญหน้า ${floorCfg.titleTh} (DEF ${formatCompactNumber(floorCfg.maxDef)} · ไม้ตาย ×${floorCfg.ultimateMultiplier}${skillAnnouncement})`
-        : `🗼 เข้าสู่หอคอยชั้นที่ ${floorCfg.floor}! เผชิญหน้ากองทัพมอนสเตอร์ ${floorCfg.waveSize} ตัวพร้อมกัน (DEF สูงสุด ${formatCompactNumber(floorCfg.maxDef)})!`,
+        ? `⚡ Auto-Battle! หอคอยชั้นที่ ${floorCfg.floor}: ${floorCfg.titleTh}${skillAnnouncement}`
+        : `⚡ Auto-Battle! หอคอยชั้นที่ ${floorCfg.floor}: กองทัพมอนสเตอร์ ${floorCfg.waveSize} ตัว!`,
     ]);
     setPhase('BATTLE');
   };
 
-  const triggerTowerEnemyTurn = (
-    currentParty: CombatUnit[],
-    currentEnemies: ActiveTowerEnemy[],
-    floorCfg: TowerFloorConfig,
-    activeTankId: string | null,
-    currentTurnCount: number,
-    bossSkill: TowerBossSpecialSkillId | null = activeTowerBossSkill
-  ) => {
-    const aliveEnemies = currentEnemies.filter((e) => e.hp > 0);
-    if (aliveEnemies.length === 0) return;
-    setIsBossTurn(true);
 
-    timerRef.current = window.setTimeout(() => {
-      const anyPartyDispelled = currentParty.some((u) => (u.dispelledTurns ?? 0) > 0);
-      let workingParty = currentParty.map((u) => ({
-        ...u,
-        defBreakTurns: u.defBreakTurns && u.defBreakTurns > 0 ? u.defBreakTurns - 1 : 0,
-        atkDebuffTurns: u.atkDebuffTurns && u.atkDebuffTurns > 0 ? u.atkDebuffTurns - 1 : 0,
-        corrodeTurns: u.corrodeTurns && u.corrodeTurns > 0 ? u.corrodeTurns - 1 : 0,
-        dispelledTurns: u.dispelledTurns && u.dispelledTurns > 0 ? u.dispelledTurns - 1 : 0,
-      }));
-      const regenNotes: string[] = [];
-
-      const godHealers = workingParty.filter(
-        (u) => u.hp > 0 && u.passiveSkill === 'god_immortal_regen'
-      );
-      const cosmicDrainHealers = workingParty.filter(
-        (u) => u.hp > 0 && u.passiveSkill === 'godss_cosmic_drain'
-      );
-
-      if (godHealers.length > 0 || cosmicDrainHealers.length > 0) {
-        workingParty = workingParty.map((u) => {
-          if (u.hp <= 0) return u;
-          let pct = 0;
-          if (godHealers.length > 0) {
-            pct += u.passiveSkill === 'god_immortal_regen' ? 0.12 : 0.05;
-          }
-          if (cosmicDrainHealers.length > 0) {
-            pct += 0.08;
-          }
-          const healAmt = Math.max(1, Math.round(u.maxHp * pct));
-          return { ...u, hp: Math.min(u.maxHp, u.hp + healAmt) };
-        });
-        if (cosmicDrainHealers.length > 0) {
-          regenNotes.push('คลื่นจักรวาล godSS ฟื้นฟูทีม +8% & ลด ATK ศัตรู -15%!');
-        } else {
-          regenNotes.push('พรแห่งนิรันดร์ฟื้นฟูเลือดทีมอัตโนมัติ!');
-        }
-      }
-
-      workingParty = workingParty.map((u) => {
-        if (u.hp > 0 && u.passiveSkill === 'regen_turn') {
-          const healAmt = Math.max(1, Math.round(u.maxHp * 0.08));
-          return { ...u, hp: Math.min(u.maxHp, u.hp + healAmt) };
-        }
-        return u;
-      });
-
-      if (cosmeticTurnRegenPct > 0 && !anyPartyDispelled) {
-        workingParty = workingParty.map((u) => {
-          if (u.hp <= 0) return u;
-          const healAmt = Math.max(1, Math.round(u.maxHp * (cosmeticTurnRegenPct / 100)));
-          return { ...u, hp: Math.min(u.maxHp, u.hp + healAmt) };
-        });
-        regenNotes.push(`ฉายา [ราชันย์อมตะ] ฟื้นฟูทีม +${cosmeticTurnRegenPct}% HP!`);
-      }
-
-      const alivePets = workingParty.filter((u) => u.hp > 0);
-      if (alivePets.length === 0) {
-        triggerDefeatOrSecretRescue('TOWER', workingParty, floorCfg);
-        return;
-      }
-
-      const nextTurn = currentTurnCount + 1;
-      const enemyAtkDebuffMult = cosmicDrainHealers.length > 0 ? 0.85 : 1;
-      const logEntries: string[] = [];
-      let nextParty = [...workingParty];
-      let nextEnemies = [...currentEnemies];
-      let totalDealtToParty = 0;
-      let reflectTotal = 0;
-
-      // Damage = max(floor(ATK * 0.05), ATK - DEF * 0.8)
-      const strikePet = (target: CombatUnit, rawStrikeAtk: number) => {
-        const variance = 0.95 + Math.random() * 0.1;
-        const defRedPct =
-          (target.defBreakTurns ?? 0) > 0 ? Math.max(15, target.defDebuffPct ?? 20) : 0;
-        const effectiveDef = Math.max(0, Math.round(target.def * (1 - defRedPct / 100)));
-        const attackerAtk = rawStrikeAtk * enemyAtkDebuffMult * variance;
-        let finalDmg = computeDungeonDamage(attackerAtk, effectiveDef, 0).damage;
-        if (target.passiveSkill === 'ember_thorns') {
-          finalDmg = Math.max(1, Math.round(finalDmg * 0.85));
-          const effMobDef = getDefenderEffectiveDef(floorCfg.maxDef ?? 0, target.passiveSkill);
-          reflectTotal += computeDungeonDamage(target.atk * 0.35, effMobDef * 0.25, 0).damage;
-        }
-        return finalDmg;
-      };
-
-      if (floorCfg.isBossFloor) {
-        const bossEnemy = aliveEnemies[0];
-        const isBossUlt = nextTurn % floorCfg.ultimateEveryTurns === 0;
-        const applyDebuff = nextTurn % 2 === 1 || isBossUlt;
-        const debuffPct = floorCfg.floor >= 70 ? 25 : 20;
-
-        if (isBossUlt) {
-          const hitParts: string[] = [];
-          nextParty = nextParty.map((u) => {
-            if (u.hp <= 0) return u;
-            const dmg = strikePet(u, bossEnemy.atk * floorCfg.ultimateMultiplier * 0.85);
-            totalDealtToParty += dmg;
-            hitParts.push(`${u.name} -${formatCompactNumber(dmg)}`);
-            return {
-              ...u,
-              hp: Math.max(0, u.hp - dmg),
-              defBreakTurns: 2,
-              defDebuffPct: debuffPct,
-              atkDebuffTurns: 2,
-              atkDebuffPct: debuffPct,
-              dispelledTurns: 2,
-            };
-          });
-          logEntries.unshift(
-            `💀 ท่าไม้ตายหมู่ ×${floorCfg.ultimateMultiplier}! ${bossEnemy.nameTh} กวาดทั้งทีม (${hitParts.join(', ')}) + ลด ATK/DEF -${debuffPct}%!`
-          );
-          if (onPlayBossUlt) onPlayBossUlt();
-          else onPlayHit();
-          triggerVfxBurst('boss_ult');
-          triggerScreenShake('heavy');
-          triggerScreenFlash('crimson');
-          setBossUltPulse(true);
-          window.setTimeout(() => setBossUltPulse(false), 450);
-        } else {
-          const target = alivePets.find((u) => u.id === activeTankId) ?? alivePets[0];
-          const dmg = strikePet(target, bossEnemy.atk);
-          totalDealtToParty += dmg;
-          nextParty = nextParty.map((u) =>
-            u.id === target.id
-              ? {
-                  ...u,
-                  hp: Math.max(0, u.hp - dmg),
-                  ...(applyDebuff
-                    ? {
-                        defBreakTurns: 2,
-                        defDebuffPct: debuffPct,
-                        atkDebuffTurns: 2,
-                        atkDebuffPct: debuffPct,
-                        dispelledTurns: 2,
-                      }
-                    : {}),
-                }
-              : u
-          );
-          logEntries.unshift(
-            applyDebuff
-              ? `🔥 ${bossEnemy.nameTh} โจมตี ${target.name} -${formatCompactNumber(dmg)} พร้อมลด ATK/DEF -${debuffPct}%!`
-              : `${bossEnemy.nameTh} โจมตี ${target.name} เสียหาย ${formatCompactNumber(dmg)}`
-          );
-          onPlayHit();
-          triggerVfxBurst('boss_hit');
-          triggerScreenShake('light');
-        }
-
-        if (totalDealtToParty > 0) {
-          spawnFloatingDmg({
-            target: 'team',
-            kind: isBossUlt ? 'crit' : 'normal',
-            text: `-${formatCompactNumber(totalDealtToParty)}`,
-            subLabel: isBossUlt ? `BOSS AOE ×${floorCfg.ultimateMultiplier}!` : applyDebuff ? 'ลดบัฟ/ลดเกราะ' : undefined,
-            xOffsetPct: 48,
-            yOffsetPx: -4,
-          });
-        }
-
-        // Guardian Floor 60+ Special Skill: Lifesteal 20%
-        if (bossSkill === 'lifesteal_20' && totalDealtToParty > 0 && nextEnemies[0]?.hp > 0) {
-          const stealAmt = Math.max(1, Math.round(totalDealtToParty * 0.2));
-          nextEnemies = nextEnemies.map((e, i) =>
-            i === 0 ? { ...e, hp: Math.min(e.maxHp, e.hp + stealAmt) } : e
-          );
-          spawnFloatingDmg({
-            target: 'boss',
-            kind: 'heal',
-            text: `+${formatCompactNumber(stealAmt)}`,
-            subLabel: 'ดูดเลือด 20%!',
-            xOffsetPct: 50,
-            yOffsetPx: -26,
-          });
-          logEntries.unshift(
-            `🩸 ${bossEnemy.nameTh} ดูดเลือด 20% ฟื้นฟู +${formatCompactNumber(stealAmt)} HP!`
-          );
-        }
-
-        // Guardian Floor 60+ Special Skill: Freeze 1 random pet for this turn
-        if (bossSkill === 'freeze_one' && nextEnemies[0]?.hp > 0) {
-          const freezePool = nextParty.filter((u) => u.hp > 0);
-          if (freezePool.length > 0) {
-            const frozenTarget = freezePool[Math.floor(Math.random() * freezePool.length)];
-            nextParty = nextParty.map((u) =>
-              u.id === frozenTarget.id ? { ...u, stunTurns: 1, isFrozen: true } : u
-            );
-            spawnFloatingDmg({
-              target: 'team',
-              kind: 'poison',
-              text: '❄️ แช่แข็ง!',
-              subLabel: `${frozenTarget.name} ข้าม 1 เทิร์น`,
-              xOffsetPct: 52,
-              yOffsetPx: -26,
-            });
-            logEntries.unshift(
-              `❄️ ${bossEnemy.nameTh} แช่แข็ง ${frozenTarget.name} หยุดการโจมตี 1 เทิร์น!`
-            );
-          }
-        }
-      } else {
-        // Multi-Monster Wave Turn: EVERY alive monster attacks our party!
-        const attackerSummaries: string[] = [];
-        for (let idx = 0; idx < aliveEnemies.length; idx++) {
-          const mob = aliveEnemies[idx];
-          const curAlive = nextParty.filter((u) => u.hp > 0);
-          if (curAlive.length === 0) break;
-          // Tank takes primary hits, with overflow/spread across team
-          const preferredTank = curAlive.find((u) => u.id === activeTankId);
-          const target =
-            idx % 2 === 0 && preferredTank
-              ? preferredTank
-              : curAlive[idx % curAlive.length];
-          const dmg = strikePet(target, mob.atk);
-          totalDealtToParty += dmg;
-          nextParty = nextParty.map((u) =>
-            u.id === target.id ? { ...u, hp: Math.max(0, u.hp - dmg) } : u
-          );
-          attackerSummaries.push(`${mob.nameTh.split(' #')[0]}→${target.name} -${formatCompactNumber(dmg)}`);
-        }
-
-        onPlayHit();
-        triggerVfxBurst(aliveEnemies.length >= 4 ? 'boss_ult' : 'boss_hit');
-        triggerScreenShake(aliveEnemies.length >= 4 ? 'heavy' : 'light');
-        if (totalDealtToParty > 0) {
-          spawnFloatingDmg({
-            target: 'team',
-            kind: 'normal',
-            text: `-${formatCompactNumber(totalDealtToParty)}`,
-            subLabel: `มอนสเตอร์รุม ${aliveEnemies.length} ตัว!`,
-            xOffsetPct: 48,
-            yOffsetPx: 0,
-          });
-        }
-        logEntries.unshift(
-          `⚔️ มอนสเตอร์ ${aliveEnemies.length} ตัวรุมโจมตีรวม ${formatCompactNumber(totalDealtToParty)} (${attackerSummaries.slice(0, 3).join(' · ')})`
-        );
-      }
-
-      if (reflectTotal > 0) {
-        const firstAliveMob = nextEnemies.find((e) => e.hp > 0);
-        if (firstAliveMob) {
-          nextEnemies = nextEnemies.map((e) =>
-            e.id === firstAliveMob.id ? { ...e, hp: Math.max(0, e.hp - reflectTotal) } : e
-          );
-          spawnFloatingDmg({
-            target: 'boss',
-            kind: 'poison',
-            text: `${formatCompactNumber(reflectTotal)}`,
-            subLabel: 'สะท้อนไฟ!',
-            xOffsetPct: 50,
-            yOffsetPx: -18,
-          });
-        }
-      }
-
-      setTeamHitPulse(true);
-      window.setTimeout(() => setTeamHitPulse(false), 240);
-
-      const tankAfterHit = nextParty.find((u) => u.id === activeTankId);
-      const nextAlivePets = nextParty.filter((u) => u.hp > 0);
-      if ((!tankAfterHit || tankAfterHit.hp <= 0) && nextAlivePets.length > 0) {
-        setTankUnitId(nextAlivePets[0].id);
-        logEntries.unshift(`สลับ ${nextAlivePets[0].name} ขึ้นมารับดาเมจแทน!`);
-      }
-
-      if (regenNotes.length > 0) {
-        logEntries.push(regenNotes[0]);
-      }
-
-      const remainingHpSum = nextEnemies.reduce((s, e) => s + e.hp, 0);
-      setParty(nextParty);
-      setTowerEnemies(nextEnemies);
-      setBossHp(remainingHpSum);
-      setBossTurnCount(nextTurn);
-      setCombatLog((prev) => [...logEntries, ...prev].slice(0, 4));
-
-      if (nextEnemies.every((e) => e.hp <= 0)) {
-        concludeTowerVictory(nextParty, floorCfg);
-        return;
-      }
-
-      if (nextAlivePets.length === 0) {
-        triggerDefeatOrSecretRescue('TOWER', nextParty, floorCfg);
-        return;
-      }
-      setIsBossTurn(false);
-    }, 520);
-  };
-
-  const handleTowerPlayerAttack = (isSpecial: boolean) => {
-    if (phase !== 'BATTLE' || isBossTurn || !activeTowerFloor) return;
-    if (isSpecial && energy < 2) return;
-
-    const alive = party.filter((u) => u.hp > 0);
-    if (alive.length === 0) return;
-    const aliveEnemies = towerEnemies.filter((e) => e.hp > 0);
-    if (aliveEnemies.length === 0) return;
-
-    const frozenNames = alive.filter((u) => (u.stunTurns ?? 0) > 0).map((u) => u.name);
-    const attackingUnits = alive.filter((u) => (u.stunTurns ?? 0) <= 0);
-    const partyAfterStunClear = party.map((u) =>
-      (u.stunTurns ?? 0) > 0 ? { ...u, stunTurns: 0, isFrozen: false } : u
-    );
-
-    if (attackingUnits.length === 0) {
-      setParty(partyAfterStunClear);
-      setCombatLog((prev) =>
-        [
-          `❄️ ${frozenNames.join(', ')} ถูกแช่แข็ง/มึนงง ข้ามเทิร์นโจมตีนี้!`,
-          ...prev,
-        ].slice(0, 4)
-      );
-      triggerTowerEnemyTurn(
-        partyAfterStunClear,
-        towerEnemies,
-        activeTowerFloor,
-        tankUnitId,
-        bossTurnCount,
-        activeTowerBossSkill
-      );
-      return;
-    }
-
-    const hasDispel = alive.some((u) => (u.dispelledTurns ?? 0) > 0);
-    const teamAtkBuff =
-      !hasDispel && alive.some((u) => u.passiveSkill === 'god_crit_fury') ? 1.1 : 1;
-    const skillMult = isSpecial ? 1.85 : 1;
-
-    let workingEnemies = towerEnemies.map((e) => ({ ...e }));
-    let totalDmgAll = 0;
-    let anyCrit = false;
-    let usedAoeSweep = isSpecial;
-    const critNotes: string[] = [];
-    const damageByUnitId: Record<string, number> = {};
-
-    for (let uIdx = 0; uIdx < attackingUnits.length; uIdx++) {
-      const u = attackingUnits[uIdx];
-      const hitCount = u.passiveSkill === 'godsss_omni_double' ? 2 : 1;
-      const atkDebuffMult =
-        (u.atkDebuffTurns ?? 0) > 0
-          ? Math.max(0.1, 1 - (u.atkDebuffPct ?? 25) / 100)
-          : 1;
-      const isUnitAoe = isSpecial || u.passiveSkill === 'godss_cosmic_drain';
-      if (isUnitAoe && workingEnemies.filter((e) => e.hp > 0).length > 1) {
-        usedAoeSweep = true;
-      }
-
-      for (let h = 0; h < hitCount; h++) {
-        const currentAliveTargets = workingEnemies.filter((e) => e.hp > 0);
-        if (currentAliveTargets.length === 0) break;
-
-        let unitMult = 1;
-        let isHitCrit = false;
-        if (u.passiveSkill === 'godsss_omni_double') {
-          if (Math.random() < 0.45) {
-            unitMult = 2.0;
-            isHitCrit = true;
-            if (h === 0) critNotes.push(`${u.name} ตีเบิ้ลคอสมิก ×2.0!`);
-          }
-        } else if (u.passiveSkill === 'gods_thunder_pierce') {
-          if (Math.random() < 0.4) {
-            unitMult = 2.2;
-            isHitCrit = true;
-            critNotes.push(`${u.name} สายฟ้าคริติคอล ×2.2!`);
-          }
-        } else if (u.passiveSkill === 'godss_cosmic_drain') {
-          unitMult = 1.15;
-          if (Math.random() < 0.4) {
-            unitMult = 2.0;
-            isHitCrit = true;
-            critNotes.push(`${u.name} กวาดหมู่คริติคอล!`);
-          }
-        } else if (u.passiveSkill === 'god_crit_fury') {
-          if (Math.random() < 0.45) {
-            unitMult = 2.0;
-            isHitCrit = true;
-            critNotes.push(`${u.name} คริติคอลสุริยัน!`);
-          }
-        } else if (u.passiveSkill === 'crit_double') {
-          if (Math.random() < 0.35) {
-            unitMult = 1.75;
-            isHitCrit = true;
-          }
-        } else if (Math.random() < 0.2) {
-          unitMult = 1.45;
-          isHitCrit = true;
-        }
-
-        if (isHitCrit || isSpecial) anyCrit = true;
-
-        const unitBaseAtk = (u.dispelledTurns ?? 0) > 0 ? u.dispelledAtk ?? u.atk : u.atk;
-        const unitAttackPower =
-          unitBaseAtk * atkDebuffMult * teamAtkBuff * (0.95 + Math.random() * 0.1);
-
-        if (isUnitAoe) {
-          let sampleStrikeDmg = 0;
-          workingEnemies = workingEnemies.map((e) => {
-            if (e.hp <= 0) return e;
-            const effDef = getDefenderEffectiveDef(e.def ?? 0, u.passiveSkill);
-            const baseHit = computeDungeonDamage(unitAttackPower, effDef, 0).damage;
-            const mobDmg = Math.max(1, Math.round(baseHit * skillMult * unitMult));
-            sampleStrikeDmg = Math.max(sampleStrikeDmg, mobDmg);
-            totalDmgAll += mobDmg;
-            damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + mobDmg;
-            return { ...e, hp: Math.max(0, e.hp - mobDmg) };
-          });
-          if (h === 0 && sampleStrikeDmg > 0) {
-            spawnFloatingDmg({
-              target: 'boss',
-              kind: isHitCrit || isSpecial ? 'crit' : 'normal',
-              text: formatCompactNumber(sampleStrikeDmg),
-              subLabel: currentAliveTargets.length > 1 ? `AOE ×${currentAliveTargets.length} ตัว!` : isHitCrit ? 'CRIT! ⚡' : undefined,
-              xOffsetPct: 38 + ((uIdx * 15) % 32),
-              yOffsetPx: -uIdx * 16,
-            });
-          }
-        } else {
-          const targetObj =
-            currentAliveTargets.find((e) => e.id === focusedEnemyId) ?? currentAliveTargets[0];
-          const effDef = getDefenderEffectiveDef(targetObj.def ?? 0, u.passiveSkill);
-          const baseHit = computeDungeonDamage(unitAttackPower, effDef, 0).damage;
-          const strikeDmg = Math.max(1, Math.round(baseHit * skillMult * unitMult));
-          workingEnemies = workingEnemies.map((e) =>
-            e.id === targetObj.id ? { ...e, hp: Math.max(0, e.hp - strikeDmg) } : e
-          );
-          totalDmgAll += strikeDmg;
-          damageByUnitId[u.id] = (damageByUnitId[u.id] ?? 0) + strikeDmg;
-          if (h === 0) {
-            spawnFloatingDmg({
-              target: 'boss',
-              kind: isHitCrit ? 'crit' : 'normal',
-              text: formatCompactNumber(strikeDmg),
-              subLabel: isHitCrit ? 'CRIT! ⚡' : undefined,
-              xOffsetPct: 40 + ((uIdx * 16) % 34),
-              yOffsetPx: -uIdx * 14,
-            });
-          }
-        }
-      }
-    }
-
-    const dmgRounded = Math.round(totalDmgAll);
-    if (usedAoeSweep) {
-      if (onPlayCritHit) onPlayCritHit();
-      else onPlayHit();
-      triggerVfxBurst('pet_aoe');
-      triggerScreenShake('heavy');
-      triggerScreenFlash('gold');
-    } else if (anyCrit) {
-      if (onPlayCritHit) onPlayCritHit();
-      else onPlayHit();
-      triggerVfxBurst('pet_crit');
-      triggerScreenShake('heavy');
-      triggerScreenFlash('gold');
-    } else {
-      onPlayHit();
-      triggerVfxBurst('pet_normal');
-      triggerScreenShake('light');
-    }
-
-    setBossHitPulse(true);
-    window.setTimeout(() => setBossHitPulse(false), 220);
-
-    // Guardian Floor 60+ Special Skill: Reflect 15% damage back to attacking pets
-    let updatedPartyAfterReflect = partyAfterStunClear;
-    let totalReflected = 0;
-    if (
-      activeTowerFloor.isBossFloor &&
-      activeTowerBossSkill === 'reflect_15' &&
-      dmgRounded > 0
-    ) {
-      updatedPartyAfterReflect = partyAfterStunClear.map((u) => {
-        const dealtByPet = damageByUnitId[u.id] ?? 0;
-        if (u.hp <= 0 || dealtByPet <= 0) return u;
-        const refl = Math.max(1, Math.round(dealtByPet * 0.15));
-        totalReflected += refl;
-        return { ...u, hp: Math.max(0, u.hp - refl) };
-      });
-      if (totalReflected > 0) {
-        spawnFloatingDmg({
-          target: 'team',
-          kind: 'poison',
-          text: `-${formatCompactNumber(totalReflected)}`,
-          subLabel: 'สะท้อนดาเมจ 15%!',
-          xOffsetPct: 45,
-          yOffsetPx: -20,
-        });
-      }
-    }
-
-    let nextTankId = tankUnitId;
-    const aliveAfterReflect = updatedPartyAfterReflect.filter((u) => u.hp > 0);
-    const curTankAlive = updatedPartyAfterReflect.find((u) => u.id === tankUnitId && u.hp > 0);
-    if (!curTankAlive && aliveAfterReflect.length > 0) {
-      nextTankId = aliveAfterReflect[0].id;
-      setTankUnitId(nextTankId);
-    }
-
-    if (totalReflected > 0 || frozenNames.length > 0) {
-      setParty(updatedPartyAfterReflect);
-    }
-
-    const nextAliveEnemies = workingEnemies.filter((e) => e.hp > 0);
-    if (focusedEnemyId && !nextAliveEnemies.some((e) => e.id === focusedEnemyId)) {
-      setFocusedEnemyId(nextAliveEnemies[0]?.id ?? null);
-    }
-
-    const totalRemainingHp = workingEnemies.reduce((s, e) => s + e.hp, 0);
-    setTowerEnemies(workingEnemies);
-    setBossHp(totalRemainingHp);
-    setEnergy((prev) => (isSpecial ? Math.max(0, prev - 2) : Math.min(3, prev + 1)));
-
-    const slainCount = aliveEnemies.length - nextAliveEnemies.length;
-    const slainText = slainCount > 0 ? ` · 💥 กำจัดศัตรู ${slainCount} ตัว!` : '';
-    const critSuffix = critNotes.length > 0 ? ` (${critNotes[0]})` : '';
-    const newLogs: string[] = [
-      usedAoeSweep
-        ? `⚡ สกิลหมู่กวาดล้าง! ทำดาเมจรวม ${formatCompactNumber(dmgRounded)}${slainText}${critSuffix}`
-        : `⚔️ ทีมโจมตี! ทำดาเมจรวม ${formatCompactNumber(dmgRounded)}${slainText}${critSuffix}`,
-    ];
-    if (totalReflected > 0) {
-      newLogs.unshift(`🛡️ เกราะสะท้อนบอส! สะท้อนดาเมจ 15% (-${formatCompactNumber(totalReflected)} HP) ใส่ทีม!`);
-    }
-    if (frozenNames.length > 0) {
-      newLogs.push(`❄️ ${frozenNames.join(', ')} ถูกแช่แข็ง ข้ามเทิร์นโจมตีนี้!`);
-    }
-    setCombatLog((prev) => [...newLogs, ...prev].slice(0, 4));
-
-    if (nextAliveEnemies.length === 0) {
-      concludeTowerVictory(updatedPartyAfterReflect, activeTowerFloor);
-      return;
-    }
-
-    if (aliveAfterReflect.length === 0) {
-      triggerDefeatOrSecretRescue('TOWER', updatedPartyAfterReflect, activeTowerFloor);
-      return;
-    }
-
-    triggerTowerEnemyTurn(
-      updatedPartyAfterReflect,
-      workingEnemies,
-      activeTowerFloor,
-      nextTankId,
-      bossTurnCount,
-      activeTowerBossSkill
-    );
-  };
-
-  const handleTowerTeamHeal = () => {
-    if (phase !== 'BATTLE' || isBossTurn || energy < 1 || !activeTowerFloor) return;
-    onPlayHeal();
-    triggerVfxBurst('heal');
-    spawnFloatingDmg({
-      target: 'team',
-      kind: 'heal',
-      text: '+35% HP',
-      subLabel: 'ฟื้นพลังทีม',
-      xOffsetPct: 50,
-      yOffsetPx: -12,
-    });
-    const nextParty = party.map((u) => {
-      if (u.hp <= 0) return u;
-      const healAmount = Math.round(u.maxHp * 0.35);
-      return {
-        ...u,
-        hp: Math.min(u.maxHp, u.hp + healAmount),
-        stunTurns: 0,
-        isFrozen: false,
-      };
-    });
-    setParty(nextParty);
-    setEnergy((prev) => Math.max(0, prev - 1));
-    setCombatLog((prev) => ['ฟื้นพลังทีม +35% HP และล้างสถานะมึนงง/แช่แข็ง!', ...prev].slice(0, 4));
-    triggerTowerEnemyTurn(
-      nextParty,
-      towerEnemies,
-      activeTowerFloor,
-      tankUnitId,
-      bossTurnCount,
-      activeTowerBossSkill
-    );
-  };
 
   const isTowerMode = activeBattleMode === 'TOWER' && activeTowerFloor !== null;
   const activeUltEvery = isTowerMode
@@ -3814,6 +3764,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
             <button
               type="button"
               onClick={() => {
+                combatRef.current.settled = true;
                 clearRescueTimers();
                 setSecretRescueState(null);
                 setPhase('PREP');
@@ -3824,9 +3775,9 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
             </button>
           </div>
 
-          {/* 2.5D Stone Dungeon Stage with Heavy VFX (Screen Shake, Flash, Canvas Particles, Floating Damage) */}
+          {/* Full 3D Real-Time Action Battle Arena (Fantasy-Realistic PBR + Dynamic Combat Choreography) */}
           <div
-            className={`relative overflow-hidden rounded-3xl border-2 p-5 sm:p-8 text-white transition-colors duration-200 ${
+            className={`relative overflow-hidden rounded-3xl border-2 p-3 sm:p-5 text-white transition-colors duration-200 space-y-4 ${
               shakeIntensity === 'heavy'
                 ? 'animate-battle-shake-heavy'
                 : shakeIntensity === 'light'
@@ -3834,127 +3785,286 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                 : ''
             } ${
               secretRescueState
-                ? 'border-amber-300 bg-gradient-to-b from-[#451A03] via-[#581C87] to-[#1E1B4B] ring-2 ring-amber-300/80'
+                ? 'border-amber-300 bg-[#1B102E] ring-2 ring-amber-300/80'
                 : bossUltPulse || isBossEnraged
-                ? 'border-rose-500 bg-gradient-to-b from-[#5B1726] via-[#3A1424] to-[#1D1220]'
-                : 'border-[#3E3554] bg-gradient-to-b from-[#332B47] via-[#272038] to-[#1D182B]'
+                ? 'border-rose-500 bg-[#25101A]'
+                : 'border-[#3E3554] bg-[#181224]'
             }`}
           >
-            {/* Flash Light Overlay on Crit / Boss Ultimate */}
-            {flashState && (
-              <div
-                key={flashState.nonce}
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 z-30 animate-screen-flash ${
-                  flashState.tone === 'gold'
-                    ? 'bg-gradient-to-r from-amber-300/45 via-yellow-200/55 to-amber-400/45'
-                    : flashState.tone === 'purple'
-                    ? 'bg-gradient-to-r from-purple-600/45 via-fuchsia-500/45 to-rose-600/45'
-                    : 'bg-gradient-to-r from-rose-600/50 via-red-500/55 to-orange-500/45'
-                }`}
-              />
-            )}
+            {/* 3D Battle Viewport + Floating Damage & Secret Rescue Overlays */}
+            <div className="relative">
+              {(() => {
+                const arenaTheme: BattleArenaThemeId = isTowerMode
+                  ? currentTowerFloor.floor >= 81
+                    ? 'celestial_altar'
+                    : currentTowerFloor.floor >= 61
+                    ? 'abyss_void'
+                    : currentTowerFloor.floor >= 41
+                    ? 'lava_cave'
+                    : 'ancient_temple'
+                  : selectedBaseBossId === 'dragon_nest' || selectedBaseBossId === 'fat_hound_chase'
+                  ? 'lava_cave'
+                  : selectedBaseBossId === 'god_temple' || selectedBaseBossId === 'skinny_flying_dog'
+                  ? 'celestial_altar'
+                  : selectedBaseBossId === 'abyss_hell' ||
+                    selectedBaseBossId === 'hell_ex_wife' ||
+                    selectedBoss.isExtremeAbyss
+                  ? 'abyss_void'
+                  : 'ancient_temple';
 
-            {/* Secret Rescue Hero In-Arena Descent & Rainbow Annihilation Beam */}
-            {secretRescueState && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-25 flex items-center justify-center"
-              >
-                <div className="absolute left-[18%] sm:left-[26%] top-1/2 -translate-y-1/2 animate-divine-cutin">
-                  <MahathepBankSprite
-                    size={136}
-                    firingBeam={secretRescueState.stage === 'BEAM'}
-                  />
+                const arenaLabelTh =
+                  arenaTheme === 'lava_cave'
+                    ? '🌋 สนามประลองถ้ำลาวาอเวจี'
+                    : arenaTheme === 'celestial_altar'
+                    ? '✨ แท่นบูชาลอยฟ้าดาราจักร'
+                    : arenaTheme === 'abyss_void'
+                    ? '🌑 มิติรอยแยกแห่งความว่างเปล่า'
+                    : '🏛️ วิหารโบราณพังทลาย';
+
+                const visualParty: BattlePetVisualUnit[] = party.map((u) => ({
+                  id: u.id,
+                  name: u.name,
+                  species: u.species,
+                  rarity: normalizeRarity(u.rarity),
+                  hp: u.hp,
+                  maxHp: u.maxHp,
+                  isTank: u.hp > 0 && tankUnitId === u.id,
+                  isStunned: (u.stunTurns ?? 0) > 0,
+                  isFrozen: Boolean(u.isFrozen),
+                }));
+
+                const visualEnemies: BattleEnemyVisualUnit[] = isTowerMode
+                  ? towerEnemies.map((mob) => ({
+                      id: mob.id,
+                      name: mob.nameTh,
+                      hp: mob.hp,
+                      maxHp: mob.maxHp,
+                      towerSpriteId: mob.spriteId,
+                      isBoss: mob.isBoss,
+                      isExtremeAbyss: currentTowerFloor.floor >= 70,
+                      isFocused: mob.hp > 0 && focusedEnemyId === mob.id,
+                    }))
+                  : [
+                      {
+                        id: selectedBaseBossId,
+                        name: selectedBoss.nameTh,
+                        hp: bossHp,
+                        maxHp: selectedBoss.maxHp,
+                        bossId: selectedBaseBossId,
+                        isBoss: true,
+                        isExtremeAbyss: Boolean(selectedBoss.isExtremeAbyss),
+                        isEnraged: isBossEnraged,
+                      },
+                    ];
+
+                return (
+                  <>
+                    <DungeonBattleScene3D
+                      arenaTheme={arenaTheme}
+                      character={character}
+                      equippedAura={equippedAura}
+                      equippedWeaponDefId={equippedWeaponItem?.defId ?? null}
+                      weaponEnhanceLevel={equippedWeaponItem?.enhanceLevel ?? 0}
+                      party={visualParty}
+                      enemies={visualEnemies}
+                      battleActionEvent={battleActionEvent}
+                      shieldActive={battleClockNow < holyShieldEndRef.current}
+                      bossDefDebuffActive={battleClockNow < bossDefDebuffEndRef.current}
+                      onSelectPet={(petId) => handleSelectBattleTank(petId)}
+                      onSelectEnemy={(enemyId) => handleSelectFocusedEnemy(enemyId)}
+                    />
+
+                    {/* Compact Top-Left Arena & Active Buff HUD (zero backdrop-filter over WebGL) */}
+                    <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg border border-amber-300/40 bg-[#140d1d]/92 px-2.5 py-1 text-[11px] font-bold text-amber-200">
+                        {arenaLabelTh}
+                      </span>
+                      <span className="rounded-lg border border-emerald-400/50 bg-[#0d1f18]/92 px-2.5 py-1 text-[10px] font-bold text-emerald-300">
+                        ⚡ Auto-Battle
+                      </span>
+                      {battleClockNow < holyShieldEndRef.current && (
+                        <span className="rounded-lg border border-cyan-300 bg-[#0b2738]/95 px-2.5 py-1 text-[10px] font-extrabold text-cyan-200 tabular-nums">
+                          🛡️ เกราะอมตะ -80% ({((holyShieldEndRef.current - battleClockNow) / 1000).toFixed(1)}s)
+                        </span>
+                      )}
+                      {battleClockNow < bossDefDebuffEndRef.current && (
+                        <span className="rounded-lg border border-fuchsia-400 bg-[#2c0d36]/95 px-2.5 py-1 text-[10px] font-extrabold text-fuchsia-200 tabular-nums">
+                          🐉 ลด DEF ศัตรู -30% ({((bossDefDebuffEndRef.current - battleClockNow) / 1000).toFixed(1)}s)
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Top-Right Live Enemy HP Summary HUD (zero backdrop-filter over WebGL) */}
+                    {phase === 'BATTLE' && (
+                      <div className="pointer-events-none absolute right-3 top-3 z-20 w-[235px] sm:w-[270px] rounded-xl border border-rose-400/45 bg-[#1b0e19]/92 px-3 py-2 text-white">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                          <span className="truncate text-rose-200">
+                            {isTowerMode ? currentTowerFloor.titleTh : selectedBoss.nameTh}
+                          </span>
+                          <span className="shrink-0 tabular-nums text-amber-200">
+                            {formatCompactNumber(bossHp)}/
+                            {formatCompactNumber(
+                              isTowerMode ? currentTowerFloor.totalHp : selectedBoss.maxHp
+                            )}
+                          </span>
+                        </div>
+                        <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-black/60">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-[width] duration-150"
+                            style={{
+                              width: `${Math.max(
+                                0,
+                                Math.min(
+                                  100,
+                                  Math.round(
+                                    (bossHp /
+                                      Math.max(
+                                        1,
+                                        isTowerMode ? currentTowerFloor.totalHp : selectedBoss.maxHp
+                                      )) *
+                                      100
+                                  )
+                                )
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <p className="mt-1 text-[10px] text-white/75 truncate">
+                          คลิกสัตว์/มอนสเตอร์ในฉาก 3D เพื่อสลับแทงค์หรือล็อกเป้า
+                        </p>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+
+              {/* Flash Light Overlay on Crit / Boss Ultimate */}
+              {flashState && (
+                <div
+                  key={flashState.nonce}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 z-30 rounded-2xl animate-screen-flash ${
+                    flashState.tone === 'gold'
+                      ? 'bg-gradient-to-r from-amber-300/40 via-yellow-200/45 to-amber-400/40'
+                      : flashState.tone === 'purple'
+                      ? 'bg-gradient-to-r from-purple-600/40 via-fuchsia-500/40 to-rose-600/40'
+                      : 'bg-gradient-to-r from-rose-600/45 via-red-500/50 to-orange-500/40'
+                  }`}
+                />
+              )}
+
+              {/* Secret Rescue Hero In-Arena Descent & Rainbow Annihilation Beam */}
+              {secretRescueState && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-25 flex items-center justify-center"
+                >
+                  <div className="absolute left-[18%] sm:left-[26%] top-1/2 -translate-y-1/2 animate-divine-cutin">
+                    <MahathepBankSprite
+                      size={136}
+                      firingBeam={secretRescueState.stage === 'BEAM'}
+                    />
+                  </div>
+                  {secretRescueState.stage === 'BEAM' && (
+                    <div
+                      className="animate-divine-beam absolute left-[32%] right-[12%] top-1/2 -translate-y-1/2 h-16 sm:h-24 rounded-full shadow-[0_0_48px_rgba(253,224,71,0.95)]"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, rgba(253,224,71,0.92), #FFFFFF, #FB7185, #C084FC, #38BDF8, rgba(253,224,71,0.92))',
+                      }}
+                    />
+                  )}
                 </div>
-                {secretRescueState.stage === 'BEAM' && (
-                  <div
-                    className="animate-divine-beam absolute left-[32%] right-[12%] top-1/2 -translate-y-1/2 h-16 sm:h-24 rounded-full shadow-[0_0_48px_rgba(253,224,71,0.95)]"
-                    style={{
-                      background:
-                        'linear-gradient(180deg, rgba(253,224,71,0.92), #FFFFFF, #FB7185, #C084FC, #38BDF8, rgba(253,224,71,0.92))',
-                    }}
-                  />
-                )}
+              )}
+
+              {/* Bottom-Docked 4 Hero Skills Action Bar inside Active Battle */}
+              {phase === 'BATTLE' && !secretRescueState && (
+                <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {HERO_SKILLS.map((skill) => {
+                    const remainingMs = Math.max(
+                      0,
+                      skillCooldownEndsRef.current[skill.slot] - battleClockNow
+                    );
+                    const onCooldown = remainingMs > 0;
+                    const cdPct = onCooldown
+                      ? Math.min(100, Math.round((remainingMs / skill.cooldownMs) * 100))
+                      : 0;
+                    return (
+                      <button
+                        key={skill.slot}
+                        type="button"
+                        disabled={onCooldown}
+                        onClick={() => handleTriggerHeroSkill(skill.slot)}
+                        className={`relative overflow-hidden flex items-center gap-2.5 rounded-2xl border-2 px-3 py-2.5 text-left transition-transform ${
+                          onCooldown
+                            ? 'border-white/15 bg-[#1f192d] text-white/60 cursor-not-allowed'
+                            : `bg-gradient-to-br ${skill.accentClass} shadow-lg hover:scale-[1.02] active:scale-[0.98] cursor-pointer`
+                        }`}
+                      >
+                        {onCooldown && (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 left-0 bg-white/10 transition-[width] duration-100"
+                            style={{ width: `${100 - cdPct}%` }}
+                          />
+                        )}
+                        <span className="relative z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/30 text-2xl">
+                          {skill.icon}
+                        </span>
+                        <div className="relative z-10 min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-display text-xs sm:text-sm font-extrabold truncate">
+                              {skill.nameTh}
+                            </span>
+                            {onCooldown ? (
+                              <span className="shrink-0 rounded-md bg-black/55 px-1.5 py-0.5 text-[11px] font-black text-amber-300 tabular-nums">
+                                {(remainingMs / 1000).toFixed(1)}s
+                              </span>
+                            ) : (
+                              <span className="shrink-0 rounded-md bg-black/30 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                {skill.cooldownMs / 1000}s CD
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[10px] font-semibold opacity-90 truncate">
+                            {skill.descTh}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Compact Collapsible Tactical Details & Live Feed */}
+            {phase === 'BATTLE' && (
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/30 px-3.5 py-2 text-xs">
+                <p className="min-w-0 flex-1 truncate font-semibold text-amber-100">
+                  {combatLog[0] ?? 'กำลังประสานการโจมตีอัตโนมัติ...'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowSquadTray((v) => !v)}
+                  className="shrink-0 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/20 cursor-pointer"
+                >
+                  {showSquadTray ? 'ซ่อนสถานะทีม/บอส ▲' : 'ดูสถานะทีม & บอส ▼'}
+                </button>
               </div>
             )}
 
-            {/* 60FPS Particle Explosions, Laser Beams & Shockwave Rings */}
-            <BattleVfxCanvas bursts={vfxBursts} />
-
-            {/* Floating Damage Numbers Layer */}
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
-              {floatingDmgs.map((d) => {
-                const leftBase = d.target === 'boss' ? 75 : 26;
-                const leftPct = Math.max(12, Math.min(88, leftBase + (d.xOffsetPct - 50) * 0.45));
-                const topPx = 110 + d.yOffsetPx;
-                const animClass =
-                  d.kind === 'rainbow_crit'
-                    ? 'animate-dmg-rainbow-crit'
-                    : d.kind === 'crit'
-                    ? 'animate-dmg-crit'
-                    : d.kind === 'poison'
-                    ? 'animate-dmg-poison'
-                    : 'animate-dmg-normal';
-                const colorClass =
-                  d.kind === 'rainbow_crit'
-                    ? 'rainbow-cosmic-text text-3xl sm:text-5xl font-black drop-shadow-[0_4px_20px_rgba(253,224,71,0.98)]'
-                    : d.kind === 'crit'
-                    ? 'text-yellow-300 text-2xl sm:text-4xl font-black drop-shadow-[0_3px_12px_rgba(250,204,21,0.95)]'
-                    : d.kind === 'poison'
-                    ? 'text-purple-300 text-lg sm:text-2xl font-extrabold drop-shadow-[0_2px_10px_rgba(168,85,247,0.9)]'
-                    : d.kind === 'heal'
-                    ? 'text-emerald-300 text-lg sm:text-2xl font-extrabold drop-shadow-[0_2px_10px_rgba(16,185,129,0.85)]'
-                    : 'text-white text-xl sm:text-2xl font-extrabold drop-shadow-[0_2px_8px_rgba(0,0,0,0.98)]';
-
-                return (
-                  <div
-                    key={d.id}
-                    style={{ left: `${leftPct}%`, top: `${topPx}px` }}
-                    className={`absolute flex flex-col items-center whitespace-nowrap select-none tabular-nums ${animClass}`}
-                  >
-                    {d.subLabel && (
-                      <span
-                        className={`text-[10px] sm:text-xs font-black tracking-wide uppercase ${
-                          d.kind === 'rainbow_crit'
-                            ? 'text-amber-200 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]'
-                            : d.kind === 'crit'
-                            ? 'text-amber-200'
-                            : d.kind === 'poison'
-                            ? 'text-fuchsia-200'
-                            : d.kind === 'heal'
-                            ? 'text-emerald-200'
-                            : 'text-rose-200'
-                        }`}
-                      >
-                        {d.subLabel}
-                      </span>
-                    )}
-                    <span
-                      className={colorClass}
-                      style={
-                        d.kind === 'rainbow_crit'
-                          ? undefined
-                          : { WebkitTextStroke: '1px rgba(15,10,20,0.65)' }
-                      }
-                    >
-                      {d.text}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="relative z-10 grid grid-cols-1 md:grid-cols-[1.08fr_auto_1fr] items-center gap-6">
+            {/* Tactical Team & Enemy Status Strip below 3D Stage (Collapsed during Battle unless toggled, always visible if needed) */}
+            {(showSquadTray || phase !== 'BATTLE') && (
+            <div className="relative z-10 grid grid-cols-1 md:grid-cols-[1.08fr_auto_1fr] items-start gap-4">
               {/* Player's Offspring Team (with Switch Tank Selector) */}
               <div
-                className={`space-y-2.5 transition-transform duration-150 ${
-                  teamHitPulse ? '-translate-x-2' : ''
+                className={`space-y-2 transition-transform duration-150 ${
+                  teamHitPulse ? '-translate-x-1.5' : ''
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-purple-200">
-                    ทีมสัตว์เลี้ยง ({party.filter((u) => u.hp > 0).length}/{party.length} ตัว) · รุมตีพร้อมกัน
+                    ทีมสัตว์เลี้ยง ({party.filter((u) => u.hp > 0).length}/{party.length} ตัว) · รุมตีอัตโนมัติ
                   </p>
                   <span className="text-[11px] text-amber-200">
                     คลิกการ์ดเพื่อสลับตัวรับดาเมจ
@@ -3992,12 +4102,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                       <button
                         key={unit.id}
                         type="button"
-                        disabled={isDead || isBossTurn || phase !== 'BATTLE'}
-                        onClick={() => {
-                          if (!isDead && phase === 'BATTLE') {
-                            setTankUnitId(unit.id);
-                          }
-                        }}
+                        disabled={isDead || phase !== 'BATTLE'}
+                        onClick={() => handleSelectBattleTank(unit.id)}
                         className={`w-full flex items-center gap-3 rounded-2xl border p-2.5 text-left transition-all ${
                           isDead
                             ? 'border-white/10 bg-black/30 opacity-45 cursor-not-allowed'
@@ -4136,8 +4242,8 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                         <button
                           key={mob.id}
                           type="button"
-                          disabled={!mobAlive || isBossTurn || phase !== 'BATTLE'}
-                          onClick={() => mobAlive && setFocusedEnemyId(mob.id)}
+                          disabled={!mobAlive || phase !== 'BATTLE'}
+                          onClick={() => mobAlive && handleSelectFocusedEnemy(mob.id)}
                           className={`flex flex-col items-center rounded-2xl border p-2.5 text-center transition-all ${
                             !mobAlive
                               ? 'border-white/10 bg-black/35 opacity-35 cursor-not-allowed'
@@ -4241,27 +4347,11 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                         )}
 
                         {isUltimateNextTurn && curHp > 0 && phase === 'BATTLE' && (
-                          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-red-700/95 border border-amber-300 px-3 py-1.5 text-[11px] font-bold text-white animate-pulse">
+                          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-red-700/95 border border-amber-300 px-3 py-1.5 text-[11px] font-bold text-white">
                             <AlertTriangle className="h-3.5 w-3.5 text-amber-300 shrink-0" />
                             <span>เทิร์นหน้าบอสปล่อยท่าไม้ตายหมู่ ×{activeUltMult}!</span>
                           </div>
                         )}
-                      </div>
-
-                      {/* Giant Tower Guardian Boss with Crimson/Black Aura */}
-                      <div className="relative mt-4 flex items-center justify-center">
-                        {curHp > 0 && (
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute -inset-5 rounded-full bg-gradient-to-tr from-red-600/70 via-black/85 to-rose-700/70 blur-md opacity-90 animate-aura-pulse"
-                          />
-                        )}
-                        <TowerMonsterSprite
-                          spriteId="guardian"
-                          isBoss
-                          size={188}
-                          className={`relative z-10 ${curHp > 0 ? 'animate-bob-soft' : 'opacity-40'}`}
-                        />
                       </div>
                     </div>
                   );
@@ -4318,7 +4408,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     )}
 
                     {isBossEnraged && bossHp > 0 && (
-                      <div className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 border border-yellow-300 px-3 py-1 text-[11px] font-bold text-white animate-pulse">
+                      <div className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 border border-yellow-300 px-3 py-1 text-[11px] font-bold text-white">
                         <Flame className="h-3.5 w-3.5 text-yellow-300 shrink-0" />
                         <span>โหมดคลั่ง! ATK ×2 & ดูดเลือดทุกครั้งที่โจมตี</span>
                       </div>
@@ -4336,7 +4426,7 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                     </div>
 
                     {isUltimateNextTurn && bossHp > 0 && phase === 'BATTLE' && (
-                      <div className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-600/90 border border-amber-300 px-3 py-1.5 text-[11px] font-bold text-white animate-pulse">
+                      <div className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-600/90 border border-amber-300 px-3 py-1.5 text-[11px] font-bold text-white">
                         <AlertTriangle className="h-3.5 w-3.5 text-amber-300 shrink-0" />
                         <span>
                           เทิร์นหน้าบอสจะปล่อยท่าไม้ตาย{selectedBoss.isUltimateAoe ? 'หมู่' : ''} ×{selectedBoss.ultimateMultiplier}!
@@ -4344,42 +4434,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
                       </div>
                     )}
                   </div>
-
-                  <div className="relative mt-4 flex items-center justify-center">
-                    {(selectedBoss.isExtremeAbyss ||
-                      selectedBoss.hasAbyssalDebuffs ||
-                      selectedBossTier === 'nightmare' ||
-                      selectedBossTier === 'abyssal' ||
-                      selectedBossTier === 'ragnarok' ||
-                      selectedBossTier === 'transcendence') &&
-                      bossHp > 0 && (
-                        <div
-                          aria-hidden="true"
-                          className={`pointer-events-none absolute -inset-3 rounded-full blur-md opacity-70 animate-aura-pulse ${
-                            selectedBossTier === 'transcendence' ||
-                            selectedBossTier === 'cosmic_creator' ||
-                            selectedBaseBossId === 'extreme_abyss_5'
-                              ? 'bg-gradient-to-tr from-purple-500/45 via-rose-500/45 to-amber-400/50'
-                              : selectedBossTier === 'ragnarok' ||
-                                selectedBossTier === 'void_monarch' ||
-                                selectedBaseBossId === 'extreme_abyss_4'
-                              ? 'bg-gradient-to-tr from-indigo-600/45 to-purple-500/45'
-                              : 'bg-gradient-to-tr from-rose-600/45 to-amber-500/40'
-                          }`}
-                        />
-                      )}
-                    <BossSprite
-                      bossId={selectedBaseBossId}
-                      size={150}
-                      className={`relative z-10 ${bossHp > 0 ? 'animate-bob-soft' : 'opacity-40'}`}
-                    />
-                  </div>
                 </div>
               )}
             </div>
+            )}
           </div>
 
-          {/* Victory / Defeat Result OR Combat Controls */}
+          {/* Victory / Defeat Result */}
           {phase === 'VICTORY' ? (
             <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-6 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-600 text-white">
@@ -4648,76 +4709,13 @@ export const DungeonArena: React.FC<DungeonArenaProps> = ({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_340px] items-center">
-              {/* Action Buttons */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs text-[#6F553C]">
-                  <span>
-                    {isBossTurn
-                      ? isTowerMode && !currentTowerFloor.isBossFloor
-                        ? 'กองทัพมอนสเตอร์กำลังรุมโจมตี...'
-                        : 'บอสกำลังโจมตี...'
-                      : isTowerMode && !currentTowerFloor.isBossFloor
-                      ? 'ตาของคุณ: คลิกเลือกมอนสเตอร์เพื่อล็อกเป้า หรือใช้ท่าไม้ตายกวาดทั้งกลุ่ม!'
-                      : 'ตาของคุณ: รุมตีบอส หรือคลิกสัตว์ในสนามเพื่อสลับตัวรับดาเมจ'}
-                  </span>
-                  <span className="font-semibold text-purple-800 tabular-nums">
-                    พลังงานท่าไม้ตาย: {energy} / 3
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={isBossTurn}
-                    onClick={() =>
-                      isTowerMode ? handleTowerPlayerAttack(false) : handlePlayerAttack(false)
-                    }
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-amber-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-                  >
-                    <Swords className="h-4 w-4" />
-                    <span>รุมโจมตี (+1 พลัง)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isBossTurn || energy < 2}
-                    onClick={() =>
-                      isTowerMode ? handleTowerPlayerAttack(true) : handlePlayerAttack(true)
-                    }
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-purple-700 disabled:bg-stone-200 disabled:text-stone-400 cursor-pointer whitespace-nowrap"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    <span>
-                      {isTowerMode && !currentTowerFloor.isBossFloor
-                        ? 'สกิลหมู่กวาดกลุ่ม (2 พลัง)'
-                        : 'ท่าไม้ตาย (ใช้ 2 พลัง)'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isBossTurn || energy < 1}
-                    onClick={() => (isTowerMode ? handleTowerTeamHeal() : handleTeamHeal())}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100 disabled:border-stone-200 disabled:bg-stone-100 disabled:text-stone-400 cursor-pointer whitespace-nowrap"
-                  >
-                    <Heart className="h-4 w-4" />
-                    <span>ฟื้นพลังทีม (ใช้ 1 พลัง)</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Recent Combat Log */}
-              <div className="rounded-2xl border border-[#EFE3D2] bg-[#FAF4EA] p-3.5 text-xs text-[#5C4028]">
-                <p className="font-semibold text-[#3B2818] mb-1">บันทึกการต่อสู้</p>
-                <div className="space-y-1">
-                  {combatLog.slice(0, 4).map((line, i) => (
-                    <p key={i} className={i === 0 ? 'font-semibold text-[#3B2818]' : 'opacity-75'}>
-                      • {line}
-                    </p>
-                  ))}
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6F553C] pt-1">
+              <span>
+                ⚡ ระบบ Auto-Run Combat กำลังต่อสู้อัตโนมัติ · กดใช้ 4 สกิลพิเศษด้านบนได้ทันที
+              </span>
+              <span className="font-semibold text-[#5C4028]">
+                {combatLog.slice(1, 3).join(' · ')}
+              </span>
             </div>
           )}
         </div>
